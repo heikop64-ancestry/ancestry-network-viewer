@@ -1,0 +1,133 @@
+0 HEAD
+1 SOUR ANCESTRY_NETWORK_VIEWER_DEMO
+2 NAME Completely fictional example data
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+1 NOTE All people, dates, places and relationships in this file are invented.
+0 @D1@ INDI
+1 NAME Robin /Beispiel/
+1 SEX M
+1 BIRT
+2 DATE 12 MAR 1980
+2 PLAC Example Town
+1 FAMC @DF2@
+1 FAMS @DF4@
+1 FAMS @DF5@
+1 NOTE @DN1@
+1 OBJE @DO1@
+1 _DEMO Fictional extension for importer tests
+0 @D2@ INDI
+1 NAME Alex /Muster/
+1 SEX F
+1 BIRT
+2 DATE 18 OCT 1982
+1 FAMC @DF3@
+0 @D3@ INDI
+1 NAME Morgan /Beispiel/
+1 SEX M
+1 BIRT
+2 DATE 1950
+1 FAMC @DF1@
+1 FAMS @DF2@
+0 @D4@ INDI
+1 NAME Kai /Muster/
+1 SEX F
+1 BIRT
+2 DATE 1952
+1 FAMS @DF2@
+0 @D5@ INDI
+1 NAME Taylor /Beispiel/
+1 SEX F
+1 BIRT
+2 DATE 1953
+1 FAMC @DF1@
+1 FAMS @DF3@
+0 @D6@ INDI
+1 NAME Sam /Modell/
+1 SEX M
+1 BIRT
+2 DATE 1950
+1 FAMS @DF3@
+0 @D7@ INDI
+1 NAME Chris /Beispiel/
+1 SEX M
+1 BIRT
+2 DATE 1920
+1 DEAT
+2 DATE 2000
+1 FAMS @DF1@
+0 @D8@ INDI
+1 NAME Pat /Muster/
+1 SEX F
+1 BIRT
+2 DATE 1922
+1 DEAT
+2 DATE 2005
+1 FAMS @DF1@
+0 @D9@ INDI
+1 NAME Jamie /Kontur/
+1 SEX F
+1 BIRT
+2 DATE 1979
+1 FAMS @DF4@
+0 @D10@ INDI
+1 NAME Casey /Beispiel/
+1 BIRT
+2 DATE 2010
+1 FAMC @DF4@
+0 @D11@ INDI
+1 NAME Ari /Fiktiv/
+1 BIRT
+2 DATE 2008
+1 FAMC @DF4@
+2 PEDI adopted
+0 @D12@ INDI
+1 NAME Remy /Modell/
+1 SEX F
+1 BIRT
+2 DATE 1985
+1 FAMS @DF5@
+0 @D13@ INDI
+1 NAME Finley /Beispiel/
+1 BIRT
+2 DATE 2015
+1 FAMC @DF5@
+0 @DF1@ FAM
+1 HUSB @D7@
+1 WIFE @D8@
+1 CHIL @D3@
+1 CHIL @D5@
+1 MARR
+2 DATE 1948
+0 @DF2@ FAM
+1 HUSB @D3@
+1 WIFE @D4@
+1 CHIL @D1@
+1 MARR
+2 DATE 1975
+0 @DF3@ FAM
+1 HUSB @D6@
+1 WIFE @D5@
+1 CHIL @D2@
+0 @DF4@ FAM
+1 HUSB @D1@
+1 WIFE @D9@
+1 CHIL @D10@
+1 CHIL @D11@
+2 _FREL adopted
+2 _MREL adopted
+1 MARR
+2 DATE 2005
+0 @DF5@ FAM
+1 HUSB @D1@
+1 WIFE @D12@
+1 CHIL @D13@
+0 @DN1@ NOTE This note is part of an entirely fictional test dataset.
+1 CONT No real family, contact or address information is included.
+0 @DO1@ OBJE
+1 FILE synthetic-placeholder.txt
+2 FORM txt
+2 TITL Fictional demonstration attachment
+0 TRLR

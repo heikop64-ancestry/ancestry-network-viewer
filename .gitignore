@@ -1,0 +1,37 @@
+# Local dependencies and generated caches
+.venv/
+venv/
+.tools/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.coverage
+htmlcov/
+# Private inputs, projects, backups and generated exports
+data/
+projects/
+backups/
+checkpoints/
+sicherungen/
+veroeffentlichung/
+*.ged
+*.gedcom
+*.projekt.json
+*.zip
+*.pdf
+*.svg
+*.png
+*.csv
+*.dot
+*.log
+*debug*.txt
+# The one explicitly fictional demo is intentionally public.
+!/examples/demo.ged
+# Credentials and local settings
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+.vscode/
+.idea/

@@ -1,0 +1,10 @@
+Ahnen-Netz-Betrachter / Ancestry-Network-Viewer
+Source snapshot 2026-12-13 - Windows 10/11 x64
+
+DE: ZIP vollstaendig entpacken. install_windows.bat einmal mit Internet ausfuehren.
+Danach start_windows.bat. Zum Einstieg examples/demo.ged verwenden (vollstaendig fiktiv).
+EN: Extract the full ZIP. Run install_windows.bat once with Internet access.
+Then run start_windows.bat. Start with examples/demo.ged (entirely fictional).
+
+README.md: Anleitung / instructions
+LICENSE: MIT license - Copyright 2026 Heiko Plaas <heikop64@googlemail.com>

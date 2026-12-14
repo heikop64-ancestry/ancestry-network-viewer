@@ -1,0 +1,5 @@
+Ahnen-Netz-Betrachter / Ancestry-Network-Viewer
+Public source snapshot: 2026-12-13
+License: MIT
+No previous Git history, private genealogy fixtures, project data, exports or backups included.
+See README.md and PUBLICATION_CHECK.md for installation and validation details.

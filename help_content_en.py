@@ -1,0 +1,662 @@
+"""English offline documentation for Ancestry-Network-Viewer."""
+from help_content import STYLE
+
+EASY_EN = STYLE + """
+<h1>Easy – the main features</h1>
+<p>Ancestry-Network-Viewer selects people from your GEDCOM file according to your rules
+and draws their family connections. Several rules can contribute people at the same time.</p>
+<p><a href="#start">Getting started</a> · <a href="#persons">People</a> ·
+<a href="#rules">Starting rules</a> · <a href="#siblings">Siblings</a> ·
+<a href="#mrca">MRCA</a> · <a href="#partners">Partners</a> ·
+<a href="#view">Appearance</a> · <a href="#project">Projects</a></p>
+<h2 id="start">1. Getting started</h2>
+<ol>
+<li>Open a GEDCOM file or an existing project under <b>File</b>.</li>
+<li>Search for a person on the left and click <b>Add selected person →</b>.
+Repeat this for any other starting people.</li>
+<li>The upper-right area contains <b>Starting people</b> alongside <b>Rules for the highlighted
+starting person</b>. Click each starting person and set their ancestors and descendants.</li>
+<li>Click <b>Calculate Ancestry Network</b> below these areas.</li>
+<li>Check the result and click <b>Layout preview / Export…</b>.</li>
+</ol>
+<p>To try a relationship-only view, select two people, set both their ancestor and descendant
+rules to <b>None</b>, enable MRCA and select <b>Nearest MRCA only</b>.
+Turn off additional sibling and partner rules if you do not need them.</p>
+<p>Switch languages under <b>Help → Sprache / Language</b>. Only one language can be selected.
+The choice is remembered on this computer. Names and other GEDCOM content stay unchanged.</p>
+<h2 id="persons">2. Search and person information</h2>
+<p>The top-right button in <b>Person search</b> collapses the entire search area,
+including filters, results and person actions. Its title bar stays visible for restoring
+the area. Filters, table selection and column widths are retained; the freed space
+is available to the relationship view.</p>
+<p>The single line below the GEDCOM filename shows import information, including the GEDCOM
+version and the current number of selected starting people.</p>
+<p>Given name, surname, birth year and GEDCOM ID can be combined. Every completed field must
+match. A year prefix such as <b>19</b> finds unambiguous birth years from 1900 to 1999.
+<b>Only people with a note</b> restricts results further. <b>Reset search fields</b> clears all filters.</p>
+<p>The <b>Notes</b> column displays available text. Drag between column headings to change widths.
+Double-click a person to open their details.</p>
+<p><b>Highlighted starting person – Relationships</b> shows the person selected on the right and their nearest
+relationship to the other starting people. <b>Show connection</b> displays a path through their
+nearest common ancestors, with one person per line. Common parents are grouped as a couple.
+Stars surround the common ancestor block; black lines separate person pairs.</p>
+<p><b>Previous</b> and <b>Next</b> move directly between distinct connections.
+Labels such as <b>MRCA−3A</b> and <b>MRCA−3B</b> distinguish paths at the same level.
+The same ancestor couple can be reached through several family branches; each path remains
+selectable. Common parents with identical lower branches are grouped as one connection.
+Connection 4 of 13 shows the position.</p>
+<p><b>Complete connection matrix</b> is off by default. Each ancestor group is represented
+by its shortest valid path. <b>Max. kinship degree</b> starts at All and <b>Max. paths per
+degree</b> at 3. This is an underlying cousin-degree filter, not a generation-depth
+limit. This offers different ancestor groups before repeated variants of the same
+couple. Change either limit as needed; All removes that limit. The complete matrix shows
+every valid variant and disables both limits.</p>
+<p>With <b>MRCA of all starting people</b>, <b>Max. connections per MRCA depth</b> additionally
+limits the list at each level, for example MRCA−3. The default is 10; options are 1, 2, 3, 5,
+10, 20, 50, 100 and All. This limit also applies to the complete matrix. Different ancestor
+groups are offered first, then further variants. All removes the limit. The field is
+disabled when Show connection or MRCA of all starting people is off.</p>
+<p><b>Show diagram of this connection</b> opens that exact listed path as a diagram inside
+the same frame. With MRCA of all starting people, it draws the currently visible starting-person
+branches; clicking <b>Path to starting person …</b> shows only that individual branch up to
+the common ancestors. Diagrams are generated only on click. <b>Back to list</b> retains the
+list; <b>Large view</b> offers zoom and SVG/PDF export. Click a person box for details.</p>
+<p>Each entry also shows its <b>Path depth</b> and the matching controls on the right.
+Depth counts parent steps from the starting people; for unequal distances it uses the
+longest selected path. For example, −3 and −5 require a <b>Maximum generation limit of −5</b>.
+With <b>Selection mode All common ancestors</b>, this includes eligible connections up to
+that depth. No adoption is necessary and the hint changes no settings. The MRCA−1B list
+label is relative to the youngest MRCA and may therefore show a different number.</p>
+<p>To continue with exactly that connection in the normal network, select
+<b>Adopt current connection</b> under Common ancestors, then <b>Calculate ancestry network</b>.
+The chosen ancestors and person paths are fixed. The starting-person selection is aligned
+with the connection, and other ancestor, descendant, sibling and partner additions are
+initially disabled. You may then add partners, for example. Browsing the list does not
+change the adopted connection. If several entries are displayed, first open the desired
+entry's diagram. With MRCA of all starting people, every branch is adopted even when
+the comparison filter shows only two. <b>Undo adoption</b> restores the previous starting
+selection and rules. Projects save the adoption; the GEDCOM file is unchanged.</p>
+<p><b>Show all connections at this level</b> displays those paths together. The buttons
+then move between levels with new connections, and the counter shows Level 2 of 7.
+Empty and already known levels are skipped. These controls are disabled when Show connection is off.</p>
+<p>The <u>relationship degree</u> is always underlined. For older connections, Current connection
+shows the degree through the ancestor currently displayed. The nearest MRCA relationship
+remains above it in grey. Equivalent ancestor groups can yield different degrees;
+each displayed connection is evaluated separately.</p>
+<p>The German interface names relatives in different generations as Onkel/Tante or
+Neffe/Nichte with the appropriate ordinal. A parent's first cousin is Onkel/Tante
+2. Grades; a first cousin's child is Neffe/Nichte 2. Grades. Larger generation gaps use
+Groß-/Urgroß- forms. The English interface retains terms such as 1st cousin once removed.</p>
+<p>If the two paths already meet at a younger person, the display ends there.
+Shared parent paths above that meeting point are removed and do not increase the degree.
+These continuations do not add another navigation step. Common parents remain
+grouped, and identical connections are shown only once.</p>
+<p>Older levels show only connections not already encountered at a younger level,
+including in the combined level view. Navigation moves directly to the next new
+connection and stops when no further connection is available.</p>
+<p>The controls use two columns. <b>Comparison person</b> offers all other starting people or
+one person to keep the detailed list short. Without Show connection, the compact relationship
+overview still shows everyone.</p>
+<p><b>MRCA of all starting people</b> searches for ancestors shared by the entire selection.
+The comparison selector remains active and only filters the visible branches: a name shows
+the highlighted and comparison person's paths, while All shows everyone. The common ancestor
+block appears once. Thin black lines separate the individual starting-person paths.
+A message explains if no shared ancestor exists. Network rules are unaffected.</p>
+<p>After searching, <b>ancestor groups</b> and <b>connection paths</b> are counted separately:
+one parent couple may connect through several different sequences of people. Older
+continuations of the same shared line are not counted again. These connections do not
+establish a marriage between the compared people.</p>
+<p>Larger connection searches run in the background. Click <b>Cancel</b> once to stop;
+<b>Search again</b> restarts the search. Cancellation does not mean no relationship exists.
+Completed results remain available. This search changes neither network rules nor the
+person selection for the diagram.</p>
+<p>A known baptism year may appear if a birth year is missing. Drag the interface dividers to
+change the information area's width and height.</p>
+<h2 id="rules">3. Rules for each starting person</h2>
+<p>These settings apply to the currently highlighted starting person. <b>All</b> includes all
+reachable biological ancestors or descendants; <b>None</b> excludes that direction.</p>
+<p><b>Mother / daughter (X)</b> starts with the mother for ancestors or daughters for descendants,
+then follows all biological branches. <b>Father / son (Y)</b> works similarly for the father or sons.</p>
+<p><b>Ancestor depth</b> limits the normal ancestor selection: −1 includes parents, −2 also
+grandparents, up to −15. <b>All</b> removes the limit. The field is disabled when Ancestors is None.
+MRCA has its own independent search and limit.</p>
+<h2 id="siblings">4. Ancestors' siblings</h2>
+<p>Adds biological siblings of ancestors, including half-siblings. Their shared parents may also
+be needed to draw the connection. At <b>Gen. limit −3</b>, <b>After limit</b> covers generations
+−1 to −3; <b>Before limit</b> means −4 and older, restricted by the individual ancestor depth.</p>
+<p>Each range can include no siblings, all siblings, siblings with partners, siblings with
+biological children, or siblings with biological descendants. The last option follows their
+biological descendants through further generations. Selected siblings also receive their immediate family.</p>
+<p><b>Only for people with ancestors enabled</b> restricts the rule to ancestors selected by the
+normal individual ancestor rules. Without it, ancestors are searched even when Ancestors is None.
+<b>Include own siblings</b> separately adds siblings of the starting people, independently of these limits.</p>
+<p>For <b>own siblings</b>, the <b>individual starting person's descendant rule</b> controls
+which descendants are added: None adds no children; All includes every biological descendant.
+X starts with each sibling's daughters, Y with their sons; subsequent biological descendants
+are followed regardless of sex. Recorded partners of the sibling remain included. Results
+from different starting people remain additive; another rule may still include the same person.</p>
+<h2 id="mrca">5. Common ancestors (MRCA)</h2>
+<p>MRCA means most recent common ancestor. Enable <b>Include MRCA connections</b> for at least
+two starting people. This works independently of their individual ancestor and descendant rules.</p>
+<ul>
+<li><b>All common ancestors</b> includes every eligible shared ancestor.</li>
+<li><b>Nearest MRCA only</b> selects the nearest shared ancestors by generation distances.</li>
+<li><b>Generation −5</b>, for example, selects shared ancestors exactly five parent steps from
+at least one starting person. It does not mean five generations above the nearest MRCA.</li>
+</ul>
+<p><b>Maximum gen. limit</b> additionally limits the distance on every side. At −5,
+distances −5/−5 are allowed but −5/−8 are not. All removes this upper limit.
+Other active rules can still include older people independently.</p>
+<p><b>Highlight MRCA connections</b> uses thicker lines and the MRCA colour chosen under Graphics.
+<b>MRCA of all starting people</b> finds ancestors shared by the whole group, even when individual
+pairs have nearer common ancestors. Other pairwise connections remain visible in teal.
+The all-common highlight has priority where paths overlap. A message appears if no eligible
+ancestor is common to everyone.</p>
+<p><b>Independent MRCA paths only</b> helps reveal separate family connections further back:
+at least one side must reach the common ancestor without passing through a younger common ancestor.</p>
+<h2 id="partners">6. Ancestors' partners</h2>
+<p><b>Show partners</b> adds recorded partners of suitable ancestors already in the selection.
+Its generation limit decides whose partners to add; it does not add more ancestor generations.
+<b>Only for people with ancestors enabled</b> limits this to the normal ancestor selection.</p>
+<p><b>Own partners</b> separately adds partners of the starting people. A recorded partnership
+is sufficient; a marriage event is not required. <b>Dashed unmarried partnerships</b> optionally
+changes how couples without a marriage event are drawn.</p>
+<h2 id="view">7. Graphics, layout and export</h2>
+<p><b>Graphics → Spacing…</b> controls object clearance, parallel line spacing and generation gaps.
+Dense areas may automatically need more routing space. <b>Graphics → Appearance…</b> controls box
+size, junction size, edge colours and thicknesses, MRCA colour and box fills. The starting-person
+fill takes priority over sex-based colours.</p>
+<p><b>Layout → Fast attempt</b> starts with a limited search. If it cannot verify a compliant
+result, the full engine processes the same people. <b>Place additional partners directly alongside
+where possible</b> moves suitable extra partner boxes to free neighbouring positions.</p>
+<p>Preview, SVG and PDF share the same visible routes. PDF exports the entire drawing on
+one suitably sized page. Zoom, Fit all and the mouse help inspect the preview.</p>
+<p>A progress window displays elapsed time while the layout is calculated.
+Click <b>Cancel</b> once, or close that progress window, to stop the run. The calculated
+person selection and project remain available. You can start the layout again afterwards.</p>
+<p><b>Layout → Debug information / operation log</b> shows person counts, rule sources and routes.
+Click a line to inspect its family, people, IDs and geometry.</p>
+<h2 id="project">8. Projects and backups</h2>
+<p>Projects retain the original GEDCOM and your settings. Use File to create/open/save projects,
+load the last project, create backups, choose a backup folder or restore a backup.
+The GEDCOM source can be checked and updated separately. Calculating or drawing does not edit it.</p>
+<p>On a new Windows computer, run install_windows.bat first, then start_windows.bat.
+Initial setup may require Internet downloads. After setup the application works offline.</p>
+"""
+
+COMPLEX_EN = STYLE + """
+<h1>Complex – rules, interactions and limits</h1>
+<p>This documentation describes Ancestry-Network-Viewer's controls and calculation semantics.
+Generation 0 is a starting person; negative generations are ancestors. The same person can be
+at different generation depths relative to different starting people.</p>
+<p><a href="#pipeline">Calculation</a> · <a href="#selection">Selection</a> ·
+<a href="#start">Starting rules</a> · <a href="#sibling">Siblings</a> ·
+<a href="#mrca">MRCA</a> · <a href="#limit">Maximum limit</a> ·
+<a href="#independent">Independent paths</a> · <a href="#global">All starting people</a> ·
+<a href="#spouse">Partners</a> · <a href="#kinship">Relationships</a> ·
+<a href="#render">Layout</a> · <a href="#debug">Diagnostics</a> · <a href="#storage">Projects</a></p>
+<h2 id="pipeline">1. Additive calculation pipeline</h2>
+<ol>
+<li>Normal ancestor and descendant rules are calculated independently for each starting person.</li>
+<li>Sibling rules add selected collateral relatives and the connections needed to display them.</li>
+<li>MRCA checks every unordered starting-person pair and adds their selected ancestral corridors.</li>
+<li>The partner rule adds partners of suitable people already selected.</li>
+<li>The layout adapter combines all selected people and relationships for drawing.</li>
+</ol>
+<p>People are merged by GEDCOM ID. Identical names do not prove identity. Turning off one rule
+does not remove someone still contributed by another rule. The operation log records these origins.</p>
+<p>Documented parent–child and partner connections between already included people are added
+as family context. A visible edge's source can therefore differ from the original selection rule.</p>
+<h2 id="selection">2. People, search and notes</h2>
+<p>The minimise/restore button in the Person search title bar hides or shows the filters,
+results and person actions together. Active filters continue to apply while collapsed.
+Data and the current selection are not reloaded. Restoring the area returns the previous
+division of space between search and relationship information.</p>
+<p>Given name, surname, birth year and GEDCOM ID are combined with AND. Names and IDs use
+case-insensitive substring matching. Birth-year search is a prefix search on an unambiguous year
+recognised in the birth date. Ambiguous date ranges do not supply a unique search year.</p>
+<p>Only people with a note further restricts the results to non-empty note text. Person notes
+and notes on events in the person record are combined. Linked GEDCOM NOTE records are resolved;
+missing references are marked. The source is not edited.</p>
+<p>Column widths can be changed at heading boundaries. Notes wrap; row heights adapt after
+data or width changes. Reset search fields also resets the note filter. Double-click opens
+details; Add selected person includes the person in the starting list.</p>
+<p>The import line under the filename shows GEDCOM version, selected-person count, imported
+and usable person counts, ignored helper people, families, notes, media, character set and
+import-message count. The selected-person count updates when people are added or removed.</p>
+<h2 id="start">3. Individual ancestor and descendant rules</h2>
+<p>Starting people and individual rules share the upper-right row, initially about half each.
+Their vertical divider changes widths; the horizontal divider changes the row height.
+Calculate Ancestry Network stays visible below while general sibling, MRCA and partner rules scroll.</p>
+<p>Click a starting person to edit their rules. All follows the complete reachable biological
+direction. None excludes that direction; the starting person itself remains included.</p>
+<p>X restricts only the first step to the mother for ancestors or daughters for descendants.
+After that, every biological branch is followed. Y similarly starts with the father or sons.
+These are first-branch choices, not chains restricted to one sex throughout.</p>
+<p>Ancestor depth offers All or −1 to −15. Internally it is a positive number of parent steps.
+−1 permits parents; −2 also grandparents. With Ancestors = None, a saved depth is retained but
+the control is disabled. MRCA has an independent search and its own maximum generation limit.</p>
+<h2 id="sibling">4. Ancestors' siblings</h2>
+<p>Biological siblings share a biological parent, so half-siblings are included. Shared parents
+and required ancestral paths are added for the drawing. A shared parent can consequently appear
+one generation above the selected sibling range.</p>
+<p>When Only for people with ancestors enabled is off, each starting person's entire biological
+ancestry is considered as search context, even with Ancestors = None. When on, only ancestors
+from the normal individual calculation qualify, respecting X/Y and ancestor depth.</p>
+<table><tr><th>Generation limit −3</th><th>Range of ancestors whose siblings are sought</th></tr>
+<tr><td>After limit</td><td>−1 through −3 inclusive</td></tr>
+<tr><td>Before limit</td><td>−4 and older, bounded by individual ancestor depth</td></tr></table>
+<p>With All as the limit, Before limit covers the entire ancestor range allowed by ancestor
+depth; After limit has no separate range. If a person occurs on both sides through different
+ancestral paths, either range's filter can contribute them.</p>
+<ul>
+<li>No siblings selects none in that range.</li>
+<li>All siblings selects all discovered biological siblings.</li>
+<li>With spouse/partner requires a recorded partnership.</li>
+<li>With biological children requires at least one biological child.</li>
+<li>With biological descendants requires biological children and follows their biological
+descendants through further generations.</li>
+</ul>
+<p>Siblings of ancestors still receive recorded partners and immediate biological children
+as a family unit; With biological descendants also follows further generations. Include own
+siblings is separate: it selects starting people's siblings independently of before/after
+limits and the enabled-ancestor checkbox. Their recorded partners remain included. Their
+descendants instead follow the corresponding starting person's individual descendant rule:
+None = no children, All = every biological descendant, X = daughters first, Y = sons first;
+after that first step, every further biological descendant is followed. The sex filter is
+applied afresh at each own sibling. Unknown sex is not selected by X/Y on the first step.
+Adoptive/foster children are not added through this rule.</p>
+<p>The rule is inherited even when the starting person has no children. With multiple
+starting people, provenance remains separate and results additive: None does not globally
+exclude a person selected by another rule. Existing projects automatically use their saved
+descendant rules; no additional checkbox or project setting is required.</p>
+<h2 id="mrca">5. Common ancestors – selection mode</h2>
+<p>With at least two starting people, MRCA can be enabled. For each unordered pair, the
+biologically reachable ancestor sets are intersected. Search graphs include the starting people
+themselves at distance 0, permitting direct ancestry between starting people to be recognised.</p>
+<p>For a common ancestor C, let dA and dB be the shortest parent-step distances from A and B.
+The interface displays −dA and −dB.</p>
+<ul>
+<li><b>All common ancestors</b> retains every eligible candidate.</li>
+<li><b>Nearest MRCA only</b> first minimises dA + dB, then max(dA, dB). All candidates tied on
+both values remain, for example a parent couple. Nearest refers to generations, not birth dates.</li>
+<li><b>Generation −k</b> requires dA = k or dB = k. The other distance can differ.
+A candidate at −2/−3 appears under both −2 and −3.</li>
+</ul>
+<p>This generation is measured from each starting person, not from an already identified
+nearest MRCA. MRCA corridors can include people whose normal ancestor rules are disabled.</p>
+<h2 id="limit">6. Maximum generation limit and selection mode</h2>
+<p>All removes the additional upper bound. With −N, candidates must be at most N parent steps
+away on <b>every participating side</b>. This restriction is applied before choosing the nearest
+eligible candidates. Alternative ancestral paths are also depth-limited when corridors are built.</p>
+<table><tr><th>A/B distances</th><th>Mode −5, limit All</th><th>Mode All, limit −5</th><th>Mode −5, limit −5</th></tr>
+<tr><td>−3/−4</td><td>No</td><td>Yes</td><td>No</td></tr>
+<tr><td>−5/−5</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>−5/−8</td><td>Yes</td><td>No</td><td>No</td></tr></table>
+<p>Choose All with maximum limit −5 for every connection within five generations on both sides.
+Choose Generation −5 for candidates exactly at that depth on at least one side. Mode −5 with
+limit −3 cannot produce a candidate.</p>
+<p>The upper bound affects MRCA additions. Other rules can independently include older
+ancestors or relatives. An empty MRCA corridor leaves starting people and other rule results intact.</p>
+<h2 id="independent">7. Independent MRCA paths and multiple family connections</h2>
+<p>Ancestors of a common ancestor are also common ancestors. Independent MRCA paths only
+requires at least one side to reach a candidate without first passing another common ancestor.
+The other side may pass a nearer common ancestor. The independent side must satisfy the maximum limit.</p>
+<p>For an eligible candidate, the independent side uses paths up to the first common ancestor.
+Permitted paths from the other side to the same candidate are added. This helps examine separate
+older family connections instead of simply continuing a shared ancestral line upwards.</p>
+<p>An apparent loop in a relationship drawing can result from remarriage or multiple shared
+ancestors. A person being their own biological ancestor is instead a cycle in the data and
+requires checking the source.</p>
+<h2 id="global">8. MRCA of all starting people and colours</h2>
+<p>This option intersects the complete ancestor sets of <b>all</b> starting people. It does not
+merely intersect previously chosen nearest pairwise MRCAs. An older ancestor shared by everyone
+remains discoverable even if individual pairs have nearer shared ancestors.</p>
+<p>The selection mode is additionally applied to this global set. Nearest minimises the sum
+of all distances, then the greatest distance. Generation −k requires that distance for at least
+one starting person. The maximum limit applies to every starting person. With independent paths,
+at least one starting person must reach the candidate without an intervening ancestor common to
+the whole group.</p>
+<p>Other selected pairwise corridors remain included. When highlighting is enabled, exclusively
+pairwise parts appear in teal. The all-common connection uses the configured MRCA colour,
+which takes priority on shared segments. If no eligible globally common ancestor exists, the
+application reports this without discarding the normal selection.</p>
+<p>Highlight MRCA connections controls highlighting. Set the colour under Graphics → Appearance….
+The part of a partner route belonging to a highlighted parent–child path receives that colour;
+a partner-only side retains the configured partner colour. Family junctions remain part of the routing geometry.</p>
+<h2 id="spouse">9. Ancestors' partners</h2>
+<p>This rule uses the people already selected by starting rules, siblings and MRCA. Show partners
+adds recorded partners of eligible ancestors. Its generation limit bounds the depth of the
+person whose partner is added: −1 covers parents, −2 also grandparents. Individual ancestor
+depth also limits this search.</p>
+<p>A higher partner limit does not add ancestor generations or new paths to them. If the
+existing selection ends at −5, limit −8 does not expand it to −8. Only partners of suitable
+existing people are added; their own partners are not recursively expanded.</p>
+<p>Only for people with ancestors enabled restricts eligible ancestors to the normal individual
+selection. Own partners adds starting people's partners independently of this restriction and
+the generation limit. A family record with two partners is sufficient; a MARR event is not required.</p>
+<p>Dashed unmarried partnerships treats the absence of a marriage event as a display property.
+It does not establish a historical fact about marital status.</p>
+<h2 id="kinship">10. Relationship information and connection lists</h2>
+<p>Highlighted starting person – Relationships uses a two-column control area.
+Comparison person initially offers All and contains only the other starting people.
+With Show connection, one name filters the displayed pair. Without Show connection, the
+compact relationship overview shows everyone and does not apply the retained comparison filter.</p>
+<p>MRCA of all starting people intersects the complete biological ancestor sets of the entire
+selection before choosing nearest candidates by the sum and greatest distance. Nearer pairwise
+MRCAs may differ from this group MRCA. Previous/Next and the level view apply to the whole group.
+The comparison selector does not change candidates or generation levels: it only limits visible
+branches to the highlighted and comparison person. All shows each starting-person branch once.
+Common parents are grouped only when the paths of all starting people agree.</p>
+<p>The common ancestor block precedes the branches, which lead from that block to their
+labelled starting people. Empty levels and missing common ancestors produce text messages.
+This view is independent of graphical MRCA selection and never changes network calculation
+rules or marks the project as modified.</p>
+<p>The connection list counts displayed ancestor groups and concrete paths separately.
+A group is one common ancestor or a grouped common parent couple. Different person sequences
+may reach the same group. Equal names or degrees do not prove identical paths. Counts belong
+to the current view, excluding entries hidden by its limits.</p>
+<p>Complete connection matrix is initially off. The reduced view chooses the valid combination
+with the smallest sum of path lengths per ancestor group; ties use the greatest path length
+and then person sequences. Max. kinship degree initially allows every degree. Max. paths per
+degree initially limits each degree to three distinct groups, preferring short paths by the
+same ordering. Both fields offer All. Generational removals count towards the same underlying
+cousin degree: German Onkel/Neffe 2. Grades belongs to base degree 1, Onkel/Neffe 3. Grades
+to base degree 2. Direct relatives, siblings and ordinary uncles/aunts share degree 0 for path counting and
+remain eligible under the cousin-degree limit. With MRCA of all starting people, the greatest
+pairwise degree of the entire selection applies; comparison filtering does not change it.
+Visible entries receive their own consecutive numbers and level letters. Empty views caused
+by these limits are explicitly distinguished from absence of a biological relationship.</p>
+<p>The complete matrix disables and bypasses both limits. Every valid variant remains
+individually accessible, including several paths to the same ancestor couple, subject to
+the additional global level limit. These are
+view filters only: they change no network rules, GEDCOM data or completed full catalogues.</p>
+<p>Max. connections per MRCA depth applies only to MRCA of all starting people, including
+the complete matrix. It counts entries at each relative level, for example all MRCA−3A/B/C
+paths together, rather than generations or people within a path. Default 10; options
+1/2/3/5/10/20/50/100/All. In the reduced view, this cap applies after the cousin-degree filters.
+Selection first takes the first short path from each different ancestor group in catalogue
+order, then further variants in rounds until reaching the cap. Visible entries keep stable
+catalogue order and receive new consecutive numbers and level letters.</p>
+<p>Previous/Next and Show all connections at this level use this limited view catalogue.
+The comparison selector still filters only visible branches, not selection for the entire
+group. All restores the unabridged catalogue. Internal searching remains complete and may
+still take time; this field limits offered paths, not ancestor or network calculation.</p>
+<p>Diagram links use the concrete person sequences stored in the selected catalogue entry.
+No new shortest path is searched; different variants leading to the same ancestor couple
+therefore remain distinct in diagrams. Recorded common parents of the entry remain grouped.
+The focused diagram adds no outside people, further ancestral branches or partnerships
+unrelated to these parent-child paths.</p>
+<p>Show diagram of this connection draws the complete visible connection inside the
+Relationships frame. With MRCA of all starting people, the comparison filter also applies
+to the diagram; the common block still comes from the entry for the entire selection.
+Clicking the Path to starting person … heading draws only that stored branch. Back to list
+retains the list position. Changing the highlighted person, navigation, language or view
+filters returns to the current list.</p>
+<p>Layout is generated only on click through the same cancellable process used for
+marriage-loop diagrams. Cancellation or failure leaves the list unchanged and displays
+no partial diagram. Up to 32 focused diagrams are cached per session, including zoom state;
+changing documents clears this cache. Graphic settings and language are considered when
+reusing results. Large view opens the same geometry in a separate window with export.
+Network calculation and GEDCOM data remain unchanged.</p>
+<h3>Adopting one concrete connection as the network basis</h3>
+<p>For a depth-based selection alone, use the <b>Path depth</b> hint beside each list entry.
+It uses the greatest actual length of the stored paths, rather than the relative MRCA−n
+offset or the shortest alternative route. Selection mode All common ancestors and Maximum
+generation limit −d restrict eligible connections to at most d parent steps from each
+starting person without selecting one concrete path. With MRCA of all starting people,
+the longest path among all participants counts, even when the comparison filter displays
+only two branches. Entries shown together each receive their own hint. Depths beyond −15
+are shown accurately, but the current controls offer only All for them, which does not
+impose that numeric upper bound. The hint changes no rules.</p>
+<p><b>Adopt current connection</b> in the MRCA area stores one exact catalogue entry:
+starting people, common ancestor or parent couple and concrete biological person paths.
+The normal <b>Calculate ancestry network</b> button then uses this entry instead of a new
+MRCA search. It adds neither other variants at the same depth nor additional pairwise
+MRCA corridors. With MRCA of all starting people, every branch of the entry is adopted,
+even when the comparison filter currently displays only two branches.</p>
+<p>The starting-person selection is restricted to that entry's starting people. Ordinary
+ancestor, descendant, sibling and partner additions are initially disabled. You may then
+enable them to extend the fixed core. Layout and colours still follow the normal graphics
+options; identical people and edges therefore need not have identical box positions.</p>
+<p>MRCA−nA is a relative label in the connection list. The network's numeric controls show
+the entry's greatest actual parent-step depth instead; beyond 15 they show All. These
+controls are locked while a connection is adopted. The stored paths, rather than those
+numbers, determine the exact choice. If several entries are displayed, first choose one
+through its diagram link or narrow the list to a single entry.</p>
+<p>Browsing or filtering the relationship list does not change the adopted entry.
+<b>Undo adoption</b> restores the starting selection and rules from before the first adoption.
+Adopting another entry replaces the selection while retaining that original return point.
+Projects save both the entry and the return point. Changing the starting-person selection
+releases the fixed connection with a notice. On loading, people and biological links are
+validated against the GEDCOM; invalid selections are released with a notice instead of
+being silently replaced. The debug log records the adopted ancestors and exact paths.</p>
+<p>The relationship describes the other starting person relative to the highlighted person.
+For equal ancestor distances d ≥ 2, the relationship is cousin degree d − 1. Unequal distances
+are expressed as generations removed in English. German uses avuncular terms instead:
+the older relative is Onkel/Tante and the younger Neffe/Nichte. Their ordinal is the smaller
+parent-step distance: 3/2 gives Onkel/Tante 2. Grades in one direction and Neffe/Nichte
+2. Grades in the other. When the smaller distance is 1, the 1. Grades suffix is omitted.
+A gap of two generations uses Groß-, three uses Urgroß-, and further gaps add ur prefixes.
+Both female and male forms are supported, and unknown sex shows both. These genealogical
+ordinals are separate from legal degrees of kinship. Direct ancestors/descendants, siblings and known
+half-siblings have their own terms.</p>
+<p>The nearest biological relationship is shown, with any recorded partnership or direct
+adoptive/foster relationship. It is derived from GEDCOM ancestry, not DNA measurements, and
+calculated independently of the graphical MRCA filters.</p>
+<p>Show connection builds a catalogue of every distinct valid biological path combination.
+It does not retain just one shortest path per ancestor: the same ancestor can connect
+through several branches with different relationship degrees. For a pair of people,
+the paths must share no person below the common meeting point. Continuing above an
+already shared younger person to their parents adds no entry: plain up-and-back paths
+remain excluded. Distinct branches to older ancestors remain available.</p>
+<p>A connection's identity consists of GEDCOM IDs and complete lower person sequences.
+Recorded common parents are grouped only when their lower branches are identical.
+The same parent couple can therefore appear in several entries with different paths.
+Ancestor groups and concrete connection paths are counted separately. Equal names or
+equal relationship degrees do not merge entries.</p>
+<p>The active degree uses parent steps along the actual displayed paths. For additional
+connections, the nearest relationship remains above it in grey; both are underlined.
+With MRCA of all starting people, subsets may meet earlier. An upper continuation is
+excluded when all paths already meet below that candidate. Each pair's degree still
+uses the first meeting point on its own two paths, which may be nearer than the common
+block of the entire selection. The comparison filter changes only visible branches,
+not the global catalogue.</p>
+<p>Larger searches run in a separate cancellable process; small search spaces are processed
+directly. The relationship list has no silent sampling limit. Cancel stops running and
+queued searches; completed catalogues remain cached. Search again retries cancelled or
+failed searches. Cancellation or failure is not reported as absence of a relationship.
+Changing documents discards old catalogues and pending results. Language changes and
+comparison filters do not change paths. Strong pedigree collapse can significantly
+increase search time and the number of results.</p>
+<p>Previous and Next traverse a stable catalogue of distinct connections, ordered by
+relative level, then total path length, and finally GEDCOM IDs and person sequences.
+The greater shortest distance to the nearest MRCA supplies the baseline. MRCA−n is the
+greater actual path length of this connection minus the baseline, with a minimum of zero.
+For baseline −4/−4, paths of five and four parent steps yield MRCA−1. Different paths
+to the same ancestor couple may therefore appear at different levels. A, B, C distinguish
+connections at one level; at the initial level these are MRCA-A and MRCA-B.</p>
+<p>The counter shows Connection i of N. Show all connections at this level starts unchecked.
+Checking it displays all new paths of the current level together; navigation then switches
+between such levels and the counter shows Level i of N. Each view remembers its position.
+Empty and repeated levels are skipped. Previous is disabled at the beginning and Next at
+the end, where the last connection remains visible.</p>
+<p>The comparison selector also limits navigation. With All, matching labels for the pairs
+are traversed together. A pair without a path at that position shows a message instead of
+repeating an earlier connection. Counts within each section belong to that pair.
+With MRCA of all starting people, the catalogue still belongs to the entire selection,
+independently of the comparison filter.</p>
+<p>Checkbox and language changes do not affect calculation rules. A new file or project
+starts at the first connection. Navigation, labels and the checkbox are disabled without
+Show connection. A 2-pixel line separates combined paths and a 4-pixel line separates pairs.</p>
+<p>Each connecting person gets a separate line with names and known life years. A known baptism
+year is marked baptised if no birth year exists. Unknown years are not invented. Stars adapt to
+field width and surround the common ancestor block. Interface dividers resize the information area.</p>
+<h2 id="render">11. Layout, fast attempt, graphics and export</h2>
+<p>Layout generation runs in a separate process, keeping the progress window responsive.
+Cancel, Escape and closing that window latch cancellation for the current run.
+The interface checks the request every 100 ms and also acts directly on the click.
+On Windows it stops the process group belonging to that run, including Graphviz;
+it does not have to wait for an external call to return. These intervals are not an
+operating-system real-time guarantee. Discarded partial results are not displayed.
+Project data, calculated person selection and routing rules remain unchanged;
+unrelated running programs are not terminated.</p>
+<p>The family-node engine arranges generations and families and creates orthogonal routes.
+Partner connections share a family route. A couple's visible children branch from one family
+junction. Parent outlets go sideways towards an immediately adjacent partner or downwards.
+Child inlets preferably enter from above; obstacles may require other permitted connections.
+Parents and children receive a descending generation order.</p>
+<p>People reached at different levels from different starting people are placed together.
+Historical year information can assist placement. Estimated internal time values are layout
+metadata and are not displayed as GEDCOM life data.</p>
+<p>Graphics → Spacing… configures object clearance, parallel line spacing and generation gaps.
+Dense regions may need extra routing space automatically. Unresolved routing produces an error.
+A spacing value does not guarantee a particular drawing size.</p>
+<p>Fast attempt starts with limited searches; if a compliant result cannot be verified, the
+full engine takes the same person selection. Place additional partners directly alongside
+where possible checks free neighbour positions for extra partners without further visible
+connections, moving only suitable boxes when allowed.</p>
+<p>Graphics → Appearance… contains box scale, junction diameter, child and partner edge colours
+and thicknesses, MRCA colour and box fills. Starting-person fill takes priority over sex-based
+fills. F/M follows GEDCOM sex, independently of marriage records.</p>
+<p>Preview, SVG and PDF use the same visible route segments. PDF saves the entire drawing on
+one appropriately sized page. Printing on paper may require scaling in the print application.</p>
+<h2 id="debug">12. Diagnostics and investigation</h2>
+<p>Layout → Debug information / operation log shows active rules, counts by calculation step
+and each person's origin. Layout adds boxes, routes, visible segments and messages.
+Internal search contexts can be much larger than the actual display selection.</p>
+<p>Click a route segment for edge IDs, people, family, parent role, provenance, coordinates,
+the complete route and associated family nodes. Multiple edge IDs on a segment can represent
+an intentionally shared family section. This report and a marked screenshot are useful for investigation.</p>
+<h2 id="storage">13. Projects, backups, migration and language</h2>
+<p>Projects archive the imported GEDCOM and store starting people, individual rules, sibling
+and partner rules, MRCA mode and limit, and graphic settings. Calculation and layout do not
+rewrite the source. File provides project creation, opening, last-project loading, saving,
+backup, backup-folder selection, source checks and restoration.</p>
+<p>Check / update GEDCOM source… compares an updated file and adopts it as a new project source.
+Check IDs and rules afterwards: IDs must match the GEDCOM version in use.</p>
+<p>Connecting side lines has been merged into MRCA; there is no per-starting-person activation.
+An old project with active side lines but no active MRCA migrates to MRCA = All with the former
+side-line limit as its maximum. Existing active MRCA options take priority. In either case,
+the old per-person selection becomes an all-pairs comparison. A message appears on migration;
+saving records the unified MRCA settings.</p>
+<p>The person-field connection list is a working view recalculated from imported ancestry when
+selection changes. Help → Sprache / Language offers mutually exclusive German and English
+choices. The choice is saved locally, not in the GEDCOM. Names, places, note contents and other
+source data are never translated. Both Easy and Complex help are available offline in either language.</p>
+"""
+
+
+EASY_EN += """
+<h2 id="analysis">9. Pedigree collapse, related partnerships and marriage loops</h2>
+<p>The highlighted-person frame has four tabs. Relationships works as before. The three
+analysis tabs examine the highlighted starting person's loaded biological ancestry,
+independently of main network rules.</p>
+<table><tr><th>Tab</th><th>Which question does it answer?</th></tr>
+<tr><td>Pedigree collapse</td><td>Which ancestors occur through multiple paths, and how many ancestor positions do they occupy?</td></tr>
+<tr><td>Related partnerships</td><td>Which recorded partners are biologically related to one another?</td></tr>
+<tr><td>Marriage loops</td><td>Which common ancestors and separate branches connect these partners?</td></tr></table>
+<p>Tooltips on tab headings and inside each page explain that particular view.
+Analyze, Ancestry depth and the status display also have view-specific explanations.
+Analyze prepares the respective list; a diagram is created only through Show paths
+or Show loop.</p>
+<ul><li><b>Pedigree collapse:</b> lists ancestors reached through multiple descent paths.
+An ancestor position is a place in the pedigree: two parents, four grandparents, eight
+great-grandparents. One person can occupy multiple places. The generation table separates
+possible and known positions, distinct people, repeated positions and unknown positions.
+Research gaps are not proven pedigree collapse.</li>
+<li><b>Related partnerships:</b> lists biologically related ancestral partners and the
+starting person's own related partners, including without a marriage event.
+Find connections opens the corresponding marriage-loop list.</li>
+<li><b>Marriage loops:</b> expand a partnership to examine its connections. Select a child
+entry and click Show loop. Its diagram is created only now, inside the frame. Back to list,
+Previous/Next loop and Large view help explore the results. Large view offers SVG and PDF.</li></ul>
+<p>The separate ancestry depth affects only this analysis. All examines reachable ancestry.
+Lists run in the background and can be cancelled; cancellation does not mean no matches
+exist. Results and diagrams are cached during the session. Each ancestor group shows one
+representative verified connection. Very large repeated-ancestor path sets are displayed
+as an explicitly labelled sample of at most 100 paths. List paths shows these paths with
+life years and Ahnentafel numbers. Double-click a repeated ancestor or click a diagram
+person box for details. In life dates, ~ denotes a known baptism year when no birth year exists.</p>
+"""
+
+COMPLEX_EN += """
+<h2 id="analysis">14. Separate ancestry analysis of the highlighted starting person</h2>
+<p>Pedigree collapse, Related partnerships and Marriage loops are read-only views of
+imported biological ancestry. Main network starting rules, MRCA filters, sibling and
+partner additions do not control this analysis. Its own ancestry depth is synchronized
+between analysis tabs but changes neither project settings nor the main network selection.</p>
+<h3>The three perspectives and their tooltips</h3>
+<p>Pedigree collapse concerns individual ancestors occupying several pedigree positions.
+Related partnerships concerns recorded couples with shared biological ancestry.
+Marriage loops concerns the actual paths from such a couple to their common ancestors.
+Two people sharing ancestors do not form a marriage loop as a pair unless a partnership
+between them is recorded.</p>
+<p>Each tab has its own conceptual and usage explanation on the tab heading and page body.
+Analyze explains the counts, partnership list or preparation of loop discovery for that view.
+Ancestry depth and status explain their meaning in the current analysis. Field-specific
+tooltips on tables, columns and buttons add detail; a generic relationship explanation
+is not inherited by the analysis pages.</p>
+<h3>Ancestor positions and research gaps</h3>
+<p>Position counts are passed to biological parents generation by generation. Multiple
+paths to one GEDCOM ID occupy multiple positions. Duplicate FAM records of the same
+biological link do not multiply counts. Known positions minus distinct people are repeated
+positions; possible minus known positions are research gaps. The theoretical count is
+2 to the power of the generation number. A person also counts as repeated when different
+paths reach them in different generations.</p>
+<p>All counts through the end of reachable ancestry. A finite limit counts positions only
+up to that path length, including unknown positions at empty levels within the limit.
+For partnerships, the limit selects the ancestry scope by shortest distance from the
+starting person. A loop can have unequal path lengths inside this scope. Own partners
+are examined with their correspondingly limited ancestry. Adoptive and foster links
+are excluded from biological ancestry. An ancestry cycle produces an explanatory error.</p>
+<h3>Related partners and independent marriage loops</h3>
+<p>Recorded partnerships are included when both people belong to the examined ancestry,
+along with the starting person's own partnerships. A marriage event is not required.
+Multiple family IDs for the same pair are grouped. The pair row gives the nearest known
+biological relationship.</p>
+<p>Concrete loops are examined only when expanding a pair. For each common ancestor,
+the analysis checks whether two descent paths exist that share no person below that
+ancestor. Shared upper parent continuations are therefore not counted again. An older
+ancestor can still give a new connection through a genuinely separate branch; looking
+only at shortest paths can hide this case.</p>
+<p>One representative valid pair of paths is retained per common ancestor group.
+Recorded common parent couples are grouped when their lower branches match. This does
+not enumerate every possible path combination in a strongly collapsed pedigree. Each
+entry's underlined degree uses its actual two paths and can differ from the pair-row degree.</p>
+<h3>Diagrams, limits and caches</h3>
+<p>A diagram is created only through Show paths or Show loop. It contains verified biological
+paths and recorded partnerships between included people. Existing colours, line widths,
+box fills and junction sizes are reused; main-network MRCA highlighting is not applied.
+The embedded view supports zoom and panning. Large view reuses completed geometry and
+provides SVG and single-page PDF export.</p>
+<p>Repeated-ancestor paths are loaded only on request, targeted to that ancestor, with at
+most 100 displayed paths. An explicit sample message appears if further paths exist.
+Statistical counts remain complete. List paths displays loaded paths with Ahnentafel
+numbers where parent roles are unambiguous. Unknown years are not invented; ~ denotes
+a known baptism year.</p>
+<p>Analysis and routing run in separate cancellable processes. One click latches cancellation,
+with an additional check every 100 ms. Cancellation and a depth-limited search are not
+reported as complete negative findings. Completed lists and diagrams remain available.
+Results, selections, scroll position and diagram zoom are retained per starting person
+and depth for the session. Loading another GEDCOM invalidates these caches.</p>
+"""
+
+EASY_EN = EASY_EN.replace('<a href="#project">Projects</a>', '<a href="#project">Projects</a> · <a href="#analysis">Analysis</a>', 1)
+COMPLEX_EN = COMPLEX_EN.replace('<a href="#debug">Diagnostics</a>', '<a href="#debug">Diagnostics</a> · <a href="#analysis">Analysis</a>', 1)
+
+_LEGAL_HELP_EN = """
+<h2>License and contact</h2>
+<p><b>Help → Legal notice and licenses…</b> displays contact details, the project license
+and third-party notices. The program source code and its own documentation use the
+<b>MIT License</b>, Copyright © 2026 Heiko Plaas. The complete English license text is
+loaded from the included LICENSE file and can be read offline. Retain the copyright
+and permission notice in copies or substantial portions of the software. No additional
+mandatory on-screen credit is imposed.</p>
+<p>Python, PySide6/Qt and Graphviz retain their own licenses. This project license does
+not release imported GEDCOM files, personal data, third-party media or private projects.
+Incomplete provider details are marked as a draft; the license page remains usable
+independently. Addresses are never taken from genealogy data.</p>
+"""
+EASY_EN += _LEGAL_HELP_EN
+COMPLEX_EN += _LEGAL_HELP_EN

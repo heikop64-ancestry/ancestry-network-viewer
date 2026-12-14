@@ -1,0 +1,18 @@
+{
+  "provider": {
+    "name": "Heiko Plaas",
+    "address_lines": [],
+    "country": "",
+    "email": "heikop64@googlemail.com",
+    "provider_type": "private",
+    "legal_form": "",
+    "represented_by": "",
+    "register": "",
+    "vat_id": ""
+  },
+  "project_license": {
+    "spdx_id": "MIT",
+    "copyright_holder": "Heiko Plaas",
+    "copyright_years": "2026"
+  }
+}

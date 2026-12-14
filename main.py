@@ -1,0 +1,4184 @@
+from __future__ import annotations
+from i18n import tr, language, set_language, source_text
+import sys
+import hashlib
+from dataclasses import asdict, dataclass, replace
+from collections import defaultdict, OrderedDict
+from pathlib import Path
+from legal_info import LegalInformationDialog
+from PySide6.QtCore import (Qt, QSortFilterProxyModel, QAbstractTableModel, QModelIndex,
+                           QTimer, QObject, Signal, QRunnable, QThreadPool, QRectF,
+                           QSettings, QTranslator, QLibraryInfo, QSignalBlocker)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QBrush, QFont, QPainter,
+                           QPen, QPainterPath, QPainterPathStroker, QTextDocument)
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, QMessageBox,
+    QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QTableView, QListWidget, QComboBox,
+    QSplitter, QGroupBox, QFormLayout, QGridLayout, QScrollArea, QStatusBar,
+    QHeaderView, QAbstractItemView,
+    QDialog, QTabWidget, QStackedWidget, QTextBrowser, QDialogButtonBox, QGraphicsScene, QGraphicsView,
+    QGraphicsItem, QGraphicsRectItem, QGraphicsTextItem, QGraphicsPathItem,
+    QListWidgetItem, QSizePolicy,
+    QDoubleSpinBox, QPlainTextEdit, QToolButton, QStyle, QStyleOptionGroupBox)
+from PySide6.QtWidgets import QCheckBox, QTableWidget, QTableWidgetItem, QColorDialog
+from gedcom import import_gedcom
+from gedcom.importer import _joined_text
+from search_filters import matches_person
+from genealogy.exclusions import excluded_person_xrefs
+from genealogy.start_rules import StartPersonRules, calculate_multiple_start_persons
+from genealogy.siblings import SiblingSettings, calculate_siblings
+from genealogy.side_lines import SideLineResult
+from genealogy.mrca import (MRCASettings, MRCAPathSelection, MRCA_GENERATIONS,
+                            calculate_mrca_for_starts, calculate_selected_mrca)
+from genealogy.kinship import KinshipIndex, select_connection_catalog
+from genealogy.analysis_graph import build_connection_layout
+from genealogy.layout_adapter import build_layout_input, _birth_year_for_layout, _year
+from layout_process import LayoutCalculationDialog
+from ancestry_panel import AncestryAnalysisPanel
+from ancestry_task import AncestryTask
+from genealogy.route_rendering import (mrca_route_edge_ids,
+                                       mrca_secondary_route_edge_ids,
+                                       mrca_partner_segment_styles,
+                                       partnership_route_segment_keys,
+                                       visible_connection_points,
+                                       node_fill_color,
+                                       visible_route_segments)
+from genealogy.layout_model import LayoutOptions
+from genealogy.svg_renderer import write_svg
+from genealogy.pdf_renderer import write_pdf
+from genealogy.spouses import SpouseResult, SpouseSettings, calculate_ancestor_spouses
+from project import ProjectManager, ProjectError
+from help_content import EASY, COMPLEX
+from help_content_en import EASY_EN, COMPLEX_EN
+
+
+def _highlight_primary_button(button):
+    calculate_font = button.font()
+    calculate_font.setBold(True)
+    button.setFont(calculate_font)
+    button.setMinimumHeight(40)
+    button.setStyleSheet("""
+        QPushButton {
+            background-color: #2563eb;
+            color: #ffffff;
+            border: 2px solid #1e50a2;
+            border-radius: 6px;
+            padding: 8px 16px;
+        }
+        QPushButton:hover { background-color: #1d4ed8; }
+        QPushButton:pressed { background-color: #1e40af; }
+        QPushButton:focus { border-color: #ffbf47; }
+        QPushButton:disabled {
+            background-color: #e5e7eb;
+            color: #6b7280;
+            border-color: #d1d5db;
+        }
+    """)
+
+
+_START_RULE_DEFAULTS = {
+    "ancestors": "all", "descendants": "none", "ancestor_depth": "all",
+}
+_START_RULE_OPTIONS = (
+    ('Alle', "all"),
+    ('Keine', "none"),
+    ('Mutter / Tochter (X)', "X"),
+    ('Vater / Sohn (Y)', "Y"),
+)
+_SIBLING_MODE_OPTIONS = (
+    ('Keine Geschwister', "none"),
+    ('Alle Geschwister', "all"),
+    ('Mit Ehe/Partnerschaft', "partnered"),
+    ('Mit biologischen Kindern', "biological_children"),
+    ('Mit biologischen Nachfahren', "biological_descendants"),
+)
+
+
+def _normalize_start_scope(value, default):
+    if isinstance(value, bool):
+        return "all" if value else "none"
+    if isinstance(value, str):
+        normalized = value.strip()
+        if normalized.lower() in ("all", "none"):
+            return normalized.lower()
+        if normalized.upper() in ("X", "Y"):
+            return normalized.upper()
+    return default
+
+
+def _normalize_ancestor_depth(value):
+    if value in (None, "all", "Alle"):
+        return "all"
+    if isinstance(value, bool):
+        return "all"
+    try:
+        depth = int(value)
+    except (TypeError, ValueError):
+        return "all"
+    return depth if 1 <= depth <= 15 else "all"
+
+
+def _engine_scope(value):
+    return {"all": True, "none": False, "X": "X", "Y": "Y"}[value]
+
+class _PeopleTable(QTableView):
+    """Reflow note rows after column edits without Qt's recursive auto sizing."""
+
+    def __init__(self):
+        super().__init__()
+        self.verticalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self._row_timer = QTimer(self)
+        self._row_timer.setSingleShot(True)
+        self._row_timer.timeout.connect(self._resize_note_rows)
+        self.horizontalHeader().sectionResized.connect(self._column_resized)
+
+    def setModel(self, model):
+        super().setModel(model)
+        model.modelReset.connect(self._schedule_rows)
+        model.layoutChanged.connect(self._schedule_rows)
+        model.rowsInserted.connect(self._schedule_rows)
+        model.rowsRemoved.connect(self._schedule_rows)
+        model.dataChanged.connect(self._schedule_rows)
+        self._schedule_rows()
+
+    def _column_resized(self, column, *_):
+        if column == 7:
+            self._schedule_rows()
+
+    def _schedule_rows(self, *_):
+        self._row_timer.start(100)
+
+    def _resize_note_rows(self):
+        model = self.model()
+        if model is None:
+            return
+        document = QTextDocument()
+        document.setDefaultFont(self.font())
+        document.setDocumentMargin(0)
+        width = max(1, self.columnWidth(7) - 8)
+        normal_height = self.fontMetrics().height() + 8
+        heights = {}
+        for row in range(model.rowCount()):
+            notes = model.data(model.index(row, 7), Qt.DisplayRole) or ""
+            if notes not in heights:
+                document.setPlainText(notes)
+                document.setTextWidth(width)
+                heights[notes] = max(normal_height, int(document.size().height()) + 8)
+            if self.rowHeight(row) != heights[notes]:
+                self.setRowHeight(row, heights[notes])
+
+
+class PeopleTableModel(QAbstractTableModel):
+    HEADERS = ["GEDCOM-ID", "Name", 'Geschlecht', 'Geburt', 'Geburtsort', 'Tod', 'Familien', 'Notizen']
+    def __init__(self, people=None):
+        super().__init__()
+        self.people = list(people or [])
+        self.note_texts = {}
+        self.note_records = ()
+    def set_people(self, people, note_records=()):
+        self.beginResetModel()
+        self.people = sorted(people, key=lambda p: (p.name.casefold(), p.xref))
+        self.note_records = tuple(note_records)
+        self.refresh_note_texts()
+        self.endResetModel()
+    def refresh_note_texts(self):
+        shared = {record.xref: _joined_text(record) for record in self.note_records
+                  if record.tag == "NOTE" and record.xref}
+        self.note_texts = {
+            p.xref: "\n\n".join(
+                shared.get(note.linked_xref, tr('Nicht aufgelöste Notiz {0}', f'{note.linked_xref}'))
+                if note.linked_xref else note.text.strip()
+                for note in p.notes
+                if note.linked_xref or note.text.strip())
+            for p in self.people
+        }
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.people)
+    def columnCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.HEADERS)
+    def headerData(self, section, orientation, role=Qt.DisplayRole):
+        if role == Qt.DisplayRole and orientation == Qt.Horizontal:
+            return tr(self.HEADERS[section])
+        return None
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid(): return None
+        p = self.people[index.row()]
+        notes = self.notes_for(p)
+        values = [p.xref, p.name, p.sex, p.birth_date, p.birth_place, p.death_date, str(len(p.fams)), notes]
+        if role == Qt.DisplayRole: return values[index.column()]
+        if role == Qt.ToolTipRole:
+            if index.column() == 7:
+                return notes
+            return tr('{0}\n{1}\nGeburt: {2} {3}\nTod: {4} {5}', f'{p.xref}', f'{p.name}', f'{p.birth_date}', f'{p.birth_place}', f'{p.death_date}', f'{p.death_place}')
+        return None
+    def person_at(self, row): return self.people[row]
+    def notes_for(self, person):
+        return self.note_texts.get(person.xref, "\n\n".join(
+            n.text.strip() for n in person.notes if n.text.strip()))
+
+
+import html
+
+
+def _person_label(doc, xref):
+    if not xref:
+        return tr('unbekannt')
+    person = doc.people.get(xref)
+    return f"{person.name or tr('(ohne Namen)')} [{xref}]" if person else tr('{0} (nicht gefunden)', f'{xref}')
+
+
+def _connection_person_label(doc, xref):
+    p = doc.people[xref]
+    name = p.name.replace("/", "").strip() or " ".join(filter(None, (p.given_name, p.surname))) or xref
+    dates = []
+    birth = _year(p.birth_date)
+    if birth:
+        dates.append(f"* {birth}")
+    else:
+        baptism = _birth_year_for_layout(doc, xref)
+        if baptism:
+            dates.append(tr('getauft {0}', f'{baptism}'))
+    death = _year(p.death_date)
+    if death:
+        dates.append(f"† {death}")
+    return f"{name} ({', '.join(dates)})" if dates else name
+
+
+def _event_text(person, tag):
+    node = person.raw_record.first(tag) if person.raw_record else None
+    if not node:
+        return ""
+    date = node.text("DATE")
+    place = node.text("PLAC")
+    parts = [x for x in (date, place) if x]
+    return " – ".join(parts)
+
+
+def _relationship_label(value):
+    value = (value or "birth").strip().lower()
+    labels = {
+        "birth": tr('biologisch'),
+        "adopted": tr('adoptiert'),
+        "foster": tr('Pflegebeziehung'),
+        "sealing": tr('Siegelungsbeziehung'),
+    }
+    return labels.get(value, value)
+
+
+class PersonDetailDialog(QDialog):
+    """Read-only detail view based on the imported GEDCOM document."""
+
+    def __init__(self, doc, person, parent=None):
+        super().__init__(parent)
+        self.doc = doc
+        self.person = person
+        self.setWindowTitle(tr('Personendetails – {0}', f'{person.name or person.xref}'))
+        self.resize(820, 680)
+
+        layout = QVBoxLayout(self)
+        heading = QLabel(f"<h2>{html.escape(person.name or tr('(ohne Namen)'))}</h2>"
+                         f"<span style='color:#666'>GEDCOM-ID: {html.escape(person.xref)}</span>")
+        heading.setTextFormat(Qt.RichText)
+        layout.addWidget(heading)
+
+        tabs = QTabWidget()
+        tabs.addTab(self._browser(self._overview_html()), tr('Stammdaten'))
+        tabs.addTab(self._browser(self._family_html()), tr('Familie'))
+        tabs.addTab(self._browser(self._notes_media_html()), tr('Notizen & Medien'))
+        layout.addWidget(tabs, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
+
+    def _browser(self, content):
+        browser = QTextBrowser()
+        browser.setOpenExternalLinks(False)
+        browser.setHtml(content)
+        return browser
+
+    def _section(self, title, rows):
+        out = [f"<h3>{html.escape(title)}</h3><table width='100%' cellspacing='5'>"]
+        if not rows:
+            out.append(tr('<tr><td><i>Keine Angaben vorhanden</i></td></tr>'))
+        for label, value in rows:
+            out.append("<tr><td width='155' valign='top'><b>" +
+                       html.escape(str(label)) + "</b></td><td>" +
+                       html.escape(str(value)).replace("\\n", "<br>") + "</td></tr>")
+        out.append("</table>")
+        return "".join(out)
+
+    def _overview_html(self):
+        p = self.person
+        rows = [
+            ("Name", p.name), (tr('Vorname'), p.given_name), (tr('Nachname'), p.surname),
+            (tr('Geschlecht'), p.sex), (tr('Geburt'), p.birth_date),
+            (tr('Geburtsort'), p.birth_place), (tr('Taufe'), _event_text(p, "BAPM") or _event_text(p, "CHR")),
+            (tr('Tod'), p.death_date), (tr('Sterbeort'), p.death_place),
+            (tr('Begräbnis'), _event_text(p, "BURI")),
+        ]
+        rows = [(k, v or "–") for k, v in rows]
+        return self._section(tr('Personenstammdaten'), rows)
+
+    def _family_html(self):
+        p = self.person
+        chunks = []
+
+        # Parent entries, preserving biological vs social relationship labels.
+        parent_rows = []
+        for fam_id in p.famc:
+            fam = self.doc.families.get(fam_id)
+            if not fam:
+                parent_rows.append((tr('Familie'), tr('{0} (nicht gefunden)', f'{fam_id}')))
+                continue
+            rel = fam.child_relationships.get(p.xref)
+            father_rel = rel.father_relationship if rel else "birth"
+            mother_rel = rel.mother_relationship if rel else "birth"
+            if fam.husband_xref:
+                parent_rows.append((tr('Vater'), f"{_person_label(self.doc, fam.husband_xref)} – {_relationship_label(father_rel)}"))
+            if fam.wife_xref:
+                parent_rows.append((tr('Mutter'), f"{_person_label(self.doc, fam.wife_xref)} – {_relationship_label(mother_rel)}"))
+        chunks.append(self._section(tr('Eltern'), parent_rows))
+
+        # Partnerships and children for each family in which this person is a spouse.
+        partner_rows, child_rows = [], []
+        for fam_id in p.fams:
+            fam = self.doc.families.get(fam_id)
+            if not fam:
+                partner_rows.append((tr('Familie'), tr('{0} (nicht gefunden)', f'{fam_id}')))
+                continue
+            partner_id = fam.wife_xref if fam.husband_xref == p.xref else fam.husband_xref
+            if partner_id:
+                partner_rows.append((tr('Partner/in'), _person_label(self.doc, partner_id)))
+            marriage = " – ".join(x for x in (fam.marriage_date, fam.marriage_place) if x)
+            if marriage:
+                partner_rows.append((tr('Partnerschaft'), marriage))
+            for child_id in fam.child_xrefs:
+                child = self.doc.people.get(child_id)
+                rel = fam.child_relationships.get(child_id)
+                if fam.husband_xref == p.xref:
+                    relation = rel.father_relationship if rel else "birth"
+                elif fam.wife_xref == p.xref:
+                    relation = rel.mother_relationship if rel else "birth"
+                else:
+                    relation = "unknown"
+                child_rows.append((tr('Kind'), f"{_person_label(self.doc, child_id)} – {_relationship_label(relation)}"))
+
+        chunks.append(self._section(tr('Ehen und Partnerschaften'), partner_rows))
+        chunks.append(self._section(tr('Kinder'), child_rows))
+
+        # Biological siblings only: at least one shared parent is marked birth for both children.
+        sibling_ids = set()
+        for fam_id in p.famc:
+            fam = self.doc.families.get(fam_id)
+            if not fam:
+                continue
+            current_rel = fam.child_relationships.get(p.xref)
+            current_f = current_rel.father_relationship if current_rel else "birth"
+            current_m = current_rel.mother_relationship if current_rel else "birth"
+            for sibling_id in fam.child_xrefs:
+                if sibling_id == p.xref or sibling_id not in self.doc.people:
+                    continue
+                sibling_rel = fam.child_relationships.get(sibling_id)
+                sibling_f = sibling_rel.father_relationship if sibling_rel else "birth"
+                sibling_m = sibling_rel.mother_relationship if sibling_rel else "birth"
+                shared_bio_parent = (
+                    bool(fam.husband_xref) and current_f == "birth" and sibling_f == "birth"
+                ) or (
+                    bool(fam.wife_xref) and current_m == "birth" and sibling_m == "birth"
+                )
+                if shared_bio_parent:
+                    sibling_ids.add(sibling_id)
+        sibling_rows = [(tr('Geschwister'), _person_label(self.doc, sid))
+                        for sid in sorted(sibling_ids, key=lambda x: (self.doc.people[x].name.casefold(), x))]
+        chunks.append(self._section(tr('Biologische Geschwister'), sibling_rows))
+        return "".join(chunks)
+
+    def _notes_media_html(self):
+        p = self.person
+        notes = []
+        for note in p.notes:
+            label = tr('Notiz (GEDCOM-Ebene {0})', f'{note.level}')
+            notes.append((label, note.text or tr('(leere Notiz)')))
+        chunks = [self._section(tr('Notizen'), notes)]
+
+        media_rows = []
+        for media_id in p.media_refs:
+            obj = self.doc.media.get(media_id)
+            if obj:
+                desc = " | ".join(x for x in (obj.title, obj.file_path, obj.form, obj.media_type) if x)
+                media_rows.append((tr('Multimedia'), f"{media_id}: {desc or tr('keine Dateiangaben im GEDCOM')}"))
+            else:
+                media_rows.append((tr('Multimedia'), tr('{0}: Referenz nicht aufgelöst', f'{media_id}')))
+        chunks.append(self._section(tr('Multimedia-Verknüpfungen'), media_rows))
+        return "".join(chunks)
+
+
+
+class CalculationResultsDialog(QDialog):
+    """Read-only, sortable overview of all people in one calculation."""
+
+    HEADERS = ["Name", "GEDCOM-ID", 'Generation(en), äußerste Pfadtiefen',
+               'Startperson(en)', 'Aufnahme über']
+
+    def __init__(self, doc, calculation, siblings, side_lines, summary, parent=None,
+                 mrca=None, line_groups=None, layout_options=None, spouses=None,
+                 calculation_report=""):
+        super().__init__(parent)
+        self.doc = doc
+        self.calculation = calculation
+        self.siblings = siblings
+        self.side_lines = side_lines
+        self.mrca = mrca
+        self.spouses = spouses
+        self.calculation_report = calculation_report
+        self.line_groups = line_groups or []
+        self.layout_options = layout_options or LayoutOptions()
+        self.setWindowTitle(tr('Berechnungsergebnis – Personenübersicht'))
+        self.resize(1120, 720)
+        layout = QVBoxLayout(self)
+        self.summary_label = QLabel(summary)
+        self.summary_label.setWordWrap(True)
+        layout.addWidget(self.summary_label)
+
+        self.table = QTableWidget(0, len(self.HEADERS), self)
+        self.table.setHorizontalHeaderLabels([tr(label) for label in self.HEADERS])
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSortingEnabled(False)
+        self.table.setWordWrap(False)
+        layout.addWidget(self.table, 1)
+
+        rows = self._build_rows(doc, calculation, siblings, side_lines, mrca, spouses)
+        self.table.setRowCount(len(rows))
+        for row_index, values in enumerate(rows):
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column == 1:
+                    item.setData(Qt.UserRole, value)
+                self.table.setItem(row_index, column, item)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        self.table.setSortingEnabled(True)
+        self.table.cellDoubleClicked.connect(self._open_person_details)
+
+        buttons_row = QHBoxLayout()
+        self.layout_button = QPushButton(tr('Layoutvorschau / Export…'))
+        _highlight_primary_button(self.layout_button)
+        self.layout_button.clicked.connect(self._open_layout_preview)
+        buttons_row.addWidget(self.layout_button)
+        buttons_row.addStretch(1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        buttons_row.addWidget(buttons)
+        layout.addLayout(buttons_row)
+
+    def _open_layout_preview(self):
+        name_memberships = defaultdict(list)
+        male_memberships = defaultdict(list)
+        for group in self.line_groups:
+            key = "name_line_ids" if group.get("kind") == "name" else "male_line_ids"
+            for xref in group.get("members", ()):
+                if key == "name_line_ids":
+                    name_memberships[xref].append(group.get("id", ""))
+                else:
+                    male_memberships[xref].append(group.get("id", ""))
+        try:
+            layout_input = build_layout_input(
+                self.doc, self.calculation, siblings=self.siblings,
+                side_lines=self.side_lines, mrca=self.mrca, spouses=self.spouses,
+                options=self.layout_options,
+                name_line_memberships=name_memberships,
+                male_line_memberships=male_memberships,
+            )
+            self.layout_button.setEnabled(False)
+            job = LayoutCalculationDialog(layout_input, self)
+            try:
+                job.exec()
+            finally:
+                self.layout_button.setEnabled(True)
+                job.deleteLater()
+            if job.cancel_requested:
+                return
+            if job.error:
+                raise RuntimeError(job.error)
+            geometry = job.geometry
+            if geometry is None:
+                return
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Layout konnte nicht erstellt werden'), str(exc))
+            return
+        LayoutPreviewDialog(
+            layout_input, geometry, self,
+            calculation_report=self.calculation_report,
+        ).exec()
+
+    @staticmethod
+    def _build_rows(doc, calculation, siblings, side_lines, mrca=None, spouses=None):
+        affiliations: dict[str, set[str]] = defaultdict(set)
+        generations: dict[str, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
+        reasons: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+        people = calculation.people | siblings.people | side_lines.people
+        if mrca is not None:
+            people.update(mrca.people)
+        if spouses is not None:
+            people.update(spouses.people)
+
+        for start_xref, result in calculation.start_results.items():
+            for person_xref in result.people:
+                affiliations[person_xref].add(start_xref)
+                if person_xref == start_xref:
+                    reasons[person_xref][start_xref].add(tr('Startperson'))
+            for direction, traversal in result.traversals.items():
+                signed = -1 if direction == "ancestors" else 1
+                bounds = traversal.path_depth_bounds(targets=result.people)
+                direction_label = tr('Vorfahren') if direction == "ancestors" else tr('Nachfahren')
+                for person_xref, (shortest, longest) in bounds.items():
+                    generations[person_xref][start_xref].update(
+                        (signed * shortest, signed * longest))
+                    if person_xref != start_xref:
+                        reasons[person_xref][start_xref].add(direction_label)
+
+        # Sibling selection always carries a full ancestor graph. Use it to
+        # show path depths even when ordinary ancestor rules are switched off.
+        for start_xref, selected in siblings.start_results.items():
+            people.update(selected.people)
+            traversal = selected.source_traversal
+            if traversal:
+                bounds = traversal.path_depth_bounds(targets=selected.people)
+                for person_xref, (shortest, longest) in bounds.items():
+                    affiliations[person_xref].add(start_xref)
+                    generations[person_xref][start_xref].update((-shortest, -longest))
+                    if person_xref != start_xref:
+                        reasons[person_xref][start_xref].add(tr('Ahnenpfad zum Geschwisterzweig'))
+            sibling_ids = set(selected.provenance)
+            sibling_generations: dict[str, set[int]] = defaultdict(set)
+            for sibling_xref, origins in selected.provenance.items():
+                for origin in origins:
+                    affiliations[sibling_xref].add(start_xref)
+                    sibling_generations[sibling_xref].add(origin.ancestor_generation)
+                    generations[sibling_xref][start_xref].add(origin.ancestor_generation)
+                    reasons[sibling_xref][start_xref].add(
+                        tr('Geschwister von {0}', f'{origin.ancestor_xref}'))
+                    generations[origin.ancestor_xref][start_xref].add(origin.ancestor_generation)
+                    generations[origin.shared_parent_xref][start_xref].add(
+                        origin.ancestor_generation - 1)
+                    affiliations[origin.ancestor_xref].add(start_xref)
+                    affiliations[origin.shared_parent_xref].add(start_xref)
+                    reasons[origin.shared_parent_xref][start_xref].add(
+                        tr('Gemeinsamer biologischer Elternteil'))
+
+            for edge in selected.partner_edges:
+                sibling_xref = edge.person_xref if edge.person_xref in sibling_ids else edge.partner_xref
+                partner_xref = edge.partner_xref if sibling_xref == edge.person_xref else edge.person_xref
+                affiliations[partner_xref].add(start_xref)
+                reasons[partner_xref][start_xref].add(tr('Partner/in eines Geschwisters'))
+                generations[partner_xref][start_xref].update(sibling_generations.get(sibling_xref, ()))
+            for edge in selected.parent_edges:
+                if edge.parent_xref not in sibling_ids or edge.child_xref == edge.parent_xref:
+                    continue
+                child_xref = edge.child_xref
+                affiliations[child_xref].add(start_xref)
+                reasons[child_xref][start_xref].add(tr('Biologisches Kind eines Geschwisters'))
+                generations[child_xref][start_xref].update(
+                    generation + 1 for generation in sibling_generations.get(edge.parent_xref, ()))
+
+        # Side-line paths consist of ancestor routes; their full source graph
+        # is also available above through the per-start sibling traversal.
+        for start_xref, selected_people in side_lines.per_start_people.items():
+            traversal = siblings.start_results.get(start_xref)
+            traversal = traversal.source_traversal if traversal else None
+            if traversal:
+                bounds = traversal.path_depth_bounds(targets=selected_people)
+                for person_xref, (shortest, longest) in bounds.items():
+                    generations[person_xref][start_xref].update((-shortest, -longest))
+            for person_xref in selected_people:
+                affiliations[person_xref].add(start_xref)
+                reasons[person_xref][start_xref].add(tr('Verbindende Seitenlinie'))
+
+        if mrca is not None:
+            for pair in mrca.pairs.values():
+                for person_xref in pair.people:
+                    affiliations[person_xref].update((pair.first_start_xref, pair.second_start_xref))
+                    first_other = doc.people.get(pair.second_start_xref)
+                    second_other = doc.people.get(pair.first_start_xref)
+                    first_name = first_other.name if first_other and first_other.name else pair.second_start_xref
+                    second_name = second_other.name if second_other and second_other.name else pair.first_start_xref
+                    reasons[person_xref][pair.first_start_xref].add(tr('MRCA-Verbindung mit {0}', f'{first_name}'))
+                    reasons[person_xref][pair.second_start_xref].add(tr('MRCA-Verbindung mit {0}', f'{second_name}'))
+
+        if spouses is not None:
+            for start_xref, depths in spouses.ancestor_generations.items():
+                for person_xref, depth in depths.items():
+                    affiliations[person_xref].add(start_xref)
+                    generations[person_xref][start_xref].add(-depth)
+                    reasons[person_xref][start_xref].add(tr('Ahnenpfad zur Partnerergänzung'))
+            for partner_xref, sources in spouses.provenance.items():
+                for source_xref in sources:
+                    source_person = doc.people.get(source_xref)
+                    source_name = (source_person.name if source_person and source_person.name
+                                   else source_xref)
+                    source_starts = affiliations.get(source_xref, {source_xref})
+                    for start_xref in source_starts:
+                        affiliations[partner_xref].add(start_xref)
+                        reasons[partner_xref][start_xref].add(
+                            tr('Ehepartner/Partner von {0}', f'{source_name}')
+                        )
+                        generations[partner_xref][start_xref].update(
+                            generations[source_xref].get(start_xref, ()))
+
+        def signed(value):
+            return f"−{abs(value)}" if value < 0 else str(value)
+
+        def person_name(xref):
+            person = doc.people.get(xref)
+            return person.name if person and person.name else xref
+
+        output = []
+        for xref in sorted(people, key=lambda pid: (person_name(pid).casefold(), pid)):
+            generation_text = []
+            for start_xref in sorted(affiliations[xref]):
+                depths = generations[xref].get(start_xref, set())
+                if not depths:
+                    continue
+                low, high = min(depths), max(depths)
+                value = signed(low) if low == high else tr('{0} bis {1}', f'{signed(low)}', f'{signed(high)}')
+                start_person = doc.people.get(start_xref)
+                start_label = start_person.name if start_person and start_person.name else start_xref
+                generation_text.append(f"{start_label}: {value}")
+            start_labels = []
+            reason_labels = []
+            for start_xref in sorted(affiliations[xref]):
+                start_person = doc.people.get(start_xref)
+                start_labels.append((start_person.name if start_person and start_person.name
+                                     else start_xref) + f" [{start_xref}]")
+                reason_labels.extend(sorted(reasons[xref].get(start_xref, ())))
+            output.append((person_name(xref), xref,
+                           "; ".join(generation_text) or "—",
+                           "; ".join(start_labels) or "—",
+                           "; ".join(dict.fromkeys(reason_labels)) or "—"))
+        return output
+
+    def _open_person_details(self, row, _column):
+        item = self.table.item(row, 1)
+        person = self.doc.people.get(item.text()) if item else None
+        if person:
+            PersonDetailDialog(self.doc, person, self).exec()
+
+
+class ZoomGraphicsView(QGraphicsView):
+    """Graphics view with cursor-centered wheel zoom and bounded scaling."""
+
+    person_clicked = Signal(str)
+
+    def __init__(self, scene, parent=None):
+        super().__init__(scene, parent)
+        self._zoom_factor = 1.0
+        self._route_click_start = None
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.AnchorUnderMouse)
+
+    def zoom_by(self, factor):
+        current = self.transform().m11()
+        target = max(0.03, min(12.0, current * factor))
+        actual = target / current if current else 1.0
+        self.scale(actual, actual)
+        self._zoom_factor = target
+        return target
+
+    def wheelEvent(self, event):
+        steps = event.angleDelta().y() / 120.0
+        if steps:
+            self.zoom_by(1.2 ** steps)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+    def mousePressEvent(self, event):
+        self._route_click_start = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        press_position = self._route_click_start
+        release_position = event.position().toPoint()
+        super().mouseReleaseEvent(event)
+        self._route_click_start = None
+        if (event.button() != Qt.LeftButton or press_position is None
+                or (release_position - press_position).manhattanLength()
+                > QApplication.startDragDistance()):
+            return
+        scene_position = self.mapToScene(release_position)
+        for item in self.scene().items(scene_position):
+            if isinstance(item, _InspectableRouteSegment):
+                item.inspect_callback(item)
+                break
+            if isinstance(item.data(0), str):
+                self.person_clicked.emit(item.data(0))
+                break
+
+
+class LayoutDebugInfoDialog(QDialog):
+    """Separate, copyable operational report for one rendered layout."""
+
+    def __init__(self, report, parent=None, title='Layout-Debuginfo / Operationsprotokoll',
+                 report_factory=None):
+        super().__init__(parent, Qt.Window)
+        self.source_title = source_text(title) or title
+        self.report_factory = report_factory
+        self.setWindowTitle(tr(title))
+        self.resize(900, 680)
+        root = QVBoxLayout(self)
+        self.report_edit = QPlainTextEdit(self)
+        self.report_edit.setReadOnly(True)
+        self.report_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.report_edit.setPlainText(report)
+        root.addWidget(self.report_edit, 1)
+        buttons = QHBoxLayout()
+        copy_button = QPushButton(tr('Protokoll kopieren'))
+        copy_button.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.report_edit.toPlainText())
+        )
+        buttons.addWidget(copy_button)
+        save_button = QPushButton(tr('Protokoll speichern…'))
+        save_button.clicked.connect(self._save_report)
+        buttons.addWidget(save_button)
+        buttons.addStretch(1)
+        close_button = QPushButton(tr('Schließen'))
+        close_button.clicked.connect(self.close)
+        buttons.addWidget(close_button)
+        root.addLayout(buttons)
+
+    def retranslate(self):
+        self.setWindowTitle(tr(self.source_title))
+        for button in self.findChildren(QPushButton):
+            source = source_text(button.text())
+            if source is not None:
+                button.setText(tr(source))
+        if self.report_factory is not None:
+            position = self.report_edit.verticalScrollBar().value()
+            self.report_edit.setPlainText(self.report_factory())
+            self.report_edit.verticalScrollBar().setValue(position)
+
+    def _save_report(self):
+        path, _selected_filter = QFileDialog.getSaveFileName(
+            self, tr('Protokoll speichern'), tr('Ahnen-Netz-Debug.txt'),
+            tr('Textdateien (*.txt);;Alle Dateien (*)'),
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(self.report_edit.toPlainText(), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, tr('Protokoll konnte nicht gespeichert werden'), str(exc))
+
+
+class _InspectableRouteSegment(QGraphicsPathItem):
+    """A visible route segment with a forgiving click target and provenance."""
+
+    def __init__(self, path, pen, segment_index, color_name, dashed,
+                 first, second, edge_ids, inspect_callback):
+        super().__init__(path)
+        self.segment_index = segment_index
+        self.color_name = color_name
+        self.dashed = dashed
+        self.first = first
+        self.second = second
+        self.edge_ids = tuple(edge_ids)
+        self.inspect_callback = inspect_callback
+        self.base_pen = QPen(pen)
+        self.setPen(pen)
+        # Let QGraphicsView keep its normal hand-pan behavior. It resolves a
+        # click against this item's expanded shape after the gesture ends.
+        self.setAcceptedMouseButtons(Qt.NoButton)
+        self.setAcceptHoverEvents(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
+        self.setData(0, segment_index)
+        self.setData(1, self.edge_ids)
+        self.setToolTip(tr('Kante untersuchen: ') + ", ".join(self.edge_ids))
+
+    def shape(self):
+        # Lines are often only 1–2 px wide. Expand hit testing without changing
+        # their appearance so the route can be selected reliably at normal zoom.
+        stroker = QPainterPathStroker()
+        stroker.setWidth(max(9.0, self.pen().widthF() + 6.0))
+        return stroker.createStroke(self.path())
+
+    def boundingRect(self):
+        padding = max(9.0, self.pen().widthF() + 6.0) / 2.0
+        return super().boundingRect().adjusted(-padding, -padding, padding, padding)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.inspect_callback(self)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def set_inspected(self, inspected):
+        pen = QPen(self.base_pen)
+        if inspected:
+            pen.setColor(QColor("#ff8c00"))
+            pen.setWidthF(max(pen.widthF() + 2.0, 3.0))
+        self.prepareGeometryChange()
+        self.setPen(pen)
+
+
+class LayoutPreviewDialog(QDialog):
+    """Interactive view and exporters for one already-computed layout."""
+
+    def __init__(self, layout_input, geometry, parent=None, calculation_report="", embedded=False):
+        super().__init__(parent, Qt.Widget if embedded else Qt.Dialog)
+        if embedded:
+            self.setWindowFlags(Qt.Widget)
+        self.embedded = embedded
+        self.layout_input = layout_input
+        self.geometry = geometry
+        self.calculation_report = calculation_report
+        self.setWindowTitle(tr('Stammbaum – Layoutvorschau'))
+        self.resize(1200, 800)
+        root = QVBoxLayout(self)
+        if geometry.diagnostics:
+            notice = QLabel(tr('Layout-Hinweis: ') + " · ".join(geometry.diagnostics))
+            notice.setWordWrap(True)
+            root.addWidget(notice)
+        self.scene = QGraphicsScene(self)
+        self.route_inspector_dialog = None
+        self.route_items = []
+        self._populate_scene()
+        self.debug_dialog = None
+        self.view = ZoomGraphicsView(self.scene)
+        self.view.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        self.view.setDragMode(QGraphicsView.ScrollHandDrag)
+        root.addWidget(self.view, 1)
+        actions = QHBoxLayout()
+        zoom_out_button = QPushButton("−")
+        zoom_out_button.setToolTip(tr('Verkleinern'))
+        zoom_out_button.clicked.connect(lambda: self.view.zoom_by(1 / 1.25))
+        actions.addWidget(zoom_out_button)
+        zoom_in_button = QPushButton("+")
+        zoom_in_button.setToolTip(tr('Vergrößern'))
+        zoom_in_button.clicked.connect(lambda: self.view.zoom_by(1.25))
+        actions.addWidget(zoom_in_button)
+        zoom_actual_button = QPushButton("100 %")
+        zoom_actual_button.setToolTip(tr('Originalgröße'))
+        zoom_actual_button.clicked.connect(self._zoom_actual_size)
+        actions.addWidget(zoom_actual_button)
+        fit_button = QPushButton(tr('Alles einpassen'))
+        fit_button.clicked.connect(self._fit_scene)
+        actions.addWidget(fit_button)
+        svg_button = QPushButton(tr('SVG speichern…'))
+        svg_button.clicked.connect(self._save_svg)
+        if not embedded:
+            actions.addWidget(svg_button)
+        else:
+            svg_button.deleteLater()
+        pdf_button = QPushButton(tr('PDF speichern…'))
+        pdf_button.clicked.connect(self._save_pdf)
+        if not embedded:
+            actions.addWidget(pdf_button)
+            actions.addWidget(QLabel(tr('Linie anklicken: Kanten-ID und Route anzeigen')))
+        else:
+            pdf_button.deleteLater()
+        actions.addStretch(1)
+        close_button = QPushButton(tr('Schließen'))
+        close_button.clicked.connect(self.accept)
+        if not embedded:
+            actions.addWidget(close_button)
+        else:
+            close_button.deleteLater()
+        root.addLayout(actions)
+        if self.layout_input.options.debug_info:
+            QTimer.singleShot(0, self._show_debug_info)
+        QTimer.singleShot(0, self._fit_scene)
+
+    def reject(self):
+        if not self.embedded:
+            super().reject()
+
+    def _show_debug_info(self):
+        if self.debug_dialog is not None:
+            self.debug_dialog.raise_()
+            self.debug_dialog.activateWindow()
+            return
+        self.debug_dialog = LayoutDebugInfoDialog(
+            self._build_debug_report(), self
+        )
+        self.debug_dialog.show()
+
+    def _build_debug_report(self):
+        nodes = {node.xref: node for node in self.layout_input.nodes}
+        rects = dict(self.geometry.node_rects)
+        segments = getattr(self, "visible_segments", ())
+        lines = [
+            tr('LAYOUT-DEBUG-INFOPROTOKOLL'),
+            "",
+        ]
+        if self.calculation_report:
+            lines.extend((self.calculation_report, "", "=" * 72, ""))
+        lines.extend([
+            tr('1. Eingabe'),
+            f"Engine: {self.layout_input.options.engine}",
+            tr('Personenknoten im LayoutInput: {0}', f'{len(self.layout_input.nodes)}'),
+            tr('Kanten im LayoutInput: {0}', f'{len(self.layout_input.edges)}'),
+            tr('Eingabekanten:'),
+        ])
+        for edge in self.layout_input.edges:
+            lines.append(
+                tr('  EDGE {0} | {1} | {2} -> {3} | Familie={4} | Provenienz={5}', f'{edge.edge_id}', f'{edge.relationship_type}', f'{edge.source_xref}', f'{edge.target_xref}', f"{edge.family_xref or '-'}", f"{','.join(edge.provenance) or '-'}")
+            )
+        lines.extend((
+            "",
+            tr('2. Platzierung und gezeichnete Personenboxen'),
+            tr('Platzierte Boxen (LayoutResult): {0}', f'{len(self.geometry.node_rects)}'),
+            tr('Tatsächlich zur Vorschau hinzugefügte Boxen: {0}', f"{getattr(self, 'drawn_box_count', 0)}"),
+        ))
+        for xref, rect in self.geometry.node_rects:
+            node = nodes.get(xref)
+            label = (node.label.replace("\n", " / ") if node else xref)
+            lines.append(
+                tr('  BOX {0} | {1} | x={2}, y={3}, Breite={4}, Höhe={5}', f'{xref}', f'{label}', f'{rect.x:.2f}', f'{rect.y:.2f}', f'{rect.width:.2f}', f'{rect.height:.2f}')
+            )
+        unplaced = sorted(set(nodes) - set(rects))
+        if unplaced:
+            lines.append(tr('Nicht platzierte Personen: ') + ", ".join(unplaced))
+
+        lines.extend(("", tr('3. Kanten und berechnete Routen'),
+                      tr('Layout-Routen: {0}', f'{len(self.geometry.routes)}')))
+        for route in self.geometry.routes:
+            points = " -> ".join(f"({point.x:.2f}, {point.y:.2f})"
+                                  for point in route.points)
+            lines.append(f"  ROUTE {route.edge_id}: {points}")
+        lines.extend(("", tr('4. Sichtbare Zeichenoperationen'),
+                      tr('Gezeichnete Liniensegmente: {0}', f"{getattr(self, 'drawn_segment_count', 0)}"),
+                      tr('Gezeichnete Knoten-/Eingangspunkte: {0}', f"{getattr(self, 'drawn_marker_count', 0)}")))
+        partner_segments = partnership_route_segment_keys(
+            self.layout_input, self.geometry
+        )
+        red_partner_segments, teal_partner_segments = mrca_partner_segment_styles(
+            self.layout_input, self.geometry
+        )
+        for segment_index, (color, dashed, first, second, edge_ids) in enumerate(segments, 1):
+            segment_key = tuple(sorted((
+                (round(first.x, 3), round(first.y, 3)),
+                (round(second.x, 3), round(second.y, 3)),
+            )))
+            highlighted = bool(
+                getattr(self, "highlighted_edge_ids", frozenset()).intersection(edge_ids)
+            )
+            secondary_mrca = bool(
+                getattr(self, "secondary_mrca_edge_ids", frozenset()).intersection(edge_ids)
+            )
+            highlighted = highlighted or segment_key in red_partner_segments
+            secondary_mrca = secondary_mrca or segment_key in teal_partner_segments
+            rendered_color = (
+                tr('MRCA {0}/fett', f'{self.layout_input.options.mrca_edge_color}') if highlighted
+                else tr('grün-blau MRCA') if secondary_mrca
+                else tr('Partnerfarbe {0}', f'{color}') if segment_key in partner_segments
+                else color
+            )
+            lines.append(
+                tr('  SEGMENT #{0} {1},{2} -> {3},{4} | Farbe={5} | gestrichelt={6} | Kanten={7}', f'{segment_index:04d}', f'{first.x:.2f}', f'{first.y:.2f}', f'{second.x:.2f}', f'{second.y:.2f}', f'{rendered_color}', f"{(tr('ja') if dashed else tr('nein'))}", f"{','.join(edge_ids)}")
+            )
+        lines.extend(("", tr('5. Layout-Hinweise')))
+        lines.extend(f"  {message}" for message in self.geometry.diagnostics)
+        if not self.geometry.diagnostics:
+            lines.append(tr('  Keine Hinweise.'))
+        return "\n".join(lines)
+
+    def _populate_scene(self):
+        nodes = {node.xref: node for node in self.layout_input.nodes}
+        rects = dict(self.geometry.node_rects)
+        segments = visible_route_segments(self.layout_input, self.geometry)
+        self.visible_segments = segments
+        highlighted_edge_ids = mrca_route_edge_ids(self.layout_input)
+        self.highlighted_edge_ids = highlighted_edge_ids
+        secondary_mrca_edge_ids = mrca_secondary_route_edge_ids(self.layout_input)
+        self.secondary_mrca_edge_ids = secondary_mrca_edge_ids
+        partner_segments = partnership_route_segment_keys(
+            self.layout_input, self.geometry
+        )
+        red_partner_segments, teal_partner_segments = mrca_partner_segment_styles(
+            self.layout_input, self.geometry
+        )
+        self.drawn_segment_count = 0
+        for color_name, dashed, first, second, edge_ids in segments:
+            segment_key = tuple(sorted((
+                (round(first.x, 3), round(first.y, 3)),
+                (round(second.x, 3), round(second.y, 3)),
+            )))
+            highlighted = bool(highlighted_edge_ids.intersection(edge_ids))
+            secondary_mrca = bool(secondary_mrca_edge_ids.intersection(edge_ids))
+            highlighted = highlighted or segment_key in red_partner_segments
+            secondary_mrca = secondary_mrca or segment_key in teal_partner_segments
+            color = QColor(
+                self.layout_input.options.mrca_edge_color if highlighted
+                else "#168b8b" if secondary_mrca
+                else color_name
+            )
+            is_partner = segment_key in partner_segments
+            base_width = (self.layout_input.options.partner_edge_width if is_partner
+                          else self.layout_input.options.child_edge_width)
+            pen = QPen(color, max(base_width, 3.4) if highlighted
+                       else max(base_width, 2.2) if secondary_mrca
+                       else base_width)
+            if dashed:
+                pen.setStyle(Qt.DashLine)
+            path = QPainterPath()
+            path.moveTo(first.x + 20, first.y + 20)
+            path.lineTo(second.x + 20, second.y + 20)
+            item = _InspectableRouteSegment(
+                path, pen, len(self.route_items) + 1, color_name, dashed,
+                first, second, edge_ids, self._inspect_route_segment,
+            )
+            self.scene.addItem(item)
+            self.route_items.append(item)
+            self.drawn_segment_count += 1
+        self.drawn_box_count = 0
+        for xref, rect in self.geometry.node_rects:
+            node = nodes[xref]
+            box = self.scene.addRect(
+                rect.x + 20, rect.y + 20, rect.width, rect.height,
+                QPen(QColor("#1f5a8a" if node.is_start else "#526273"),
+                     1.8 if node.is_start else 1.0),
+                QBrush(QColor(node_fill_color(self.layout_input, node))),
+            )
+            box.setData(0, xref)
+            box.setToolTip(node.label + '\n' + xref)
+            scale = self.layout_input.options.node_scale
+            font = QFont("Arial")
+            font.setPointSizeF(9.0 * scale)
+            text = self.scene.addText(node.label or xref, font)
+            text.setTextWidth(max(24, rect.width - 12 * scale))
+            text.setDefaultTextColor(QColor("#17212b"))
+            text.setPos(rect.x + 26 * scale, rect.y + 24 * scale)
+            text.setZValue(1)
+            text.setData(0, xref)
+            self.drawn_box_count += 1
+        # Draw connection/branch dots above node borders and labels.
+        self.connection_points = visible_connection_points(
+            self.layout_input, self.geometry, segments=segments
+        )
+        self.drawn_marker_count = len(self.connection_points)
+        point_diameter = self.layout_input.options.junction_point_diameter
+        for point in self.connection_points:
+            marker = self.scene.addEllipse(
+                point.x + 20.0 - point_diameter / 2.0,
+                point.y + 20.0 - point_diameter / 2.0,
+                point_diameter, point_diameter,
+                QPen(Qt.NoPen), QBrush(QColor("#000000")),
+            )
+            marker.setZValue(3)
+        nominal_bounds = QRectF(0, 0, self.geometry.canvas_width + 40,
+                                self.geometry.canvas_height + 40)
+        # Graphviz routes and node labels can extend slightly beyond the
+        # nominal canvas. Include their actual painted bounds so the view's
+        # scrollbars can always reach the last visible item when zoomed in.
+        scene_bounds = nominal_bounds.united(self.scene.itemsBoundingRect())
+        self.scene.setSceneRect(scene_bounds.adjusted(-24, -24, 24, 24))
+
+    def _inspect_route_segment(self, selected_item):
+        selected_ids = set(selected_item.edge_ids)
+        for item in self.route_items:
+            item.set_inspected(bool(selected_ids.intersection(item.edge_ids)))
+
+        edges = {edge.edge_id: edge for edge in self.layout_input.edges}
+        nodes = {node.xref: node for node in self.layout_input.nodes}
+        routes = {route.edge_id: route for route in self.geometry.routes}
+        rects = dict(self.geometry.node_rects)
+        lines = [
+            tr('GEKLICKTES ROUTENSEGMENT'),
+            f"Segment-ID: #{selected_item.segment_index:04d}",
+            f"Segment: ({selected_item.first.x:.2f}, {selected_item.first.y:.2f}) -> "
+            f"({selected_item.second.x:.2f}, {selected_item.second.y:.2f})",
+            f"Engine: {self.layout_input.options.engine}",
+            tr('Geometriequelle: ') + (
+                tr('kanonische sichtbare Segmente aus LayoutResult')
+                if self.geometry.visible_segments
+                else tr('aus Kantenrouten im Renderer rekonstruiert')
+            ),
+            tr('Zeichenfarbe: {0}; gestrichelt: {1}', f'{selected_item.color_name}', f"{(tr('ja') if selected_item.dashed else tr('nein'))}"),
+            "",
+            tr('Kanten-IDs auf diesem sichtbaren Segment:'),
+        ]
+        visible_by_edge = defaultdict(list)
+        for index, (_color, _dashed, first, second, edge_ids) in enumerate(
+                self.visible_segments, 1):
+            for edge_id in edge_ids:
+                visible_by_edge[edge_id].append((index, first, second))
+
+        for edge_id in selected_item.edge_ids:
+            edge = edges.get(edge_id)
+            if edge is None:
+                lines.extend((tr('\nKante {0}: nicht mehr im LayoutInput gefunden', f'{edge_id}'),))
+                continue
+            source = nodes.get(edge.source_xref)
+            target = nodes.get(edge.target_xref)
+            lines.extend((
+                "",
+                tr('Kante: {0}', f'{edge.edge_id}'),
+                tr('Beziehung: {0}', f'{edge.relationship_type}'),
+                tr('Von: {0} [{1}]', f"{(source.label if source else tr('(unbekannt)'))}", f'{edge.source_xref}'),
+                tr('Nach: {0} [{1}]', f"{(target.label if target else tr('(unbekannt)'))}", f'{edge.target_xref}'),
+                tr('Familie: {0}', f"{edge.family_xref or '—'}"),
+                tr('Elternrolle: {0}', f"{edge.parent_role or '—'}"),
+                tr('Provenienz: {0}', f"{', '.join(edge.provenance) or '—'}"),
+            ))
+            for role, xref in ((tr('Quelle'), edge.source_xref),
+                               (tr('Ziel'), edge.target_xref)):
+                rect = rects.get(xref)
+                if rect:
+                    lines.append(
+                        tr('  Box {0}: x={1}, y={2}, Breite={3}, Höhe={4}', f'{role}', f'{rect.x:.2f}', f'{rect.y:.2f}', f'{rect.width:.2f}', f'{rect.height:.2f}')
+                    )
+            route = routes.get(edge_id)
+            if route and route.points:
+                points = " -> ".join(
+                    f"({point.x:.2f}, {point.y:.2f})" for point in route.points
+                )
+                lines.append(tr('Berechnete Kantenroute: {0}', f'{points}'))
+            else:
+                lines.append(tr('Berechnete Kantenroute: keine edge-spezifischen Punkte'))
+            visible_parts = visible_by_edge.get(edge_id, ())
+            lines.append(tr('Sichtbare Segmente dieser Kante: {0}', f'{len(visible_parts)}'))
+            for segment_index, first, second in visible_parts:
+                lines.append(
+                    f"  #{segment_index:04d}: ({first.x:.2f}, {first.y:.2f}) -> "
+                    f"({second.x:.2f}, {second.y:.2f})"
+                )
+            related_junctions = [
+                junction for junction in self.geometry.family_junctions
+                if ((edge.family_xref and junction.family_xref == edge.family_xref)
+                    or (edge.source_xref in junction.parent_xrefs
+                        and edge.target_xref in junction.child_xrefs))
+            ]
+            if related_junctions:
+                lines.append(tr('Zugehörige Familienknoten:'))
+                for junction in related_junctions:
+                    children = ", ".join(
+                        f"{nodes[child].label} [{child}]" if child in nodes else child
+                        for child in junction.child_xrefs
+                    ) or "—"
+                    lines.append(
+                        tr('  Familie={0}; Punkt=({1}, {2}); Kinder={3}; Kinderkanal y={4}; blockiert={5}', f"{junction.family_xref or '—'}", f'{junction.point.x:.2f}', f'{junction.point.y:.2f}', f'{children}', f'{junction.child_lane_y:.2f}', f"{(tr('ja') if junction.child_lane_blocked else tr('nein'))}")
+                    )
+        if self.geometry.diagnostics:
+            lines.extend(("", tr('Layout-Hinweise:'), *self.geometry.diagnostics))
+
+        if self.route_inspector_dialog is None:
+            self.route_inspector_dialog = LayoutDebugInfoDialog(
+                "\n".join(lines), self, tr('Kanteninspektion – Layoutroute')
+            )
+        else:
+            self.route_inspector_dialog.setWindowTitle(
+                tr('Kanteninspektion – Segment #{0}', f'{selected_item.segment_index:04d}')
+            )
+            self.route_inspector_dialog.report_edit.setPlainText("\n".join(lines))
+        self.route_inspector_dialog.show()
+        self.route_inspector_dialog.raise_()
+        self.route_inspector_dialog.activateWindow()
+
+    def _fit_scene(self):
+        self.view.resetTransform()
+        self.view.fitInView(self.scene.sceneRect(), Qt.KeepAspectRatio)
+
+    def _zoom_actual_size(self):
+        self.view.resetTransform()
+
+    def _save_svg(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr('SVG speichern'), tr('Ahnen-Netz.svg'), tr('SVG-Dateien (*.svg)'))
+        if not path:
+            return
+        if not path.lower().endswith(".svg"):
+            path += ".svg"
+        try:
+            write_svg(path, self.layout_input, self.geometry)
+            QMessageBox.information(self, tr('SVG exportiert'), tr('SVG gespeichert:\n{0}', f'{path}'))
+        except Exception as exc:
+            QMessageBox.critical(self, tr('SVG-Export fehlgeschlagen'), str(exc))
+
+    def _save_pdf(self):
+        path, _ = QFileDialog.getSaveFileName(self, tr('PDF speichern'), tr('Ahnen-Netz.pdf'), tr('PDF-Dateien (*.pdf)'))
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        try:
+            write_pdf(path, self.layout_input, self.geometry)
+            QMessageBox.information(self, tr('PDF exportiert'), tr('PDF gespeichert:\n{0}', f'{path}'))
+        except Exception as exc:
+            QMessageBox.critical(self, tr('PDF-Export fehlgeschlagen'), str(exc))
+
+
+class LayoutSpacingDialog(QDialog):
+    """Set clearances around person boxes and between parallel route lanes."""
+
+    def __init__(self, options, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr('Linienabstände'))
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.object_clearance = QDoubleSpinBox()
+        self.object_clearance.setRange(0.0, 200.0)
+        self.object_clearance.setDecimals(1)
+        self.object_clearance.setSuffix(" pt")
+        self.object_clearance.setValue(options.vertical_object_clearance)
+        self.object_clearance.setToolTip(
+            tr('Freiraum zwischen Personenfeldern und vertikalen/horizontalen Linien.')
+        )
+        form.addRow(tr('Vertikaler Linienabstand zu Objekten:'), self.object_clearance)
+        self.parallel_spacing = QDoubleSpinBox()
+        self.parallel_spacing.setRange(0.0, 200.0)
+        self.parallel_spacing.setDecimals(1)
+        self.parallel_spacing.setSuffix(" pt")
+        self.parallel_spacing.setValue(options.parallel_line_spacing)
+        self.parallel_spacing.setToolTip(
+            tr('Mindestabstand unabhängiger paralleler Linien; gemeinsame Familienäste bleiben gebündelt.')
+        )
+        form.addRow(tr('Abstand paralleler Linien:'), self.parallel_spacing)
+        self.vertical_gap = QDoubleSpinBox()
+        self.vertical_gap.setRange(1.0, 1000.0)
+        self.vertical_gap.setDecimals(1)
+        self.vertical_gap.setSuffix(" pt")
+        self.vertical_gap.setValue(options.vertical_gap)
+        self.vertical_gap.setToolTip(
+            tr('Gewünschter Basisabstand zwischen Generationen. Der Maximalabstand begrenzt diesen Wert; benötigter Platz für Linienkanäle kommt zusätzlich dazu.')
+        )
+        form.addRow(tr('Basisabstand zwischen Generationen:'), self.vertical_gap)
+        self.minimum_generation_gap = QDoubleSpinBox()
+        self.minimum_generation_gap.setRange(0.0, 1000.0)
+        self.minimum_generation_gap.setDecimals(1)
+        self.minimum_generation_gap.setSuffix(" pt")
+        self.minimum_generation_gap.setValue(options.minimum_generation_gap)
+        self.minimum_generation_gap.setToolTip(
+            tr('Mindestabstand zwischen Generationen, soweit Freiraum für Linien dies zulässt.')
+        )
+        form.addRow(tr('Minimaler Generationenabstand:'), self.minimum_generation_gap)
+        self.maximum_generation_gap = QDoubleSpinBox()
+        self.maximum_generation_gap.setRange(0.0, 1000.0)
+        self.maximum_generation_gap.setDecimals(1)
+        self.maximum_generation_gap.setSuffix(" pt")
+        self.maximum_generation_gap.setValue(options.maximum_generation_gap)
+        self.maximum_generation_gap.setToolTip(
+            tr('Zielobergrenze für den freien Abstand zwischen Generationen. Größerer nötiger Linienfreiraum hat Vorrang.')
+        )
+        self.minimum_generation_gap.valueChanged.connect(
+            self.maximum_generation_gap.setMinimum
+        )
+        self.maximum_generation_gap.setMinimum(
+            max(options.minimum_generation_gap, options.vertical_gap)
+        )
+        self.vertical_gap.valueChanged.connect(
+            self.maximum_generation_gap.setMinimum
+        )
+        self.maximum_generation_gap.valueChanged.connect(
+            self.vertical_gap.setMaximum
+        )
+        self.maximum_generation_gap.valueChanged.connect(
+            self.minimum_generation_gap.setMaximum
+        )
+        form.addRow(tr('Maximaler Generationenabstand:'), self.maximum_generation_gap)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+class _ColorButton(QPushButton):
+    def __init__(self, color, parent=None):
+        super().__init__(parent)
+        self.color = color
+        self.clicked.connect(self._choose_color)
+        self._refresh()
+
+    def _refresh(self):
+        self.setText(self.color.upper())
+        self.setStyleSheet(
+            f"QPushButton {{ background-color: {self.color}; }}"
+        )
+
+    def _choose_color(self):
+        chosen = QColorDialog.getColor(QColor(self.color), self, tr('Farbe wählen'))
+        if chosen.isValid():
+            self.color = chosen.name()
+            self._refresh()
+
+
+class GraphicSettingsDialog(QDialog):
+    """Edit rendered line styles and person box sizing/fills."""
+
+    COLOR_FIELDS = (
+        ("child_edge_color", 'Farbe der Kindkante'),
+        ("partner_edge_color", 'Farbe der Partnerkante'),
+        ("mrca_edge_color", 'Farbe der MRCA-Hervorhebung'),
+        ("start_node_fill", 'Boxfüllung der Startperson'),
+        ("female_node_fill", 'Boxfüllung weiblicher Personen (GEDCOM F)'),
+        ("male_node_fill", 'Boxfüllung männlicher Personen (GEDCOM M)'),
+        ("neutral_node_fill", 'Boxfüllung ohne Geschlechtsangabe'),
+    )
+
+    def __init__(self, options, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr('Grafik und Darstellung'))
+        self.resize(500, 380)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.node_scale = QDoubleSpinBox()
+        self.node_scale.setRange(0.5, 3.0)
+        self.node_scale.setDecimals(2)
+        self.node_scale.setSingleStep(0.1)
+        self.node_scale.setSuffix(" ×")
+        self.node_scale.setValue(options.node_scale)
+        self.node_scale.setToolTip(
+            tr('Skaliert Breite und Höhe aller Personenboxen und berücksichtigt die Größe bei der Platzierung.')
+        )
+        form.addRow(tr('Personenboxgröße:'), self.node_scale)
+        self.junction_point_diameter = QDoubleSpinBox()
+        self.junction_point_diameter.setRange(1.0, 20.0)
+        self.junction_point_diameter.setDecimals(1)
+        self.junction_point_diameter.setSuffix(" pt")
+        self.junction_point_diameter.setValue(options.junction_point_diameter)
+        self.junction_point_diameter.setToolTip(
+            tr('Größe der schwarzen Kindknoten-, Verzweigungs- und Box-Eingangspunkte.')
+        )
+        form.addRow(tr('Kindknoten-/Abzweigpunktgröße:'), self.junction_point_diameter)
+        self.child_edge_width = QDoubleSpinBox()
+        self.child_edge_width.setRange(0.2, 10.0)
+        self.child_edge_width.setDecimals(1)
+        self.child_edge_width.setSuffix(" pt")
+        self.child_edge_width.setValue(options.child_edge_width)
+        form.addRow(tr('Dicke der Kindkante:'), self.child_edge_width)
+        self.partner_edge_width = QDoubleSpinBox()
+        self.partner_edge_width.setRange(0.2, 10.0)
+        self.partner_edge_width.setDecimals(1)
+        self.partner_edge_width.setSuffix(" pt")
+        self.partner_edge_width.setValue(options.partner_edge_width)
+        form.addRow(tr('Dicke der Partnerkante:'), self.partner_edge_width)
+        self.colors = {}
+        for field, label in self.COLOR_FIELDS:
+            button = _ColorButton(getattr(options, field), self)
+            if field == "mrca_edge_color":
+                button.setToolTip(
+                    tr('Farbe der hervorgehobenen MRCA-Eltern-Kind-Linien. Partnerverbindungen behalten die separat eingestellte Partnerfarbe.')
+                )
+            self.colors[field] = button
+            form.addRow(tr(label) + ":", button)
+        root.addLayout(form)
+        note = QLabel(
+            tr('F/M-Farben richten sich nach dem GEDCOM-Geschlecht, auch ohne eingetragenen Ehepartner. Startpersonen verwenden immer ihre eigene Boxfarbe.')
+        )
+        note.setWordWrap(True)
+        root.addWidget(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+
+class PersonFilterProxy(QSortFilterProxyModel):
+    """All nonempty criteria are AND-combined."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.criteria = {"given": "", "surname": "", "year": "", "xref": ""}
+        self.notes_only = False
+
+    def set_criterion(self, field, value):
+        self.criteria[field] = value.strip()
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, source_row, source_parent):
+        model = self.sourceModel()
+        person = model.person_at(source_row)
+        return ((not self.notes_only or bool(model.notes_for(person).strip()))
+                and matches_person(person, **self.criteria))
+
+
+class CalculationWorkerSignals(QObject):
+    completed = Signal(int, object)
+    failed = Signal(int, str)
+
+
+class CalculationWorker(QRunnable):
+    """Run regular rules and optional independent MRCA work off the GUI thread."""
+
+    def __init__(self, token, document, rules, sibling_settings,
+                 mrca_settings=None,
+                 always_show_spouses=False, spouse_settings=None):
+        super().__init__()
+        self.token = token
+        self.document = document
+        self.rules = tuple(rules)
+        self.sibling_settings = sibling_settings
+        self.mrca_settings = mrca_settings
+        self.always_show_spouses = bool(always_show_spouses)
+        self.spouse_settings = spouse_settings or SpouseSettings(
+            enabled=self.always_show_spouses, include_own=self.always_show_spouses)
+        self.signals = CalculationWorkerSignals()
+
+    def run(self):
+        try:
+            result = calculate_multiple_start_persons(self.document, list(self.rules))
+            sibling_ancestor_depths = {
+                rule.person_xref: rule.ancestor_depth
+                for rule in self.rules
+            }
+            siblings = calculate_siblings(
+                self.document, result, self.sibling_settings,
+                ancestor_depths=sibling_ancestor_depths,
+            )
+            side_lines = SideLineResult()
+            mrca = None
+            if self.mrca_settings is not None and len(self.rules) >= 2:
+                # Reuse only traversals that are complete, unrestricted ancestor
+                # calculations. X/Y and disabled scopes need separate full walks.
+                full_traversals = {
+                    rule.person_xref: result.start_results[rule.person_xref].traversals["ancestors"]
+                    for rule in self.rules
+                    if rule.ancestors is True
+                    and rule.ancestor_depth is None
+                    and "ancestors" in result.start_results[rule.person_xref].traversals
+                }
+                mrca = calculate_mrca_for_starts(
+                    self.document, [rule.person_xref for rule in self.rules],
+                    self.mrca_settings, existing_traversals=full_traversals,
+                )
+            spouse_result = None
+            if self.spouse_settings.enabled or self.spouse_settings.include_own:
+                visible_people = set(result.people) | siblings.people | side_lines.people
+                if mrca is not None:
+                    visible_people.update(mrca.people)
+                spouse_result = calculate_ancestor_spouses(
+                    self.document, result, self.spouse_settings, sibling_ancestor_depths,
+                    visible_people=visible_people)
+            calculation_report = _build_calculation_debug_report(
+                self.document, self.rules, result, siblings, side_lines, mrca,
+                spouse_result, self.sibling_settings, self.mrca_settings,
+                self.always_show_spouses, self.spouse_settings,
+            )
+            self.signals.completed.emit(
+                self.token, (result, siblings, side_lines, mrca, spouse_result,
+                             calculation_report)
+            )
+        except Exception as exc:
+            self.signals.failed.emit(self.token, str(exc))
+
+
+def _build_calculation_debug_report(document, rules, calculation, siblings,
+                                    side_lines, mrca, spouses, sibling_settings,
+                                    mrca_settings, always_show_spouses, spouse_settings=None):
+    """Capture the exact inputs that can contribute people to the layout."""
+    def name(xref):
+        person = document.people.get(xref)
+        label = (person.name or "").replace("/", "").strip() if person else ""
+        return label or xref
+
+    sources = [
+        (tr('Normale Startregeln'), set(calculation.people), len(calculation.edges)),
+        (tr('Geschwister'), set(siblings.people),
+         len(siblings.parent_edges) + len(siblings.partner_edges)),
+        (tr('MRCA-Korridore'), set(mrca.people) if mrca else set(),
+         len(mrca.edges) if mrca else 0),
+        (tr('Zusätzliche Partner'), set(spouses.people) if spouses else set(),
+         len(spouses.partner_edges) + len(spouses.parent_edges) if spouses else 0),
+    ]
+    sibling_search_people = {
+        xref
+        for item in siblings.start_results.values()
+        if item.source_traversal
+        for xref in item.source_traversal.person_xrefs
+    }
+    mrca_search_people = {
+        xref
+        for traversal in (mrca.source_traversals.values() if mrca else ())
+        for xref in traversal.person_xrefs
+    }
+    union = set()
+    lines = [
+        tr('BERECHNUNGS- UND LAYOUT-EINGABEPROTOKOLL'),
+        "",
+        tr('1. Aktive Eingaben und Regeln'),
+        tr('Startpersonen: {0}', f'{len(rules)}'),
+    ]
+    for rule in rules:
+        lines.append(
+            tr('  {0} | {1} | Vorfahren={2} | Vorfahrentiefe={3} | Nachfahren={4}', f'{rule.person_xref}', f'{name(rule.person_xref)}', f'{rule.ancestors!r}', f"{(-rule.ancestor_depth if rule.ancestor_depth is not None else tr('alle'))}", f'{rule.descendants!r}')
+        )
+    lines.extend((
+        tr('Geschwister: Grenze={0}, davor={1}, danach={2}, eigene Geschwister={3}, nur aktivierte Vorfahren={4}', f'{sibling_settings.generation_boundary!r}', f'{sibling_settings.before_mode}', f'{sibling_settings.after_mode}', f"{(tr('an') if sibling_settings.include_own_siblings else tr('aus'))}", f"{(tr('an') if sibling_settings.only_selected_ancestors else tr('aus'))}"),
+        (tr('Nachfahren eigener Geschwister: je Startperson gemäß ihrer Nachfahrenregel (Keine/Alle/X/Y).')
+         if sibling_settings.include_own_siblings else ''),
+        tr('Interner Geschwister-Suchkontext (nicht zur Anzeige): {0} Personen', f'{len(sibling_search_people)}'),
+        f"MRCA: {tr('aus') if mrca_settings is None else mrca_settings.mode}",
+        tr('Maximales MRCA-Gen.-Limit: {0}', f"{(mrca_settings.maximum_generation if mrca_settings else tr('alle'))}"),
+        tr('MRCA aller Startpersonen: {0}', f"{(tr('an') if mrca_settings and mrca_settings.only_common_to_all else tr('aus'))}"),
+        tr('Nur unabhängige MRCA-Pfade: {0}', f"{(tr('an') if mrca_settings and mrca_settings.independent_paths else tr('aus'))}"),
+        tr('Interner MRCA-Suchkontext (nicht zur Anzeige): {0} Personen', f'{len(mrca_search_people)}'),
+        tr('Ehepartner von Vorfahren: {0}', f"{(tr('an') if always_show_spouses else tr('aus'))}"),
+        (tr('Eigene Ehepartner={0}, nur aktivierte Vorfahren={1}, Gen.-Limit={2}', f"{(tr('an') if spouse_settings.include_own else tr('aus'))}", f"{(tr('an') if spouse_settings.only_selected_ancestors else tr('aus'))}", f'{spouse_settings.generation_limit}')
+         if spouse_settings else ""),
+    ))
+    if mrca_settings and mrca_settings.selected_connection:
+        pin = mrca_settings.selected_connection
+        lines.extend([
+            tr('Fest übernommene MRCA-Verbindung: {0}', pin.label),
+            tr('Übernommene Vorfahren: {0}', ', '.join(f'{name(pid)} [{pid}]' for pid in pin.ancestors)),
+            *(tr('Exakter Pfad ab {0}: {1}', name(start),
+                  ' → '.join(f'{name(pid)} [{pid}]' for pid in path))
+              for start, path in zip(pin.starts, pin.paths)),
+        ])
+    lines.extend(('', tr('2. Personen- und Kantenzahlen je Berechnungsschritt')))
+    for label, people, edge_count in sources:
+        new_people = people - union
+        union.update(people)
+        lines.append(
+            tr('  {0}: {1} Personen, {2} Kanten; davon neu gegenüber vorherigen Schritten: {3}; kumuliert: {4}', f'{label}', f'{len(people)}', f'{edge_count}', f'{len(new_people)}', f'{len(union)}')
+        )
+    lines.append(tr('Endsumme vor Layout-Kontext: {0} Personen', f'{len(union)}'))
+
+    per_person_sources = defaultdict(list)
+    for xref in calculation.people:
+        per_person_sources[xref].append(tr('Normale Startregeln'))
+    for start_xref, item in siblings.start_results.items():
+        for xref in item.people:
+            per_person_sources[xref].append(tr('Geschwister ab {0}', f'{name(start_xref)}'))
+    for start_xref, people in side_lines.per_start_people.items():
+        for xref in people:
+            per_person_sources[xref].append(tr('Seitenlinie ab {0}', f'{name(start_xref)}'))
+    if mrca:
+        for start_xref, people in mrca.per_start_people.items():
+            for xref in people:
+                per_person_sources[xref].append(tr('MRCA ab {0}', f'{name(start_xref)}'))
+    if spouses:
+        for xref in spouses.people:
+            causes = sorted(spouses.provenance.get(xref, ()))
+            per_person_sources[xref].append(
+                tr('Zusatzpartner') + (tr(' von ') + ", ".join(name(item) for item in causes)
+                                    if causes else "")
+            )
+
+    lines.extend(("", tr('3. Herkunft jeder Person im Layout-Kandidatenbestand')))
+    for xref in sorted(per_person_sources, key=lambda item: (name(item).casefold(), item)):
+        labels = ", ".join(sorted(set(per_person_sources[xref])))
+        lines.append(f"  {xref} | {name(xref)} | {labels}")
+
+    if mrca:
+        lines.extend(("", tr('4. MRCA-Auswahl je Startpersonenpaar')))
+        for pair_key, pair in sorted(mrca.pairs.items()):
+            lines.append(
+                tr('  {0} <-> {1}: {2} ausgewählte MRCA(s), {3} Personen im Paar-Korridor, {4} Kanten', f'{name(pair.first_start_xref)}', f'{name(pair.second_start_xref)}', f'{len(pair.connections)}', f'{len(pair.people)}', f'{len(pair.edges)}')
+            )
+            for connection in pair.connections:
+                lines.append(
+                    tr('    MRCA {0} | {1} | Abstände {2}/{3}', f'{connection.ancestor_xref}', f'{name(connection.ancestor_xref)}', f'{connection.first_distance}', f'{connection.second_distance}')
+                )
+        lines.append(
+            tr('Gemeinsame Vorfahren aller Startpersonen: ')
+            + (", ".join(
+                f"{xref} ({name(xref)})"
+                for xref in sorted(mrca.common_to_all_ancestor_xrefs)
+            ) or tr('keiner'))
+        )
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class _RelationshipInfoLine:
+    name: str
+    relation: str
+    caption: str = ''
+    muted: bool = False
+
+
+@dataclass(frozen=True)
+class _KinshipGraphLink:
+    token: str
+    caption: str
+
+
+class _StartPersonInfo(QTextBrowser):
+    separator = "<!--ancestor-separator-->"
+    path_separator = "<!--path-separator-->"
+    path_rule = ('<table width="100%" cellspacing="0" cellpadding="0"><tr>'
+                 '<td height="2" bgcolor="#000000" '
+                 'style="font-size:1px; line-height:2px;">&#160;</td></tr></table>')
+
+    def __init__(self):
+        super().__init__()
+        self._template = ""
+        self._rendered_html = None
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+        self.setOpenLinks(False)
+        self.setOpenExternalLinks(False)
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.timeout.connect(self._render_separators)
+
+    def show_info(self, template):
+        self._template = template
+        self._render_separators()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.separator in self._template and event.size().width() != event.oldSize().width():
+            self._resize_timer.start(0)
+
+    def _render_separators(self):
+        margin = self.document().documentMargin()
+        width = self.viewport().width() - 2 * margin
+        # Measure a run to avoid accumulating per-character pixel rounding.
+        pitch = self.fontMetrics().horizontalAdvance("*" * 100) / 100
+        stars = "*" * max(1, int((width - 1) / max(1, pitch)))
+        rendered = self._template.replace(self.separator, stars).replace(
+            self.path_separator, self.path_rule)
+        if rendered == self._rendered_html:
+            return
+        if self.verticalScrollBar().isSliderDown():
+            self._resize_timer.start(100)
+            return
+        pos = self.verticalScrollBar().value()
+        self._rendered_html = rendered
+        self.setHtml(rendered)
+        self.verticalScrollBar().setValue(pos)
+
+
+class _SearchPanel(QGroupBox):
+    """One title-bar button for the filters, results and person actions together."""
+
+    def __init__(self):
+        super().__init__(tr('Personensuche'))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        self.content = QWidget()
+        layout.addWidget(self.content)
+        self.collapse_button = QToolButton(self)
+        self.collapse_button.setCheckable(True)
+        self.collapse_button.setAutoRaise(False)
+        self.collapse_button.setFocusPolicy(Qt.StrongFocus)
+        self.collapse_button.setFixedSize(28, 24)
+        self.collapse_button.setStyleSheet("""
+            QToolButton {
+                background-color: #c4ccd7;
+                border: 1px solid #64748b;
+                border-radius: 3px;
+            }
+            QToolButton:hover { background-color: #aebccd; }
+            QToolButton:checked { background-color: #b1bfd0; }
+            QToolButton:pressed { background-color: #94a7bd; }
+            QToolButton:focus { border: 2px solid #2563eb; }
+        """)
+        self.retranslate_toggle()
+
+    def retranslate_toggle(self):
+        collapsed = self.collapse_button.isChecked()
+        caption = (tr('Suchbereich wieder aufklappen') if collapsed else
+                   tr('Suchbereich einschließlich Suchergebnisse einklappen'))
+        self.collapse_button.setToolTip(caption)
+        self.collapse_button.setAccessibleName(caption)
+        icon = QStyle.SP_TitleBarNormalButton if collapsed else QStyle.SP_TitleBarMinButton
+        self.collapse_button.setIcon(self.style().standardIcon(icon))
+
+    def _toggle_button_top(self):
+        option = QStyleOptionGroupBox()
+        self.initStyleOption(option)
+        frame_rect = self.style().subControlRect(QStyle.CC_GroupBox, option,
+                                                QStyle.SC_GroupBoxFrame, self)
+        return max(0, frame_rect.top() + 3)
+
+    def collapsed_height(self):
+        return self._toggle_button_top() + self.collapse_button.height() + 6
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.collapse_button.move(self.width() - self.collapse_button.width() - 8,
+                                  self._toggle_button_top())
+        self.collapse_button.raise_()
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        set_language('de')
+        self.setWindowTitle(tr('Ahnen-Netz-Betrachter – GEDCOM-Verwaltung'))
+        self.resize(1400, 820)
+        self.doc = None
+        self.current_path = None
+        self.project_manager = None
+        self._project_dirty = False
+        self.selected_ids = []
+        self.start_rules = {}
+        self.sibling_settings = SiblingSettings()
+        self.mrca_enabled = False
+        self.mrca_mode = "all"
+        self.mrca_show_connections = False
+        self.mrca_only_common_to_all = False
+        self.mrca_independent_paths = False
+        self.mrca_maximum_generation = "all"
+        self.mrca_selected_connection = None
+        self._mrca_before_adoption = None
+        self._mrca_adoption_notice = ''
+        self._kinship_adoption_choice = None
+        self.help_dialog = None
+        self.legal_dialog = None
+        self.kinship_generation_offset = 0
+        self._kinship_navigation_positions = {}
+        self._kinship_navigation_keys = ()
+        self._kinship_active_key = (0, 0)
+        self._kinship_scope = None
+        self._kinship_index = None
+        self._kinship_catalog_cache = {}
+        self._kinship_display_cache = {}
+        self._kinship_catalog_errors = {}
+        self._kinship_catalog_pending = set()
+        self._kinship_catalog_queue = []
+        self._kinship_catalog_task = None
+        self._kinship_catalog_tasks = set()
+        self._kinship_catalog_epoch = 0
+        self._kinship_search_keys = ()
+        self._kinship_graph_links = {}
+        self._kinship_graph_cache = OrderedDict()
+        self._kinship_graph_states = {}
+        self._kinship_graph_key = None
+        self._kinship_graph_viewer = None
+        self.always_show_spouses = False
+        self.spouse_settings = SpouseSettings()
+        self.layout_line_groups = []
+        self.layout_options = LayoutOptions(engine="family_grid")
+        self._calculation_token = 0
+        self._calculation_in_progress = False
+        self._calculation_workers = {}
+        self.calculation_debug_dialog = None
+        self._thread_pool = QThreadPool.globalInstance()
+        self.model = PeopleTableModel()
+        self.proxy = PersonFilterProxy(self)
+        self.proxy.setSourceModel(self.model)
+        self._build_ui()
+        self._build_menu()
+        self._ui_translations = self._capture_ui_translations()
+        preferred_language = self._last_project_settings().value('language', 'de', str)
+        self._set_language(preferred_language if preferred_language in ('de', 'en') else 'de', persist=False)
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setInterval(10 * 60 * 1000)
+        self._autosave_timer.timeout.connect(self._autosave_project_state)
+        self._autosave_timer.start()
+        self._update_search_count()
+        self._update_enabled()
+
+    def _build_menu(self):
+        file_menu = self.menuBar().addMenu(tr('&Datei'))
+        layout_menu = self.menuBar().addMenu("&Layout")
+        graphic_menu = self.menuBar().addMenu(tr('&Grafik'))
+        help_menu = self.menuBar().addMenu(tr('&Hilfe'))
+        self.help_actions = {}
+        for variant in ("Easy", "Complex"):
+            action = QAction(tr('{0} – Dokumentation', f'{variant}'), self)
+            action.triggered.connect(lambda _checked=False, v=variant: self.open_help(v))
+            if variant == "Easy":
+                action.setShortcut("F1")
+            help_menu.addAction(action)
+            self.help_actions[variant] = action
+        self.legal_action = QAction(tr('Impressum und Lizenzen…'), self)
+        self.legal_action.triggered.connect(self.open_legal_information)
+        help_menu.addAction(self.legal_action)
+        help_menu.addSeparator()
+        language_menu = help_menu.addMenu('Sprache / Language')
+        self.language_group = QActionGroup(self)
+        self.language_group.setExclusive(True)
+        self.language_actions = {}
+        for code, label in (('de', 'Deutsch / German'), ('en', 'Englisch / English')):
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setData(code)
+            self.language_group.addAction(action)
+            language_menu.addAction(action)
+            self.language_actions[code] = action
+        self.language_actions['de'].setChecked(True)
+        self.language_group.triggered.connect(lambda action: self._set_language(action.data()))
+        self.fast_layout_action = QAction(tr('Schnellversuch'), self)
+        self.fast_layout_action.setCheckable(True)
+        self.fast_layout_action.setToolTip(
+            tr('Begrenzt zuerst die Routensuche. Wenn dabei keine vollständig regelkonforme Darstellung bestätigt werden kann, wird dieselbe Eingabe mit der stabilen Familienknoten-Engine berechnet. Die Personen- und Regelberechnung bleibt unverändert.')
+        )
+        self.fast_layout_action.toggled.connect(self._fast_layout_changed)
+        layout_menu.addAction(self.fast_layout_action)
+        self.adjacent_partners_action = QAction(tr('Zusatzpartner möglichst direkt daneben platzieren'), self)
+        self.adjacent_partners_action.setCheckable(True)
+        self.adjacent_partners_action.setToolTip(
+            tr('Rückt zusätzlich eingeblendete Partner ohne weitere sichtbare Verbindungen auf einen freien Platz neben ihrem Partner.')
+        )
+        self.adjacent_partners_action.toggled.connect(self._adjacent_partners_changed)
+        layout_menu.addAction(self.adjacent_partners_action)
+        self.debug_info_action = QAction(tr('Debuginfo / Operationsprotokoll'), self)
+        self.debug_info_action.setCheckable(True)
+        self.debug_info_action.setToolTip(
+            tr('Öffnet nach Berechnung ein separates Protokoll der beteiligten Personenquellen und ergänzt dieses in der Layoutvorschau um Boxen, Kanten und Routen.')
+        )
+        self.debug_info_action.toggled.connect(self._debug_info_changed)
+        layout_menu.addAction(self.debug_info_action)
+        spacing_action = QAction(tr('Abstände…'), self)
+        spacing_action.triggered.connect(self.edit_layout_spacing)
+        graphic_menu.addAction(spacing_action)
+        graphic_settings_action = QAction(tr('Darstellung…'), self)
+        graphic_settings_action.triggered.connect(self.edit_graphic_settings)
+        graphic_menu.addAction(graphic_settings_action)
+
+        new_project_action = QAction(tr('Neues Projekt aus GEDCOM…'), self)
+        new_project_action.setShortcut("Ctrl+N")
+        new_project_action.triggered.connect(self.create_project_from_gedcom)
+        file_menu.addAction(new_project_action)
+
+        open_project_action = QAction(tr('Projekt öffnen…'), self)
+        open_project_action.setShortcut("Ctrl+Shift+O")
+        open_project_action.triggered.connect(self.open_project)
+        file_menu.addAction(open_project_action)
+
+        file_menu.addSeparator()
+        self.open_last_project_action = QAction(tr('Letztes Projekt laden'), self)
+        self.open_last_project_action.triggered.connect(self.open_last_project)
+        file_menu.addAction(self.open_last_project_action)
+        self._update_last_project_action()
+
+        self.save_project_action = QAction(tr('Projekt speichern'), self)
+        self.save_project_action.setShortcut("Ctrl+S")
+        self.save_project_action.triggered.connect(self.save_project)
+        self.save_project_action.setEnabled(False)
+        file_menu.addAction(self.save_project_action)
+
+        self.backup_project_action = QAction(tr('Projekt jetzt sichern…'), self)
+        self.backup_project_action.triggered.connect(self.backup_project)
+        self.backup_project_action.setEnabled(False)
+        file_menu.addAction(self.backup_project_action)
+
+        self.backup_dir_action = QAction(tr('Sicherungsordner festlegen…'), self)
+        self.backup_dir_action.triggered.connect(self.choose_backup_directory)
+        self.backup_dir_action.setEnabled(False)
+        file_menu.addAction(self.backup_dir_action)
+
+        self.source_check_action = QAction(tr('GEDCOM-Quelle prüfen / aktualisieren…'), self)
+        self.source_check_action.triggered.connect(self.check_or_update_source)
+        self.source_check_action.setEnabled(False)
+        file_menu.addAction(self.source_check_action)
+
+        restore_backup_action = QAction(tr('Projektsicherung wiederherstellen…'), self)
+        restore_backup_action.triggered.connect(self.restore_project_backup)
+        file_menu.addAction(restore_backup_action)
+
+        file_menu.addSeparator()
+        open_action = QAction(tr('GEDCOM direkt öffnen…'), self)
+        open_action.setShortcut("Ctrl+O")
+        open_action.triggered.connect(self.open_gedcom)
+        file_menu.addAction(open_action)
+        file_menu.addSeparator()
+        quit_action = QAction(tr('Beenden'), self)
+        quit_action.triggered.connect(self.close)
+        file_menu.addAction(quit_action)
+
+    def _capture_ui_translations(self):
+        """Record only source-owned static text, before any GEDCOM values appear."""
+        bindings = []
+        dynamic = {self.file_label, self.summary_label, self.search_count,
+                   self.kinship_generation_label, self.kinship_connection_counter,
+                   self.kinship_search_button, self.kinship_graph_title,
+                   self.mrca_adoption_label}
+        for obj in [self, *self.findChildren(QObject)]:
+            for getter, setter in (('text', 'setText'), ('title', 'setTitle'),
+                                   ('windowTitle', 'setWindowTitle'), ('toolTip', 'setToolTip'),
+                                   ('placeholderText', 'setPlaceholderText')):
+                if obj in dynamic and getter == 'text':
+                    continue
+                if callable(getattr(obj, getter, None)) and callable(getattr(obj, setter, None)):
+                    source = source_text(getattr(obj, getter)())
+                    if source is not None:
+                        bindings.append((obj, setter, source, None))
+            if isinstance(obj, QComboBox) and obj is not self.kinship_compare_combo:
+                for index in range(obj.count()):
+                    source = source_text(obj.itemText(index))
+                    if source is not None:
+                        bindings.append((obj, 'setItemText', source, index))
+        return bindings
+
+    def _set_language(self, code, persist=True):
+        set_language(code)
+        app = QApplication.instance()
+        # Native Windows file-dialog captions follow Windows' language instead.
+        # Qt dialogs follow the application's selected language consistently.
+        app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
+        if getattr(self, '_qt_translator', None) is not None:
+            app.removeTranslator(self._qt_translator)
+        self._qt_translator = QTranslator(self)
+        translations = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
+        if self._qt_translator.load('qtbase_' + code, translations):
+            app.installTranslator(self._qt_translator)
+        app.setApplicationName(tr('Ahnen-Netz-Betrachter'))
+        for action_code, action in self.language_actions.items():
+            action.setChecked(action_code == code)
+        for variant, action in self.help_actions.items():
+            action.setText(tr('{0} – Dokumentation', variant))
+        # Block text-change signals: translating captions must not alter rules.
+        for obj, setter, source, index in self._ui_translations:
+            blocker = QSignalBlocker(obj)
+            args = (tr(source),) if index is None else (index, tr(source))
+            getattr(obj, setter)(*args)
+            del blocker
+        self.search_panel.retranslate_toggle()
+        if self.doc is None:
+            self.file_label.setText(tr('Keine GEDCOM-Datei geladen'))
+            self.summary_label.setText(tr('Lade eine GEDCOM-Datei, um die Personen anzuzeigen.'))
+        else:
+            self.file_label.setText(str(self.current_path) if self.current_path else tr('Projektquelle'))
+            self._update_import_summary()
+        self.model.headerDataChanged.emit(Qt.Horizontal, 0, len(self.model.HEADERS) - 1)
+        self.model.refresh_note_texts()
+        if self.model.rowCount():
+            self.model.dataChanged.emit(self.model.index(0, 7), self.model.index(self.model.rowCount() - 1, 7))
+        self._kinship_index = None
+        self._refresh_start_person_info()
+        self.ancestry_panel.retranslate()
+        self._update_search_count()
+        self._update_project_actions()
+        if self.help_dialog is not None:
+            self.help_dialog.setWindowTitle(tr('Hilfe – Ahnen-Netz-Betrachter'))
+            self._refresh_help_documents()
+            for button in self.help_dialog.findChildren(QDialogButtonBox):
+                button.button(QDialogButtonBox.Close).setText(tr('Schließen'))
+        if self.legal_dialog is not None:
+            self.legal_dialog.refresh()
+        for dialog in self.findChildren(LayoutDebugInfoDialog):
+            dialog.retranslate()
+        self.statusBar().showMessage(tr('Berechnung läuft im Hintergrund …')
+                                    if self._calculation_in_progress else tr('Bereit'))
+        if persist:
+            settings = self._last_project_settings()
+            settings.setValue('language', code)
+            settings.sync()
+
+    def _refresh_help_documents(self):
+        documents = (EASY_EN, COMPLEX_EN) if language() == 'en' else (EASY, COMPLEX)
+        for index, content in enumerate(documents):
+            browser = self.help_tabs.widget(index)
+            position = browser.verticalScrollBar().value()
+            browser.setHtml(content)
+            browser.verticalScrollBar().setValue(position)
+
+    def open_help(self, variant="Easy"):
+        if self.help_dialog is None:
+            self.help_dialog = QDialog(self)
+            self.help_dialog.setObjectName('helpDialog')
+            self.help_dialog.setWindowTitle(tr('Hilfe – Ahnen-Netz-Betrachter'))
+            self.help_dialog.resize(1000, 760)
+            layout = QVBoxLayout(self.help_dialog)
+            self.help_tabs = QTabWidget()
+            for title, content in (("Easy", EASY), ("Complex", COMPLEX)):
+                browser = QTextBrowser()
+                browser.setHtml(content)
+                self.help_tabs.addTab(browser, title)
+            layout.addWidget(self.help_tabs)
+            buttons = QDialogButtonBox(QDialogButtonBox.Close)
+            buttons.button(QDialogButtonBox.Close).setText(tr('Schließen'))
+            buttons.rejected.connect(self.help_dialog.close)
+            layout.addWidget(buttons)
+        self._refresh_help_documents()
+        self.help_tabs.setCurrentIndex(1 if variant == "Complex" else 0)
+        self.help_dialog.show()
+        self.help_dialog.raise_()
+        self.help_dialog.activateWindow()
+
+    def open_legal_information(self, *_):
+        if self.legal_dialog is None:
+            self.legal_dialog = LegalInformationDialog(self)
+        self.legal_dialog.refresh()
+        self.legal_dialog.show()
+        self.legal_dialog.raise_()
+        self.legal_dialog.activateWindow()
+
+    def _build_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        top = QHBoxLayout()
+        self.file_label = QLabel(tr('Keine GEDCOM-Datei geladen'))
+        self.file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.open_button = QPushButton(tr('GEDCOM-Datei öffnen…'))
+        self.open_button.clicked.connect(self.open_gedcom)
+        top.addWidget(self.file_label, 1)
+        top.addWidget(self.open_button)
+        root.addLayout(top)
+        self.summary_label = QLabel(tr('Lade eine GEDCOM-Datei, um die Personen anzuzeigen.'))
+        self.summary_label.setWordWrap(False)
+        root.addWidget(self.summary_label)
+        splitter = QSplitter(Qt.Horizontal)
+        self.workspace_splitter = splitter
+        splitter.setHandleWidth(10)
+        splitter.setChildrenCollapsible(False)
+        root.addWidget(splitter, 1)
+        left = QSplitter(Qt.Vertical)
+        self.search_relationship_splitter = left
+        left.setChildrenCollapsible(False)
+        left.setHandleWidth(8)
+        search_panel = _SearchPanel()
+        self.search_panel = search_panel
+        search_panel.collapse_button.toggled.connect(self._toggle_search_panel)
+        left.addWidget(search_panel)
+        left_layout = QVBoxLayout(search_panel.content)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.addWidget(QLabel(tr('Personen im GEDCOM')))
+        filters = QWidget()
+        filters.setToolTip(tr('Personensuche – alle ausgefüllten Felder werden UND-verknüpft'))
+        filter_layout = QFormLayout(filters)
+        filter_layout.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        filter_layout.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        explanation = QLabel(tr('Alle ausgefüllten Suchfelder werden UND-verknüpft.'))
+        explanation.setWordWrap(True)
+        explanation.setMinimumWidth(0)
+        filter_layout.addRow(explanation)
+        self.search_fields = {}
+        for field, label, placeholder in (
+            ("given", tr('Vorname'), tr('z. B. Joh')),
+            ("surname", tr('Nachname'), tr('z. B. Muster')),
+            ("year", tr('Geburtsjahr'), tr('z. B. 19 für 1900–1999')),
+            ("xref", "GEDCOM-ID", tr('z. B. I123')),
+        ):
+            edit = QLineEdit()
+            edit.setMinimumWidth(50)
+            edit.setPlaceholderText(placeholder)
+            edit.textChanged.connect(lambda value, key=field: self._change_filter(key, value))
+            filter_layout.addRow(label + ":", edit)
+            self.search_fields[field] = edit
+        self.search_count = QLabel(tr('0 Treffer'))
+        self.notes_only_checkbox = QCheckBox(tr('Nur Personen mit Notiz'))
+        self.notes_only_checkbox.toggled.connect(self._notes_filter_changed)
+        filter_layout.addRow(self.notes_only_checkbox)
+        filter_layout.addRow(tr('Treffer:'), self.search_count)
+        reset_button = QPushButton(tr('Suchfelder zurücksetzen'))
+        reset_button.clicked.connect(self._reset_filters)
+        filter_layout.addRow(reset_button)
+        left_layout.addWidget(filters)
+        self.table = _PeopleTable()
+        self.table.setModel(self.proxy)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSortingEnabled(True)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.table.horizontalHeader().setStretchLastSection(False)
+        for column, width in enumerate((155, 220, 85, 110, 180, 110, 75)):
+            self.table.setColumnWidth(column, width)
+        self.table.setColumnWidth(7, 300)
+        self.table.setWordWrap(True)
+        self.table.doubleClicked.connect(self.open_current_person_details)
+        self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_enabled())
+        left_layout.addWidget(self.table, 1)
+        self.add_button = QPushButton(tr('Ausgewählte Person hinzufügen →'))
+        _highlight_primary_button(self.add_button)
+        self.add_button.clicked.connect(self.add_current_person)
+        left_layout.addWidget(self.add_button)
+        self.details_button = QPushButton(tr('Personendetails öffnen'))
+        self.details_button.clicked.connect(self.open_current_person_details)
+        left_layout.addWidget(self.details_button)
+        person_group = QGroupBox(tr('Markierte Startperson – Beziehungen'))
+        self.relationship_group = person_group
+        relationship_root = QVBoxLayout(person_group)
+        self.relationship_tabs = QTabWidget()
+        relationship_root.addWidget(self.relationship_tabs)
+        relationship_page = QWidget()
+        self.relationship_tabs.addTab(relationship_page, tr('Beziehungen'))
+        person_form = QVBoxLayout(relationship_page)
+        person_form.setContentsMargins(0, 4, 0, 0)
+        self.kinship_controls = QGridLayout()
+        self.kinship_controls.setColumnStretch(0, 1)
+        self.kinship_controls.setColumnStretch(1, 1)
+        person_form.addLayout(self.kinship_controls)
+        self.show_kinship_path = QCheckBox(tr('Verbindung anzeigen'))
+        self.show_kinship_path.setToolTip(
+            tr('Zeigt tatsächliche Verbindungswege über gemeinsame Vorfahren. Vorherige und Nächste wechseln direkt zwischen unterschiedlichen Verbindungen.')
+        )
+        self.show_kinship_path.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.kinship_controls.addWidget(self.show_kinship_path, 0, 0)
+        self.show_kinship_path.toggled.connect(self._refresh_start_person_info)
+        generation_row = QHBoxLayout()
+        self.kinship_generation_caption = QLabel(tr('Verbindung:'))
+        self.kinship_younger_button = QPushButton(tr('Vorherige'))
+        self.kinship_older_button = QPushButton(tr('Nächste'))
+        self.kinship_generation_label = QLabel("MRCA")
+        self.kinship_generation_label.setToolTip(
+            tr('MRCA−n folgt der längeren tatsächlichen Weglänge relativ zur Ausgangstiefe des jüngsten MRCA. A, B, C unterscheiden verschiedene Personenfolgen derselben Ebene, auch zum selben Vorfahrenpaar. Gemeinsame obere Elternfortsetzungen erzeugen keinen weiteren Eintrag.')
+        )
+        self.kinship_younger_button.setToolTip(tr('Vorherige tatsächliche Verbindung; bei gemeinsamer Ebenenansicht zur vorherigen Ebene mit neuen Wegen.'))
+        self.kinship_older_button.setToolTip(tr('Nächste tatsächliche Verbindung; leere und bereits bekannte Ebenen werden übersprungen.'))
+        generation_row.addWidget(self.kinship_generation_caption)
+        generation_row.addWidget(self.kinship_younger_button)
+        generation_row.addWidget(self.kinship_generation_label)
+        generation_row.addWidget(self.kinship_older_button)
+        generation_row.addStretch(1)
+        navigation_column = QVBoxLayout()
+        navigation_column.addLayout(generation_row)
+        self.kinship_connection_counter = QLabel()
+        search_row = QHBoxLayout()
+        search_row.addWidget(self.kinship_connection_counter)
+        self.kinship_search_button = QPushButton(tr('Abbrechen'))
+        self.kinship_search_button.clicked.connect(self._kinship_search_action)
+        self.kinship_search_button.setToolTip(tr('Bricht die Suche nach weiteren Verbindungswegen ab. Bereits abgeschlossene Suchen bleiben erhalten. Nach einem Abbruch kann die Suche erneut gestartet werden.'))
+        self.kinship_search_button.hide()
+        search_row.addWidget(self.kinship_search_button)
+        navigation_column.addLayout(search_row)
+        self.kinship_controls.addLayout(navigation_column, 0, 1)
+        self.kinship_equivalent_checkbox = QCheckBox(tr('Alle Verbindungen dieser Ebene anzeigen'))
+        self.kinship_equivalent_checkbox.setToolTip(
+            tr('Zeigt alle verschiedenen Wege der aktuellen Ebene gemeinsam. Vorherige und Nächste wechseln dann zwischen Ebenen mit neuen Wegen. Ohne Häkchen wird jede Verbindung einzeln durchlaufen. Gemeinsame Eltern mit gleichen unteren Zweigen werden zusammengefasst; andere Zweige bleiben eigene Verbindungen.')
+        )
+        self.kinship_equivalent_checkbox.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.kinship_controls.addWidget(self.kinship_equivalent_checkbox, 1, 0)
+        self.kinship_equivalent_checkbox.toggled.connect(self._refresh_start_person_info)
+        self.kinship_all_checkbox = QCheckBox(tr('MRCA aller Startpersonen'))
+        self.kinship_all_checkbox.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.kinship_all_checkbox.setToolTip(tr(
+            'Sucht gemeinsame Vorfahren aller Startpersonen. Die Vergleichsauswahl verkürzt nur '
+            'die angezeigten Wege und ändert weder diese Suche noch die Netzwerkberechnung.'))
+        self.kinship_all_checkbox.toggled.connect(self._refresh_start_person_info)
+        all_controls = QVBoxLayout()
+        all_controls.addWidget(self.kinship_all_checkbox)
+        level_limit_row = QHBoxLayout()
+        self.kinship_level_limit_caption = QLabel(tr('Max. Verbindungen pro MRCA-Tiefe:'))
+        self.kinship_level_limit_combo = QComboBox()
+        for count in (1, 2, 3, 5, 10, 20, 50, 100):
+            self.kinship_level_limit_combo.addItem(str(count), count)
+        self.kinship_level_limit_combo.addItem(tr('Alle'), None)
+        self.kinship_level_limit_combo.setCurrentIndex(self.kinship_level_limit_combo.findData(10))
+        self.kinship_level_limit_combo.setToolTip(tr('Begrenzt bei MRCA aller Startpersonen die angebotenen Verbindungen je relativer MRCA-Ebene, zum Beispiel MRCA−3. Gilt auch in der vollständigen Matrix. Zuerst werden unterschiedliche Vorfahrengruppen berücksichtigt, danach weitere Wegvarianten. Alle hebt die Grenze auf. Die Vergleichsperson filtert nur sichtbare Zweige; Netzwerkregeln und vollständige Suchergebnisse bleiben unverändert.'))
+        self.kinship_level_limit_caption.setBuddy(self.kinship_level_limit_combo)
+        level_limit_row.addWidget(self.kinship_level_limit_caption)
+        level_limit_row.addWidget(self.kinship_level_limit_combo)
+        all_controls.addLayout(level_limit_row)
+        self.kinship_controls.addLayout(all_controls, 1, 1)
+        self.kinship_level_limit_combo.currentIndexChanged.connect(self._refresh_start_person_info)
+        self.kinship_compare_caption = QLabel(tr('Vergleichsperson:'))
+        self.kinship_compare_combo = QComboBox()
+        self.kinship_compare_combo.setMinimumContentsLength(12)
+        self.kinship_compare_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.kinship_compare_combo.setToolTip(tr(
+            'Alle zeigt die Wege sämtlicher Startpersonen. Ein Name zeigt nur die Wege '
+            'der markierten Person und dieser Vergleichsperson. MRCA aller Startpersonen '
+            'wird trotzdem aus allen Startpersonen ermittelt.'))
+        self.kinship_compare_combo.currentIndexChanged.connect(self._refresh_start_person_info)
+        self.kinship_controls.addWidget(self.kinship_compare_caption, 2, 0)
+        self.kinship_controls.addWidget(self.kinship_compare_combo, 2, 1)
+        self.kinship_matrix_checkbox = QCheckBox(tr('Vollständige Verbindungsmatrix'))
+        self.kinship_matrix_checkbox.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.kinship_matrix_checkbox.setToolTip(tr('Zeigt sämtliche gültigen Wegkombinationen, auch mehrere Varianten desselben Vorfahrenpaars. Ohne Häkchen erscheint pro Vorfahrengruppe der kürzeste gültige Weg. Reine gemeinsame Hoch-und-zurück-Fortsetzungen bleiben immer ausgeschlossen. Bei MRCA aller Startpersonen gilt zusätzlich Max. Verbindungen pro MRCA-Tiefe; Alle zeigt die unbegrenzte Matrix.'))
+        self.kinship_controls.addWidget(self.kinship_matrix_checkbox, 3, 0)
+        limits = QGridLayout()
+        self.kinship_degree_caption = QLabel(tr('Max. Grad-Tiefe:'))
+        self.kinship_degree_combo = QComboBox()
+        self.kinship_degree_combo.addItem(tr('Alle'), None)
+        for degree in range(1, 16):
+            self.kinship_degree_combo.addItem(str(degree), degree)
+        self.kinship_degree_combo.setToolTip(tr('Begrenzt den zugrunde liegenden Cousin-Grad der reduzierten Beziehungsansicht, nicht die Generationstiefe oder die MRCA-Ebene. 1 erlaubt Cousins/Cousinen bis zum 1. Grad, 2 bis zum 2. Grad usw. Bei Generationsversatz entspricht Onkel/Neffe 2. Grades dem Basisgrad 1, Onkel/Neffe 3. Grades dem Basisgrad 2. Direkte Verwandtschaft, Geschwister und einfache Onkel/Tanten bleiben zugelassen. Bei MRCA aller Startpersonen gilt der höchste paarweise Basisgrad. Alle hebt die Grenze auf; bei vollständiger Verbindungsmatrix wird sie nicht angewendet. Verändert keine Netzwerkregel.'))
+        self.kinship_paths_caption = QLabel(tr('Max. Pfade pro Grad:'))
+        self.kinship_paths_combo = QComboBox()
+        for count in (1, 2, 3, 5, 10):
+            self.kinship_paths_combo.addItem(str(count), count)
+        self.kinship_paths_combo.addItem(tr('Alle'), None)
+        self.kinship_paths_combo.setCurrentIndex(self.kinship_paths_combo.findData(3))
+        self.kinship_paths_combo.setToolTip(tr('Begrenzt die Zahl unterschiedlicher Vorfahrengruppen je zugrunde liegendem Cousin-Grad. Bevorzugt werden kurze gültige Wege. Cousin 1. Grades und Onkel/Neffe 2. Grades zählen zum selben Basisgrad 1. Direkte Verwandtschaft, Geschwister und einfache Onkel/Tanten bilden Grad 0. In der vollständigen Matrix gilt diese Grenze nicht.'))
+        limits.addWidget(self.kinship_degree_caption, 0, 0)
+        limits.addWidget(self.kinship_degree_combo, 0, 1)
+        limits.addWidget(self.kinship_paths_caption, 1, 0)
+        limits.addWidget(self.kinship_paths_combo, 1, 1)
+        self.kinship_controls.addLayout(limits, 3, 1)
+        self.kinship_matrix_checkbox.toggled.connect(self._refresh_start_person_info)
+        self.kinship_degree_combo.currentIndexChanged.connect(self._refresh_start_person_info)
+        self.kinship_paths_combo.currentIndexChanged.connect(self._refresh_start_person_info)
+        self.kinship_younger_button.clicked.connect(lambda: self._change_kinship_generation(-1))
+        self.kinship_older_button.clicked.connect(lambda: self._change_kinship_generation(1))
+        self._update_kinship_navigation()
+        self.start_person_info = _StartPersonInfo()
+        self.start_person_info.setToolTip(tr(
+            'Die Verbindungsliste erfasst unterschiedliche Personenfolgen über gemeinsame biologische Vorfahren. '
+            'Dasselbe Vorfahrenpaar kann über mehrere Zweige erreichbar sein. Gemeinsame obere '
+            'Fortsetzungen erzeugen keinen weiteren Weg. Der unterstrichene Grad gehört zum '
+            'angezeigten Weg; die nächste Beziehung bleibt bei weiteren Verbindungen grau darüber stehen.'))
+        self.start_person_info.setPlaceholderText(tr('Startperson auswählen'))
+        self.start_person_info.anchorClicked.connect(self._open_kinship_graph_link)
+        self.kinship_content_stack = QStackedWidget()
+        self.kinship_content_stack.addWidget(self.start_person_info)
+        self.kinship_graph_page = QWidget()
+        self.kinship_graph_layout = QVBoxLayout(self.kinship_graph_page)
+        graph_toolbar = QHBoxLayout()
+        self.kinship_graph_back = QPushButton(tr('Zurück zur Liste'))
+        self.kinship_graph_back.setToolTip(tr('Kehrt zur unveränderten Verbindungsliste zurück. Die Grafik wird nur auf Klick erzeugt.'))
+        self.kinship_graph_back.clicked.connect(self._return_to_kinship_list)
+        graph_toolbar.addWidget(self.kinship_graph_back)
+        self.kinship_graph_large = QPushButton(tr('Große Ansicht'))
+        self.kinship_graph_large.setToolTip(tr('Öffnet diese Verbindungsgrafik vergrößert mit SVG- und PDF-Export.'))
+        self.kinship_graph_large.clicked.connect(self._open_large_kinship_graph)
+        graph_toolbar.addWidget(self.kinship_graph_large)
+        graph_toolbar.addStretch(1)
+        self.kinship_graph_layout.addLayout(graph_toolbar)
+        self.kinship_graph_title = QLabel()
+        self.kinship_graph_title.setTextFormat(Qt.PlainText)
+        self.kinship_graph_title.setWordWrap(True)
+        self.kinship_graph_layout.addWidget(self.kinship_graph_title)
+        self.kinship_content_stack.addWidget(self.kinship_graph_page)
+        person_form.addWidget(self.kinship_content_stack, 1)
+        self.ancestry_panel = AncestryAnalysisPanel(
+            self.relationship_tabs, lambda: self.layout_options,
+            lambda layout, result, parent, embedded: LayoutPreviewDialog(
+                layout, result, parent, embedded=embedded),
+            lambda pid, parent: PersonDetailDialog(self.doc, self.doc.people[pid], parent).exec(),
+            self,
+        )
+        left.addWidget(person_group)
+        left.setStretchFactor(0, 1)
+        left.setSizes([500, 220])
+        splitter.addWidget(left)
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        group = QGroupBox(tr('Startpersonen'))
+        group_layout = QVBoxLayout(group)
+        self.selected_list = QListWidget()
+        self.selected_list.currentRowChanged.connect(self._current_start_person_changed)
+        group_layout.addWidget(self.selected_list, 1)
+        buttons = QHBoxLayout()
+        self.remove_button = QPushButton(tr('Entfernen'))
+        self.remove_button.clicked.connect(self.remove_selected_person)
+        self.clear_button = QPushButton(tr('Alle entfernen'))
+        self.clear_button.clicked.connect(self.clear_selected_people)
+        buttons.addWidget(self.remove_button)
+        buttons.addWidget(self.clear_button)
+        group_layout.addLayout(buttons)
+
+        # List and individual rules share the upper row. Both splitters remain
+        # adjustable so longer selections can receive more width or height.
+        self.start_person_splitter = QSplitter(Qt.Horizontal)
+        self.start_person_splitter.setHandleWidth(7)
+        self.start_person_splitter.setChildrenCollapsible(False)
+        self.start_person_splitter.addWidget(group)
+        self.start_person_splitter.setStretchFactor(0, 1)
+        self.start_person_splitter.setStretchFactor(1, 1)
+        self.start_rules_splitter = QSplitter(Qt.Vertical)
+        self.start_rules_splitter.setHandleWidth(7)
+        self.start_rules_splitter.setChildrenCollapsible(False)
+        self.start_rules_splitter.addWidget(self.start_person_splitter)
+        self.rule_scroll = QScrollArea()
+        self.rule_scroll.setWidgetResizable(True)
+        self.rule_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.rules_panel = QWidget()
+        rules_grid = QGridLayout(self.rules_panel)
+        rules_grid.setContentsMargins(2, 2, 2, 2)
+        rules_grid.setHorizontalSpacing(8)
+        rules_grid.setVerticalSpacing(7)
+        rules_grid.setColumnStretch(0, 1)
+        rules_grid.setColumnStretch(1, 1)
+        rules_grid.setRowStretch(0, 1)
+        rules_grid.setRowStretch(1, 1)
+        self.rule_scroll.setWidget(self.rules_panel)
+        rule_area = QWidget()
+        rule_area_layout = QVBoxLayout(rule_area)
+        rule_area_layout.setContentsMargins(0, 0, 0, 0)
+        self.calculate_button = QPushButton(tr('Ahnen-Netzwerk Berechnen'))
+        _highlight_primary_button(self.calculate_button)
+        self.calculate_button.clicked.connect(self.calculate_start_rules)
+        rule_area_layout.addWidget(self.calculate_button)
+        rule_area_layout.addWidget(self.rule_scroll, 1)
+        self.start_rules_splitter.addWidget(rule_area)
+        self.start_rules_splitter.setStretchFactor(0, 1)
+        self.start_rules_splitter.setStretchFactor(1, 3)
+        self.start_rules_splitter.setSizes([220, 500])
+        right_layout.addWidget(self.start_rules_splitter, 1)
+
+        rule_group = QGroupBox(tr('Regeln der markierten Startperson'))
+        rule_form = QFormLayout(rule_group)
+        rule_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        self.ancestor_rule_combo = QComboBox()
+        self.descendant_rule_combo = QComboBox()
+        self.ancestor_depth_combo = QComboBox()
+        self.ancestor_depth_combo.addItem(tr('Alle'), "all")
+        for depth in range(1, 16):
+            self.ancestor_depth_combo.addItem(f"−{depth}", depth)
+        for label, value in _START_RULE_OPTIONS:
+            self.ancestor_rule_combo.addItem(tr(label), value)
+            self.descendant_rule_combo.addItem(tr(label), value)
+        self.ancestor_rule_combo.setToolTip(
+            tr('X wählt zuerst die Mutter, Y zuerst den Vater; danach wird die Linie bis zur eingestellten Vorfahrentiefe verfolgt.'))
+        self.descendant_rule_combo.setToolTip(
+            tr('X wählt zuerst Töchter, Y zuerst Söhne; danach werden deren biologische Nachfahren vollständig verfolgt. Bei aktivierten eigenen Geschwistern gilt dieselbe Nachfahrenregel auch für deren Nachfahren.'))
+        rule_form.addRow(tr('Vorfahren:'), self.ancestor_rule_combo)
+        self.ancestor_depth_combo.setToolTip(
+            tr('−1 umfasst die Eltern, −2 auch die Großeltern usw. Bei „Alle“ wird die gesamte erreichbare Ahnenlinie berechnet.'))
+        rule_form.addRow(tr('Vorfahrentiefe:'), self.ancestor_depth_combo)
+        rule_form.addRow(tr('Nachfahren:'), self.descendant_rule_combo)
+        self.ancestor_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
+        self.ancestor_depth_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
+        self.descendant_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
+        self.start_person_splitter.addWidget(rule_group)
+        self.start_person_splitter.setSizes([280, 280])
+
+        sibling_group = QGroupBox(tr('Geschwister von Vorfahren'))
+        sibling_form = QFormLayout(sibling_group)
+        self.sibling_boundary_combo = QComboBox()
+        for label, value in (("−1", -1), ("−2", -2), ("−3", -3), ("−4", -4), (tr('Alle'), "all")):
+            self.sibling_boundary_combo.addItem(tr(label), value)
+        self.sibling_before_combo = QComboBox()
+        self.sibling_after_combo = QComboBox()
+        sibling_mode_tooltip = (
+            tr('Mit biologischen Nachfahren nimmt zusätzlich die gesamte biologische Nachfahrenlinie des ausgewählten Geschwisters auf.')
+        )
+        self.sibling_before_combo.setToolTip(sibling_mode_tooltip)
+        self.sibling_after_combo.setToolTip(sibling_mode_tooltip)
+        self.sibling_before_combo.setToolTip(
+            tr('Zeitlich vor der Grenze: Bei Gen.-limit −3 Generationen −4 und älter, zusätzlich durch die Vorfahrentiefe begrenzt. Bei Alle der gesamte Ahnenbereich. ')
+            + sibling_mode_tooltip)
+        self.sibling_after_combo.setToolTip(
+            tr('Näher an der Startperson einschließlich Grenze: Bei −3 Generationen −1 bis −3. ')
+            + sibling_mode_tooltip)
+        for label, value in _SIBLING_MODE_OPTIONS:
+            self.sibling_before_combo.addItem(tr(label), value)
+            self.sibling_after_combo.addItem(tr(label), value)
+        self.sibling_own_checkbox = QCheckBox(tr('Eigene Geschwister einbeziehen'))
+        self.sibling_own_checkbox.setToolTip(
+            tr('Bezieht die biologischen Geschwister der Startperson unabhängig von Gen.-limit sowie Vor-/Nach-Grenze ein. Deren Nachfahren folgen der Nachfahrenregel dieser Startperson: Keine ergänzt keine Kinder; Alle sämtliche biologischen Nachfahren; X beginnt bei Töchtern, Y bei Söhnen und folgt danach allen biologischen Nachfahren. Dokumentierte Partner der Geschwister bleiben einbezogen.')
+        )
+        sibling_form.addRow(self.sibling_own_checkbox)
+        self.sibling_ancestor_checkbox = QCheckBox(tr('Nur für Personen mit aktivierten Vorfahren'))
+        self.sibling_ancestor_checkbox.setToolTip(
+            tr('Sucht je Startperson Geschwister nur für die durch ihre Vorfahrenregel ausgewählten Vorfahren. Eigene Geschwister können separat einbezogen werden.')
+        )
+        sibling_form.addRow(self.sibling_ancestor_checkbox)
+        sibling_form.addRow(tr('Gen.-limit:'), self.sibling_boundary_combo)
+        sibling_form.addRow(tr('Vor Grenze:'), self.sibling_before_combo)
+        sibling_form.addRow(tr('Nach Grenze:'), self.sibling_after_combo)
+        for control in (self.sibling_boundary_combo, self.sibling_before_combo, self.sibling_after_combo):
+            control.currentIndexChanged.connect(self._sibling_settings_changed)
+        self.sibling_own_checkbox.toggled.connect(self._sibling_settings_changed)
+        self.sibling_ancestor_checkbox.toggled.connect(self._sibling_settings_changed)
+        rules_grid.addWidget(sibling_group, 0, 0)
+
+        mrca_group = QGroupBox(tr('Gemeinsame Vorfahren (MRCA)'))
+        mrca_form = QFormLayout(mrca_group)
+        mrca_form.setRowWrapPolicy(QFormLayout.WrapAllRows)
+        self.mrca_enabled_checkbox = QCheckBox(tr('MRCA-Verbindungen einbeziehen'))
+        self.mrca_enabled_checkbox.setToolTip(
+            tr('Untersucht alle Paare der Startpersonen auf gemeinsame biologische Vorfahren und ergänzt die ausgewählten Verbindungen samt Pfaden. Die Suche ist unabhängig von Vorfahren/Nachfahren der einzelnen Startpersonen. Das maximale Gen.-Limit begrenzt beide Seiten einer MRCA-Verbindung.')
+        )
+        self.mrca_mode_combo = QComboBox()
+        self.mrca_mode_combo.addItem(tr('Alle gemeinsamen Vorfahren'), "all")
+        self.mrca_mode_combo.addItem(tr('Nur jüngsten MRCA'), "youngest")
+        for generation in MRCA_GENERATIONS:
+            self.mrca_mode_combo.addItem(f"Generation −{abs(generation)}", generation)
+        self.mrca_mode_combo.setToolTip(
+            tr('Alle wählt sämtliche zulässigen gemeinsamen Vorfahren. Jüngste wählt die nächsten nach Summe und anschließend größtem Abstand. Generation −5 wählt genau fünf Elternschritte ab mindestens einer Startperson, nicht fünf Schritte oberhalb des jüngsten MRCA. Beispiel −5/−8: bei Auswahl −5 enthalten, mit maximalem Gen.-Limit −5 ausgeschlossen.')
+        )
+        self.mrca_limit_combo = QComboBox()
+        self.mrca_limit_combo.addItem(tr('Alle'), "all")
+        for generation in MRCA_GENERATIONS:
+            self.mrca_limit_combo.addItem(f"−{abs(generation)}", generation)
+        self.mrca_limit_combo.setToolTip(
+            tr('Zusätzliche Obergrenze ab jeder beteiligten Startperson. Bei −5 darf keine Seite weiter als fünf Elternschritte reichen. Mit Auswahlmodus Alle sind −3/−4 und −5/−5 enthalten, −5/−8 ausgeschlossen. Das Limit gilt auch für alternative MRCA-Pfade und MRCA aller Startpersonen. Personen aus anderen aktivierten Regeln bleiben unabhängig davon ausgewählt.')
+        )
+        self.mrca_show_checkbox = QCheckBox(tr('MRCA-Verbindung zeigen'))
+        self.mrca_show_checkbox.setToolTip(
+            tr('Hebt die ausgewählten MRCA-Verbindungen kräftiger und in der unter Grafik gewählten MRCA-Farbe hervor. Die Hervorhebung hat auf gemeinsamen Segmenten Vorrang.')
+        )
+        self.mrca_only_common_checkbox = QCheckBox(
+            tr('MRCA aller Startpersonen')
+        )
+        self.mrca_only_common_checkbox.setToolTip(
+            tr('Wendet den Auswahlmodus auf die gemeinsamen Vorfahren aller Startpersonen an. Weitere ausgewählte paarweise MRCA-Verbindungen bleiben sichtbar und werden grün-blau dargestellt; die gemeinsame Verbindung erhält die gewählte MRCA-Farbe. Maximales Gen.-Limit gilt für jede Startperson. Die MRCA-Farbe hat Vorrang. Gibt es keinen gemeinsamen Vorfahren, erscheint ein Hinweis.')
+        )
+        mrca_form.addRow(self.mrca_enabled_checkbox)
+        mrca_form.addRow(tr('Auswahlmodus:'), self.mrca_mode_combo)
+        mrca_form.addRow(tr('Maximales Gen.-Limit:'), self.mrca_limit_combo)
+        mrca_form.addRow(self.mrca_show_checkbox)
+        mrca_form.addRow(self.mrca_only_common_checkbox)
+        self.mrca_independent_checkbox = QCheckBox(tr('Nur unabhängige MRCA-Pfade'))
+        self.mrca_independent_checkbox.setToolTip(
+            tr('Ein gemeinsamer Vorfahr zählt, wenn ihn mindestens eine Startperson auf einem Ahnenpfad ohne dazwischenliegenden gemeinsamen Vorfahren erreicht. Bei „MRCA aller Startpersonen“ gilt dies für die gesamte Gruppe.')
+        )
+        mrca_form.addRow(self.mrca_independent_checkbox)
+        self.mrca_adopt_button = QPushButton(tr('Übernahme aus aktueller Beziehung'))
+        self.mrca_adopt_button.setToolTip(tr('Übernimmt genau den gewählten MRCA-Eintrag samt Personenpfaden als Grundlage für Ahnen-Netzwerk berechnen. Die Startpersonenauswahl wird auf diese Verbindung ausgerichtet. Andere Vorfahren-, Nachfahren-, Geschwister- und Partnererweiterungen werden zunächst ausgeschaltet und können danach gezielt ergänzt werden. Bei mehreren sichtbaren Einträgen zuerst die Grafik des gewünschten Eintrags öffnen.'))
+        self.mrca_adopt_button.clicked.connect(self._adopt_current_kinship_connection)
+        mrca_form.addRow(self.mrca_adopt_button)
+        self.mrca_clear_adoption_button = QPushButton(tr('Übernahme aufheben'))
+        self.mrca_clear_adoption_button.setToolTip(tr('Löst die festgehaltene Verbindung und stellt die vor der ersten Übernahme gespeicherten Regeln wieder her.'))
+        self.mrca_clear_adoption_button.clicked.connect(self._clear_mrca_adoption)
+        mrca_form.addRow(self.mrca_clear_adoption_button)
+        self.mrca_adoption_label = QLabel()
+        self.mrca_adoption_label.setTextFormat(Qt.PlainText)
+        self.mrca_adoption_label.setWordWrap(True)
+        mrca_form.addRow(self.mrca_adoption_label)
+        self.mrca_independent_checkbox.toggled.connect(self._mrca_settings_changed)
+        self.mrca_enabled_checkbox.toggled.connect(self._mrca_settings_changed)
+        self.mrca_mode_combo.currentIndexChanged.connect(self._mrca_settings_changed)
+        self.mrca_limit_combo.currentIndexChanged.connect(self._mrca_settings_changed)
+        self.mrca_show_checkbox.toggled.connect(self._mrca_settings_changed)
+        self.mrca_only_common_checkbox.toggled.connect(self._mrca_settings_changed)
+        self.mrca_migration_label = QLabel()
+        self.mrca_migration_label.setWordWrap(True)
+        self.mrca_migration_label.hide()
+        mrca_form.addRow(self.mrca_migration_label)
+        # Two compact family-rule groups share the column beside the taller MRCA group.
+        rules_grid.addWidget(mrca_group, 0, 1, 2, 1)
+
+        spouse_group = QGroupBox(tr('Ehepartner von Vorfahren'))
+        spouse_layout = QFormLayout(spouse_group)
+        self.always_show_spouses_checkbox = QCheckBox(tr('Ehepartner einblenden'))
+        self.always_show_spouses_checkbox.setToolTip(
+            tr('Ergänzt dokumentierte Partner von Vorfahren bis zum Gen.-Limit. −1 umfasst Eltern, −2 auch Großeltern. Alle umfasst sämtliche Vorfahren. Berücksichtigt nur Personen, die bereits durch die anderen Regeln ausgewählt sind. Ein höheres Limit erweitert den Stammbaum ausschließlich um deren Partner. Die Vorfahrentiefe der jeweiligen Startperson begrenzt die Suche zusätzlich.')
+        )
+        self.always_show_spouses_checkbox.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.always_show_spouses_checkbox.toggled.connect(self._always_show_spouses_changed)
+        spouse_layout.addRow(self.always_show_spouses_checkbox)
+        self.own_spouses_checkbox = QCheckBox(tr('Eigene Ehepartner'))
+        self.own_spouses_checkbox.setToolTip(
+            tr('Ergänzt Partner der Startpersonen unabhängig vom Gen.-Limit.'))
+        self.spouse_selected_ancestors_checkbox = QCheckBox(tr('Nur für Personen mit aktivierten Vorfahren'))
+        self.spouse_selected_ancestors_checkbox.setToolTip(
+            tr('Berücksichtigt je Startperson nur Vorfahren aus ihrer aktivierten Vorfahrenregel.'))
+        for checkbox in (self.own_spouses_checkbox, self.spouse_selected_ancestors_checkbox):
+            checkbox.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            checkbox.toggled.connect(self._always_show_spouses_changed)
+            spouse_layout.addRow(checkbox)
+        self.spouse_limit_combo = QComboBox()
+        self.spouse_limit_combo.addItem(tr('Alle'), "all")
+        for depth in range(1, 16):
+            self.spouse_limit_combo.addItem(f"−{depth}", -depth)
+        self.spouse_limit_combo.currentIndexChanged.connect(self._always_show_spouses_changed)
+        spouse_layout.addRow(tr('Gen.-Limit:'), self.spouse_limit_combo)
+        self.unmarried_dashed_checkbox = QCheckBox(tr('Unehelich gestrichelt'))
+        self.unmarried_dashed_checkbox.setToolTip(
+            tr('Zeigt nicht verheiratete Elternpaare gestrichelt. Standardmäßig werden sie wie Ehepaare durchgezogen verbunden.')
+        )
+        self.unmarried_dashed_checkbox.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.unmarried_dashed_checkbox.toggled.connect(self._unmarried_dashed_changed)
+        spouse_layout.addRow(self.unmarried_dashed_checkbox)
+        rules_grid.addWidget(spouse_group, 1, 0)
+
+        splitter.addWidget(right)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([820, 560])
+        splitter.handle(1).setCursor(Qt.SplitHCursor)
+        splitter.handle(1).setToolTip(tr('Ziehen, um die Breite von Suche und Beziehungsansicht zu ändern.'))
+        self._update_selected_list_height()
+        self.setStatusBar(QStatusBar())
+        self.statusBar().showMessage(tr('Bereit'))
+
+
+    def _change_filter(self, field, value):
+        """Update one search criterion and refresh the visible result count."""
+        self.proxy.set_criterion(field, value)
+        self._update_search_count()
+        self._update_enabled()
+
+    def _toggle_search_panel(self, collapsed):
+        splitter = self.search_relationship_splitter
+        if collapsed:
+            self._expanded_search_sizes = splitter.sizes()
+        self.search_panel.content.setVisible(not collapsed)
+        self.search_panel.retranslate_toggle()
+        if collapsed:
+            height = self.search_panel.collapsed_height()
+            self.search_panel.setMaximumHeight(height)
+            splitter.setSizes([height, max(1, sum(self._expanded_search_sizes) - height)])
+        else:
+            self.search_panel.setMaximumHeight(16777215)
+            self.search_panel.layout().activate()
+            splitter.setSizes(getattr(self, '_expanded_search_sizes', [500, 220]))
+        self.search_panel.updateGeometry()
+
+    def _notes_filter_changed(self, checked):
+        self.proxy.notes_only = checked
+        self.proxy.invalidateFilter()
+        self._update_search_count()
+        self._update_enabled()
+
+    def _reset_filters(self):
+        """Clear all search fields without triggering four intermediate searches."""
+        for edit in self.search_fields.values():
+            edit.blockSignals(True)
+            edit.clear()
+            edit.blockSignals(False)
+        self.proxy.criteria = {"given": "", "surname": "", "year": "", "xref": ""}
+        self.notes_only_checkbox.blockSignals(True)
+        self.notes_only_checkbox.setChecked(False)
+        self.notes_only_checkbox.blockSignals(False)
+        self.proxy.notes_only = False
+        self.proxy.invalidateFilter()
+        self._update_search_count()
+        self._update_enabled()
+
+    def _update_search_count(self):
+        """Show the number of rows currently accepted by the combined filters."""
+        if hasattr(self, "proxy") and hasattr(self, "search_count"):
+            count = self.proxy.rowCount()
+            self.search_count.setText(tr('{0} Treffer', f'{count:,}'))
+
+    def _update_enabled(self):
+        loaded = self.doc is not None
+        has_current = loaded and self.table.currentIndex().isValid()
+        has_start = self.selected_list.currentRow() >= 0
+        self.add_button.setEnabled(has_current)
+        self.details_button.setEnabled(has_current)
+        self.remove_button.setEnabled(has_start)
+        self.clear_button.setEnabled(bool(self.selected_ids))
+        self.ancestor_rule_combo.setEnabled(has_start)
+        self.ancestor_depth_combo.setEnabled(
+            has_start and self.ancestor_rule_combo.currentData() != "none"
+        )
+        self.descendant_rule_combo.setEnabled(has_start)
+        has_mrca_pair = loaded and len(self.selected_ids) >= 2
+        self.mrca_enabled_checkbox.setEnabled(has_mrca_pair)
+        self.mrca_mode_combo.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
+        self.mrca_limit_combo.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
+        self.mrca_independent_checkbox.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
+        self.mrca_show_checkbox.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
+        self.mrca_only_common_checkbox.setEnabled(
+            has_mrca_pair and self.mrca_enabled_checkbox.isChecked()
+        )
+        self.calculate_button.setEnabled(
+            loaded and bool(self.selected_ids) and not self._calculation_in_progress
+        )
+        self._update_mrca_adoption_ui()
+
+    def _current_start_person_changed(self, *_):
+        self._refresh_start_person_info()
+        row = self.selected_list.currentRow()
+        has_start = 0 <= row < len(self.selected_ids)
+        if has_start:
+            rules = self.start_rules.get(self.selected_ids[row], _START_RULE_DEFAULTS)
+            self.ancestor_rule_combo.blockSignals(True)
+            self.ancestor_depth_combo.blockSignals(True)
+            self.descendant_rule_combo.blockSignals(True)
+            self.ancestor_rule_combo.setCurrentIndex(self.ancestor_rule_combo.findData(rules["ancestors"]))
+            self.ancestor_depth_combo.setCurrentIndex(
+                self.ancestor_depth_combo.findData(
+                    _normalize_ancestor_depth(rules.get("ancestor_depth", "all"))
+                )
+            )
+            self.descendant_rule_combo.setCurrentIndex(self.descendant_rule_combo.findData(rules["descendants"]))
+            self.ancestor_rule_combo.blockSignals(False)
+            self.ancestor_depth_combo.blockSignals(False)
+            self.descendant_rule_combo.blockSignals(False)
+        self._update_enabled()
+
+    def _change_kinship_generation(self, step):
+        if not self._kinship_navigation_keys:
+            return
+        index = self._kinship_navigation_keys.index(self._kinship_active_key)
+        index = max(0, min(len(self._kinship_navigation_keys) - 1, index + step))
+        self._kinship_active_key = self._kinship_navigation_keys[index]
+        self._kinship_navigation_positions[self._kinship_scope] = self._kinship_active_key
+        self._refresh_start_person_info()
+
+    def _get_kinship_catalog(self, starts):
+        key = tuple(sorted(set(starts)))
+        if key in self._kinship_catalog_cache:
+            return self._kinship_catalog_cache[key]
+        if key in self._kinship_catalog_errors or key in self._kinship_catalog_pending:
+            return None
+        if self._kinship_index.estimate_catalog_work(key) <= 1000:
+            try:
+                result = self._kinship_index.connection_catalog(key)
+            except Exception as exc:
+                self._kinship_catalog_errors[key] = str(exc)
+                return None
+            self._kinship_catalog_cache[key] = result
+            return result
+        self._kinship_catalog_pending.add(key)
+        self._kinship_catalog_queue.append(key)
+        self._start_next_kinship_catalog()
+        return None
+
+    def _start_next_kinship_catalog(self):
+        if self._kinship_catalog_task is not None or not self._kinship_catalog_queue:
+            return
+        key = self._kinship_catalog_queue.pop(0)
+        epoch = self._kinship_catalog_epoch
+        task = AncestryTask({'kind': 'relationships', 'args': (self.doc, key)}, self)
+        self._kinship_catalog_task = task
+        self._kinship_catalog_tasks.add(task)
+
+        def finish(result=None, error=None):
+            self._kinship_catalog_tasks.discard(task)
+            task.deleteLater()
+            if epoch != self._kinship_catalog_epoch:
+                return
+            self._kinship_catalog_task = None
+            self._kinship_catalog_pending.discard(key)
+            if error is None:
+                self._kinship_catalog_cache[key] = tuple(result)
+            else:
+                self._kinship_catalog_errors[key] = error
+            self._start_next_kinship_catalog()
+            self._refresh_start_person_info()
+
+        task.succeeded.connect(lambda result: finish(result))
+        task.failed.connect(lambda message: finish(error=message))
+        task.cancelled.connect(lambda: finish(error=''))
+        task.start()
+
+    def _cancel_kinship_catalogs(self, mark_cancelled=False, wait=False):
+        self._kinship_catalog_epoch += 1
+        if mark_cancelled:
+            self._kinship_catalog_errors.update({key: '' for key in self._kinship_catalog_pending})
+        self._kinship_catalog_queue.clear()
+        self._kinship_catalog_pending.clear()
+        self._kinship_catalog_task = None
+        for task in tuple(self._kinship_catalog_tasks):
+            task.cancel()
+            if wait:
+                task.process.waitForFinished(1000)
+
+    def _kinship_search_action(self):
+        if any(key in self._kinship_catalog_pending for key in self._kinship_search_keys):
+            self._cancel_kinship_catalogs(mark_cancelled=True)
+        else:
+            for key in self._kinship_search_keys:
+                self._kinship_catalog_errors.pop(key, None)
+        self._refresh_start_person_info()
+
+    def _kinship_search_message(self, starts):
+        key = tuple(sorted(set(starts)))
+        if key in self._kinship_catalog_pending:
+            return tr('Verbindungen werden gesucht …')
+        if key in self._kinship_catalog_errors:
+            error = self._kinship_catalog_errors[key]
+            return tr('Verbindungssuche fehlgeschlagen: {0}', error) if error else tr('Verbindungssuche abgebrochen.')
+        if self._kinship_catalog_cache.get(key) and not self._kinship_view_catalog(starts):
+            return tr('Keine Verbindung innerhalb der Ansichtsgrenzen')
+        return ''
+
+    def _kinship_graph_link(self, entry, visible, caption):
+        visible = tuple(dict.fromkeys(visible))
+        identity = (self._kinship_catalog_epoch, entry.starts, entry.ancestors, entry.paths, visible)
+        token = hashlib.sha256(repr(identity).encode('utf-8')).hexdigest()
+        self._kinship_graph_links[token] = self.doc, entry, visible
+        return _KinshipGraphLink(token, caption)
+
+    def _save_kinship_graph_state(self):
+        if self._kinship_graph_viewer is not None and self._kinship_graph_key is not None:
+            view = self._kinship_graph_viewer.view
+            self._kinship_graph_states[self._kinship_graph_key] = (
+                view.transform(), view.mapToScene(view.viewport().rect().center()))
+
+    def _return_to_kinship_list(self):
+        self._save_kinship_graph_state()
+        self.kinship_content_stack.setCurrentIndex(0)
+
+    def _clear_kinship_graphs(self):
+        self.kinship_content_stack.setCurrentIndex(0)
+        self._kinship_graph_links.clear()
+        self._kinship_graph_cache.clear()
+        self._kinship_graph_states.clear()
+        if self._kinship_graph_viewer is not None:
+            self.kinship_graph_layout.removeWidget(self._kinship_graph_viewer)
+            self._kinship_graph_viewer.deleteLater()
+        self._kinship_graph_viewer = None
+        self._kinship_graph_key = None
+
+    def _open_kinship_graph_link(self, url):
+        if url.scheme() != 'kinship-graph':
+            return False
+        token = url.path()
+        record = self._kinship_graph_links.get(token)
+        if record is None or record[0] is not self.doc:
+            return False
+        document, entry, visible = record
+        key = entry.ancestors, entry.paths, visible, self.layout_options, language()
+        if key not in self._kinship_graph_cache:
+            job = None
+            try:
+                layout = build_connection_layout(document, entry, self.layout_options, visible)
+                job = LayoutCalculationDialog(layout, self)
+                job.exec()
+                if job.cancel_requested:
+                    self.statusBar().showMessage(tr('Grafikerstellung abgebrochen. Die Liste bleibt erhalten.'), 6000)
+                    return False
+                if job.error or job.geometry is None:
+                    raise RuntimeError(job.error or tr('Keine Grafik erzeugt.'))
+                if self.doc is not document or self._kinship_graph_links.get(token) is not record:
+                    return False
+                self._kinship_graph_cache[key] = layout, job.geometry
+            except Exception as exc:
+                QMessageBox.critical(self, tr('Verbindungsgrafik'), tr('Grafik konnte nicht erstellt werden: {0}', str(exc)))
+                return False
+            finally:
+                if job is not None:
+                    job.deleteLater()
+        self._save_kinship_graph_state()
+        layout, geometry = self._kinship_graph_cache[key]
+        try:
+            viewer = LayoutPreviewDialog(layout, geometry, self.kinship_graph_page, embedded=True)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Verbindungsgrafik'), tr('Grafik konnte nicht erstellt werden: {0}', str(exc)))
+            return False
+        if self._kinship_graph_viewer is not None:
+            self.kinship_graph_layout.removeWidget(self._kinship_graph_viewer)
+            self._kinship_graph_viewer.deleteLater()
+        viewer.view.person_clicked.connect(self._kinship_graph_person_details)
+        self._kinship_graph_viewer = viewer
+        self._kinship_graph_key = key
+        self._kinship_adoption_choice = document, entry
+        self.kinship_graph_layout.addWidget(viewer, 1)
+        names = ' – '.join(self.doc.people[pid].name.replace('/', '').strip() or pid for pid in visible)
+        self.kinship_graph_title.setText(self._kinship_connection_caption(entry.starts, entry) + ' · ' + names)
+        self.kinship_content_stack.setCurrentIndex(1)
+        self._kinship_graph_cache.move_to_end(key)
+        while len(self._kinship_graph_cache) > 32:
+            expired, _ = self._kinship_graph_cache.popitem(last=False)
+            self._kinship_graph_states.pop(expired, None)
+        if key in self._kinship_graph_states:
+            transform, center = self._kinship_graph_states[key]
+            def restore_view():
+                if self._kinship_graph_viewer is viewer and self._kinship_graph_key == key:
+                    viewer.view.setTransform(transform)
+                    viewer.view.centerOn(center)
+            QTimer.singleShot(0, restore_view)
+        self._update_mrca_adoption_ui()
+        return True
+
+    def _kinship_graph_person_details(self, pid):
+        if self.doc is not None and pid in self.doc.people:
+            PersonDetailDialog(self.doc, self.doc.people[pid], self).exec()
+
+    def _open_large_kinship_graph(self):
+        if self._kinship_graph_key not in self._kinship_graph_cache:
+            return
+        layout, geometry = self._kinship_graph_cache[self._kinship_graph_key]
+        dialog = LayoutPreviewDialog(layout, geometry, self)
+        dialog.setWindowTitle(tr('Verbindungsgrafik'))
+        dialog.view.person_clicked.connect(self._kinship_graph_person_details)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _selected_kinship_connections(self, starts):
+        offset, position = self._kinship_active_key
+        together = self.kinship_equivalent_checkbox.isChecked()
+        return tuple(entry for entry in self._kinship_view_catalog(starts)
+                     if entry.offset == offset and (together or entry.position == position))
+
+    def _kinship_view_options(self):
+        return (self.kinship_matrix_checkbox.isChecked(), self.kinship_degree_combo.currentData(),
+                self.kinship_paths_combo.currentData(),
+                self.kinship_level_limit_combo.currentData() if self.kinship_all_checkbox.isChecked() else None)
+
+    def _kinship_view_catalog(self, starts):
+        key = tuple(sorted(set(starts)))
+        if key not in self._kinship_catalog_cache:
+            return ()
+        options = self._kinship_view_options()
+        cache_key = key, options
+        if cache_key not in self._kinship_display_cache:
+            self._kinship_display_cache[cache_key] = select_connection_catalog(
+                self._kinship_catalog_cache[key], complete=options[0],
+                maximum_degree=options[1], paths_per_degree=options[2], maximum_per_level=options[3])
+        return self._kinship_display_cache[cache_key]
+
+    def _kinship_connection_caption(self, starts, entry):
+        total = len(self._kinship_view_catalog(starts))
+        return tr('Verbindung {0} von {1} · {2}', entry.number, total, entry.label)
+
+    @staticmethod
+    def _kinship_depth_settings_text(entry):
+        # MRCA−n is relative to the youngest connection. The controls on the
+        # right instead count actual parent steps from each starting person.
+        depth = max(len(path) - 1 for path in entry.paths)
+        generation = f'−{depth}'
+        if -depth in MRCA_GENERATIONS:
+            return tr('Pfadtiefe {0} · Rechts: Auswahlmodus „Alle gemeinsamen Vorfahren“, maximales Gen.-Limit {0}.', generation)
+        return tr('Pfadtiefe {0} · Rechts: Auswahlmodus „Alle gemeinsamen Vorfahren“, maximales Gen.-Limit „Alle“. Eine genaue Tiefengrenze {0} ist nicht einstellbar (Auswahl −1 bis −15).', generation)
+
+    def _update_kinship_navigation(self):
+        row = self.selected_list.currentRow() if hasattr(self, "selected_list") else -1
+        valid = (self.doc is not None and 0 <= row < len(self.selected_ids)
+                 and self.selected_ids[row] in self.doc.people)
+        others = ([p for p in self.selected_ids if p != self.selected_ids[row] and p in self.doc.people]
+                  if valid else [])
+        comparison = self.kinship_compare_combo.currentData()
+        choices = [(tr('Alle'), None)]
+        names = [self.doc.people[p].name.replace('/', '').strip() or p for p in others]
+        for pid, name in zip(others, names):
+            birth_date = ' '.join(self.doc.people[pid].birth_date.split())
+            label = name + (f' ({birth_date})' if birth_date else '')
+            if names.count(name) > 1:
+                label += f' [{pid}]'
+            choices.append((label, pid))
+        previous = [(self.kinship_compare_combo.itemText(i), self.kinship_compare_combo.itemData(i))
+                    for i in range(self.kinship_compare_combo.count())]
+        if previous != choices:
+            blocker = QSignalBlocker(self.kinship_compare_combo)
+            self.kinship_compare_combo.clear()
+            for label, pid in choices:
+                self.kinship_compare_combo.addItem(label, pid)
+            self.kinship_compare_combo.setCurrentIndex(max(0, self.kinship_compare_combo.findData(comparison)))
+            del blocker
+        enabled = self.show_kinship_path.isChecked() and bool(others)
+        together = self.kinship_equivalent_checkbox.isChecked()
+        catalogs = []
+        self._kinship_search_keys = ()
+        if enabled:
+            if self._kinship_index is None:
+                self._kinship_index = KinshipIndex(self.doc)
+            if self.kinship_all_checkbox.isChecked():
+                starts = tuple(sorted(self.selected_ids))
+                scope = ('all', starts, self._kinship_view_options(), together)
+                self._kinship_search_keys = (starts,)
+            else:
+                comparison = self.kinship_compare_combo.currentData()
+                visible = others if comparison is None else [p for p in others if p == comparison]
+                pairs = tuple(sorted(tuple(sorted((self.selected_ids[row], other))) for other in visible))
+                scope = ('pairs', pairs, self._kinship_view_options(), together)
+                self._kinship_search_keys = pairs
+            for key in self._kinship_search_keys:
+                self._get_kinship_catalog(key)
+            catalogs = [self._kinship_view_catalog(key) for key in self._kinship_search_keys]
+            keys = tuple(sorted({(entry.offset, 0 if together else entry.position)
+                                 for catalog in catalogs for entry in catalog}))
+            fallback = self._kinship_active_key if self._kinship_scope and self._kinship_scope[:-1] == scope[:-1] else (0, 0)
+            preferred = self._kinship_navigation_positions.get(scope, fallback)
+            if together:
+                preferred = (preferred[0], 0)
+            selected = max((key for key in keys if key <= preferred), default=keys[0] if keys else (0, 0))
+            self._kinship_active_key = selected
+            self._kinship_navigation_keys = keys
+            self._kinship_scope = scope
+            self._kinship_navigation_positions[scope] = selected
+            self.kinship_generation_offset = selected[0]
+        else:
+            self._kinship_navigation_keys = ()
+            if self._kinship_catalog_pending:
+                self._cancel_kinship_catalogs()
+        keys = self._kinship_navigation_keys
+        pending = any(key in self._kinship_catalog_pending for key in self._kinship_search_keys)
+        errors = any(key in self._kinship_catalog_errors for key in self._kinship_search_keys)
+        position = keys.index(self._kinship_active_key) if keys else -1
+        self.kinship_younger_button.setEnabled(enabled and not pending and position > 0)
+        self.kinship_older_button.setEnabled(enabled and not pending and 0 <= position < len(keys) - 1)
+        self.kinship_equivalent_checkbox.setEnabled(enabled)
+        self.kinship_matrix_checkbox.setEnabled(enabled)
+        self.kinship_level_limit_caption.setEnabled(enabled and self.kinship_all_checkbox.isChecked())
+        self.kinship_level_limit_combo.setEnabled(enabled and self.kinship_all_checkbox.isChecked())
+        for control in (self.kinship_degree_caption, self.kinship_degree_combo,
+                        self.kinship_paths_caption, self.kinship_paths_combo):
+            control.setEnabled(enabled and not self.kinship_matrix_checkbox.isChecked())
+        self.kinship_all_checkbox.setEnabled(enabled)
+        self.kinship_compare_caption.setEnabled(enabled)
+        self.kinship_compare_combo.setEnabled(enabled)
+        self.kinship_generation_caption.setEnabled(enabled)
+        self.kinship_generation_label.setEnabled(enabled)
+        self.kinship_connection_counter.setEnabled(enabled)
+        self.kinship_search_button.setVisible(enabled and (pending or errors))
+        self.kinship_search_button.setText(tr('Abbrechen') if pending else tr('Erneut suchen'))
+        if pending or errors:
+            self.kinship_generation_label.setText('—')
+            self.kinship_connection_counter.setText(tr('Verbindungen werden gesucht …') if pending
+                else tr('Suche nicht abgeschlossen'))
+        elif catalogs and keys:
+            entries = [entry for catalog in catalogs for entry in catalog
+                       if (entry.offset, 0 if together else entry.position) == self._kinship_active_key]
+            label = entries[0].label if not together else (
+                f'MRCA−{self.kinship_generation_offset}' if self.kinship_generation_offset else 'MRCA')
+            # With All comparison people, some pairs can have fewer alternatives.
+            # Individual sections retain their own exact labels and counts.
+            if not together:
+                label = max((entry.label for entry in entries), key=len)
+            self.kinship_generation_label.setText(label)
+            self.kinship_connection_counter.setText(tr(
+                'Ebene {0} von {1}' if together else 'Verbindung {0} von {1}', position + 1, len(keys)))
+        elif enabled:
+            self.kinship_generation_label.setText('—')
+            limited = any(self._kinship_catalog_cache.get(key) for key in self._kinship_search_keys)
+            self.kinship_connection_counter.setText(tr('Keine Verbindung innerhalb der Ansichtsgrenzen')
+                                                   if limited else tr('Keine Verbindung'))
+        elif not others:
+            self.kinship_generation_label.setText('MRCA')
+            self.kinship_connection_counter.setText('')
+
+    def _refresh_start_person_info(self):
+        self._kinship_adoption_choice = None
+        self._return_to_kinship_list()
+        self._kinship_graph_links.clear()
+        self._update_kinship_navigation()
+        row = self.selected_list.currentRow()
+        self.ancestry_panel.set_context(self.doc,
+            self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None)
+        if self.doc is None or not 0 <= row < len(self.selected_ids):
+            self.start_person_info.show_info("")
+            return
+        xref = self.selected_ids[row]
+        person = self.doc.people.get(xref)
+        if not person:
+            self.start_person_info.show_info(tr('{0} fehlt in dieser GEDCOM-Datei.', f'{html.escape(xref)}'))
+            return
+        lines = [person.name.replace("/", "").strip(), xref]
+        for label, date, place in ((tr('Geboren'), person.birth_date, person.birth_place),
+                                   (tr('Gestorben'), person.death_date, person.death_place)):
+            if date or place:
+                lines.append(label + ": " + ", ".join(filter(None, (date, place))))
+        sections = ["<br>".join(map(html.escape, lines))]
+        if len(self.selected_ids) > 1:
+            if self._kinship_index is None:
+                self._kinship_index = KinshipIndex(self.doc)
+            sections.append(tr('<p><b>Beziehungen zur markierten Person</b></p>'))
+            comparison = self.kinship_compare_combo.currentData() if self.show_kinship_path.isChecked() else None
+            show_all_common = self.show_kinship_path.isChecked() and self.kinship_all_checkbox.isChecked()
+            for other_row, other in enumerate(self.selected_ids):
+                if other == xref or comparison is not None and other != comparison:
+                    continue
+                lines = []
+                relative = self.doc.people.get(other)
+                if relative:
+                    name = relative.name.replace("/", "").strip() or other
+                    nearest = self._kinship_index.nearest(xref, other)
+                    relation = self._kinship_index.describe(xref, other, relative.sex, nearest)
+                    paths_visible = self.show_kinship_path.isChecked()
+                    entries = (self._selected_kinship_connections(
+                        self.selected_ids if show_all_common else (xref, other)) if paths_visible else ())
+                    older_connection = paths_visible and (self._kinship_active_key != (0, 0) or show_all_common)
+                    if older_connection:
+                        lines.append(_RelationshipInfoLine(name, relation, tr('Jüngste Verbindung'), muted=True))
+                        if entries:
+                            current = self._kinship_index.describe_path_connection(xref, other, relative.sex, entries[0])
+                            lines.append(_RelationshipInfoLine(name, current, tr('Aktuelle Verbindung')))
+                    else:
+                        lines.append(_RelationshipInfoLine(name, relation))
+                    catalog = self._kinship_view_catalog((xref, other))
+                    if len(catalog) > 1:
+                        lines.append(tr('Gemeinsame Vorfahrengruppen: {0} · Verbindungswege: {1}.',
+                            len({entry.ancestors for entry in catalog}), len(catalog)))
+                    if self.show_kinship_path.isChecked() and not show_all_common:
+                        first, second = (xref, other) if row < other_row else (other, xref)
+                        names = [self.doc.people[p].name.replace("/", "").strip() or p
+                                 for p in (first, second)]
+                        lines.append(" – ".join(names))
+                        paths = self._kinship_index.paths_for_connections(first, second, entries)
+                        for path_index, (entry, (left, ancestors, right)) in enumerate(zip(entries, paths)):
+                            if path_index:
+                                lines.append(self.start_person_info.path_separator)
+                                lines.append(_RelationshipInfoLine(name, relation, tr('Jüngste Verbindung'), muted=True))
+                                current = self._kinship_index.describe_path_connection(xref, other, relative.sex, entry)
+                                lines.append(_RelationshipInfoLine(name, current, tr('Aktuelle Verbindung')))
+                            lines.append(self._kinship_connection_caption((xref, other), entry))
+                            lines.append(self._kinship_depth_settings_text(entry))
+                            lines.append(self._kinship_graph_link(entry, (first, second), tr('Grafik dieser Verbindung anzeigen')))
+                            lines.extend(_connection_person_label(self.doc, pid) for pid in left)
+                            label = tr('Gemeinsames Elternpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
+                            lines.append(None)
+                            lines.append(label + ":")
+                            lines.extend(_connection_person_label(self.doc, pid) for pid in ancestors)
+                            lines.append(None)
+                            lines.extend(_connection_person_label(self.doc, pid) for pid in right)
+                            lines.append("")
+                        if not entries:
+                            lines.append(self._kinship_search_message((xref, other)) or tr('Für dieses Personenpaar gibt es an dieser Position keine weitere Verbindung.')
+                                         if nearest else
+                                         tr('Kein ausweisbarer Weg über gemeinsame biologische Vorfahren.'))
+                else:
+                    lines.append(tr('{0} → Person fehlt in dieser GEDCOM-Datei', f'{other}'))
+                sections.append(self._kinship_lines_html(lines))
+                sections.append(self._kinship_pair_rule())
+            if show_all_common:
+                visible = self.selected_ids if comparison is None else [p for p in self.selected_ids if p in (xref, comparison)]
+                sections.append(self._all_common_connections_html(visible))
+        self.start_person_info.show_info("".join(sections))
+        self._update_mrca_adoption_ui()
+
+    def _kinship_lines_html(self, lines):
+        def line_html(line):
+            if line is None:
+                return self.start_person_info.separator
+            if line == self.start_person_info.path_separator:
+                return line
+            if isinstance(line, _KinshipGraphLink):
+                return ('<a href="kinship-graph:' + line.token + '" title="'
+                        + html.escape(tr('Erzeugt nur diesen ausgewählten Verbindungsweg als Grafik.'), quote=True)
+                        + '">' + html.escape(line.caption) + '</a>')
+            if isinstance(line, _RelationshipInfoLine):
+                caption = html.escape(line.caption) + ': ' if line.caption else ''
+                result = caption + html.escape(line.name) + ' → <u>' + html.escape(line.relation) + '</u>'
+                return '<span style="color:#808080">' + result + '</span>' if line.muted else result
+            return html.escape(line)
+        return '<p>' + '<br>'.join(
+            line_html(line) for line in lines) + '</p>'
+
+    @staticmethod
+    def _kinship_pair_rule():
+        return ('<table width="100%" cellspacing="0" cellpadding="0"><tr>'
+                '<td height="4" bgcolor="#000000" '
+                'style="font-size:1px; line-height:4px;">&#160;</td></tr></table>')
+
+    def _all_common_connections_html(self, visible):
+        index = self._kinship_index
+        # Always calculate from the entire selection; visible only filters branches below.
+        entries = self._selected_kinship_connections(self.selected_ids)
+        lines = [tr('MRCA aller Startpersonen'),
+                 tr('Ermittelt für {0} Startpersonen · angezeigte Wege: {1}', len(self.selected_ids), len(visible))]
+        if not entries:
+            lines.append(self._kinship_search_message(self.selected_ids) or tr('Keine weitere Verbindung aller Startpersonen an dieser Position.')
+                         if index.nearest_all(self.selected_ids) else
+                         tr('Kein gemeinsamer biologischer Vorfahr aller Startpersonen gefunden.'))
+        for number, entry in enumerate(entries):
+            ancestors = entry.ancestors
+            if number:
+                lines.append(self.start_person_info.path_separator)
+                marked = self.selected_ids[self.selected_list.currentRow()]
+                for other in visible:
+                    if other == marked or other not in self.doc.people:
+                        continue
+                    person = self.doc.people[other]
+                    name = person.name.replace('/', '').strip() or other
+                    nearest = index.describe(marked, other, person.sex)
+                    current = index.describe_path_connection(marked, other, person.sex, entry)
+                    lines.append(_RelationshipInfoLine(name, nearest, tr('Jüngste Verbindung'), muted=True))
+                    lines.append(_RelationshipInfoLine(name, current, tr('Aktuelle Verbindung')))
+            lines.append(self._kinship_connection_caption(self.selected_ids, entry))
+            lines.append(self._kinship_depth_settings_text(entry))
+            lines.append(self._kinship_graph_link(entry, visible, tr('Grafik dieser Verbindung anzeigen')))
+            lines.extend((None, (tr('Gemeinsames Elternpaar') if len(ancestors) == 2
+                                 else tr('Gemeinsamer Vorfahr')) + ':'))
+            lines.extend(_connection_person_label(self.doc, pid) for pid in ancestors)
+            lines.append(None)
+            for path_number, start in enumerate(visible):
+                person = self.doc.people.get(start)
+                if person is None:
+                    continue
+                if path_number:
+                    lines.append(self.start_person_info.path_separator)
+                lines.append(self._kinship_graph_link(entry, (start,),
+                    tr('Weg zur Startperson {0}:', person.name.replace('/', '').strip() or start)))
+                branch = tuple(reversed(index.path_for_connection(start, entry)[:-1]))
+                if branch:
+                    lines.extend(_connection_person_label(self.doc, pid) for pid in branch)
+                else:
+                    lines.append(tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'))
+                lines.append('')
+        return self._kinship_lines_html(lines) + self._kinship_pair_rule()
+
+    def _mrca_settings_changed(self, *_):
+        self.mrca_enabled = self.mrca_enabled_checkbox.isChecked()
+        self.mrca_mode = self.mrca_mode_combo.currentData()
+        self.mrca_maximum_generation = self.mrca_limit_combo.currentData()
+        self.mrca_limit_combo.setEnabled(self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled)
+        self.mrca_mode_combo.setEnabled(self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled)
+        self.mrca_show_connections = self.mrca_show_checkbox.isChecked()
+        self.mrca_only_common_to_all = self.mrca_only_common_checkbox.isChecked()
+        self.mrca_independent_paths = self.mrca_independent_checkbox.isChecked()
+        self.mrca_independent_checkbox.setEnabled(self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled)
+        self.mrca_show_checkbox.setEnabled(
+            self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled
+        )
+        self.mrca_only_common_checkbox.setEnabled(
+            self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled
+        )
+        self.layout_options = replace(
+            self.layout_options,
+            highlight_mrca_connections=self.mrca_show_connections,
+        )
+        self._mark_project_dirty()
+        self._update_mrca_adoption_ui()
+
+    def _current_kinship_adoption_candidate(self):
+        """Resolve one displayed entry without starting an ancestry search."""
+        if self.doc is None or not self.show_kinship_path.isChecked():
+            return None
+        choice = self._kinship_adoption_choice
+        if choice and choice[0] is self.doc and any(
+                document is self.doc and entry == choice[1]
+                for document, entry, visible in self._kinship_graph_links.values()):
+            return choice[1]
+        if self.kinship_all_checkbox.isChecked():
+            entries = self._selected_kinship_connections(self.selected_ids)
+        else:
+            row = self.selected_list.currentRow()
+            if not 0 <= row < len(self.selected_ids):
+                return None
+            start = self.selected_ids[row]
+            comparison = self.kinship_compare_combo.currentData()
+            entries = tuple(entry for other in self.selected_ids
+                            if other != start and (comparison is None or other == comparison)
+                            for entry in self._selected_kinship_connections((start, other)))
+        return entries[0] if len(entries) == 1 else None
+
+    def _capture_network_rule_state(self):
+        return {
+            'selected_ids': list(self.selected_ids),
+            'start_rules': {pid: dict(self.start_rules.get(pid, _START_RULE_DEFAULTS))
+                            for pid in self.selected_ids},
+            'siblings': asdict(self.sibling_settings),
+            'spouses': asdict(self.spouse_settings),
+            'mrca': {'enabled': self.mrca_enabled, 'mode': self.mrca_mode,
+                     'maximum_generation': self.mrca_maximum_generation,
+                     'show_connections': self.mrca_show_connections,
+                     'only_common_to_all': self.mrca_only_common_to_all,
+                     'independent_paths': self.mrca_independent_paths},
+        }
+
+    def _restore_network_rule_state(self, state):
+        """Validate the undo record before changing any live controls."""
+        if not isinstance(state, dict):
+            raise ValueError('Invalid adoption undo state')
+        ids = state['selected_ids']
+        if (not isinstance(ids, list) or not ids or any(not isinstance(pid, str)
+                or pid not in self.doc.people for pid in ids) or len(set(ids)) != len(ids)):
+            raise ValueError('Invalid adoption undo selection')
+        siblings = SiblingSettings(**state['siblings'])
+        spouses = SpouseSettings(**state['spouses'])
+        mrca = state['mrca']
+        if any(not isinstance(mrca[key], bool) for key in (
+                'enabled', 'show_connections', 'only_common_to_all', 'independent_paths')):
+            raise ValueError('Invalid adoption undo flags')
+        MRCASettings(mrca['mode'], mrca['only_common_to_all'],
+                     mrca['independent_paths'], mrca['maximum_generation'])
+        rules = {pid: {
+            'ancestors': _normalize_start_scope(state['start_rules'][pid]['ancestors'], 'none'),
+            'descendants': _normalize_start_scope(state['start_rules'][pid]['descendants'], 'none'),
+            'ancestor_depth': _normalize_ancestor_depth(state['start_rules'][pid].get('ancestor_depth', 'all')),
+        } for pid in ids}
+        self.start_rules = rules
+        self.sibling_settings, self.spouse_settings = siblings, spouses
+        for key, value in mrca.items():
+            if key in ('enabled', 'mode', 'maximum_generation', 'show_connections',
+                       'only_common_to_all', 'independent_paths'):
+                setattr(self, 'mrca_' + key, value)
+        self._replace_start_selection(ids)
+
+    def _replace_start_selection(self, ids):
+        """Change the adopted scope atomically, retaining order and the marked person."""
+        row = self.selected_list.currentRow()
+        marked = self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None
+        blocker = QSignalBlocker(self.selected_list)
+        self.selected_ids = list(ids)
+        self.selected_list.clear()
+        for pid in ids:
+            person = self.doc.people[pid]
+            self.selected_list.addItem(f'{pid}  |  {person.name}')
+        self.selected_list.setCurrentRow(ids.index(marked) if marked in ids else 0)
+        del blocker
+        self._update_selected_list_height()
+        self._update_import_summary()
+
+    def _sync_network_rule_controls(self):
+        checks = (
+            (self.mrca_enabled_checkbox, self.mrca_enabled),
+            (self.mrca_show_checkbox, self.mrca_show_connections),
+            (self.mrca_only_common_checkbox, self.mrca_only_common_to_all),
+            (self.mrca_independent_checkbox, self.mrca_independent_paths),
+            (self.sibling_own_checkbox, self.sibling_settings.include_own_siblings),
+            (self.sibling_ancestor_checkbox, self.sibling_settings.only_selected_ancestors),
+            (self.always_show_spouses_checkbox, self.spouse_settings.enabled),
+            (self.own_spouses_checkbox, self.spouse_settings.include_own),
+            (self.spouse_selected_ancestors_checkbox, self.spouse_settings.only_selected_ancestors),
+        )
+        combos = (
+            (self.mrca_mode_combo, self.mrca_mode),
+            (self.mrca_limit_combo, self.mrca_maximum_generation),
+            (self.sibling_boundary_combo, self.sibling_settings.generation_boundary),
+            (self.sibling_before_combo, self.sibling_settings.before_mode),
+            (self.sibling_after_combo, self.sibling_settings.after_mode),
+            (self.spouse_limit_combo, self.spouse_settings.generation_limit),
+        )
+        blockers = [QSignalBlocker(widget) for widget, value in (*checks, *combos)]
+        for widget, value in checks:
+            widget.setChecked(value)
+        for widget, value in combos:
+            widget.setCurrentIndex(widget.findData(value))
+        del blockers
+        self.always_show_spouses = self.spouse_settings.enabled
+        self.layout_options = replace(self.layout_options,
+            highlight_mrca_connections=self.mrca_show_connections)
+        self._current_start_person_changed()
+        self._update_enabled()
+
+    def _adopt_current_kinship_connection(self, *_):
+        entry = self._current_kinship_adoption_candidate()
+        if entry is None or self._calculation_in_progress:
+            return
+        # A pair chosen from a larger list must not leave the other starts as
+        # isolated boxes in the normal network. Undo retains the whole selection.
+        starts = tuple(pid for pid in self.selected_ids if pid in entry.starts)
+        selected = MRCAPathSelection.from_connection(entry, starts)
+        common_to_all = self.kinship_all_checkbox.isChecked()
+        calculate_selected_mrca(self.doc, starts, MRCASettings(
+            only_common_to_all=common_to_all, selected_connection=selected))
+        if self.mrca_selected_connection is None:
+            self._mrca_before_adoption = self._capture_network_rule_state()
+        self.mrca_selected_connection = None
+        self._replace_start_selection(list(starts))
+        self.start_rules = {pid: dict(self.start_rules.get(pid, _START_RULE_DEFAULTS),
+                                     ancestors='none', descendants='none') for pid in starts}
+        self.sibling_settings = replace(self.sibling_settings,
+            before_mode='none', after_mode='none', include_own_siblings=False)
+        self.spouse_settings = replace(self.spouse_settings, enabled=False, include_own=False)
+        self.mrca_enabled = self.mrca_show_connections = True
+        self.mrca_mode = self.mrca_maximum_generation = selected.generation_limit
+        self.mrca_only_common_to_all = common_to_all
+        self.mrca_independent_paths = False
+        self.mrca_selected_connection = selected
+        self._mrca_adoption_notice = ''
+        self._sync_network_rule_controls()
+        self._mark_project_dirty()
+        self.statusBar().showMessage(tr('Verbindung übernommen. Jetzt Ahnen-Netzwerk berechnen; zusätzliche Regeln können danach ergänzt werden.'), 10000)
+
+    def _clear_mrca_adoption(self, *_):
+        if self._calculation_in_progress:
+            return
+        state = self._mrca_before_adoption
+        self.mrca_selected_connection = None
+        self._mrca_before_adoption = None
+        self._mrca_adoption_notice = ''
+        if state is not None:
+            try:
+                self._restore_network_rule_state(state)
+            except (KeyError, TypeError, ValueError):
+                self._mrca_adoption_notice = 'Die Übernahme wurde aufgehoben. Die früheren Einstellungen konnten nicht vollständig wiederhergestellt werden.'
+        self._sync_network_rule_controls()
+        self._mark_project_dirty()
+
+    def _update_mrca_adoption_ui(self):
+        if not hasattr(self, 'mrca_adopt_button'):
+            return
+        selected = self.mrca_selected_connection
+        if selected and set(selected.context_starts or selected.starts) != set(self.selected_ids):
+            self.mrca_selected_connection = selected = None
+            self._mrca_before_adoption = None
+            self._mrca_adoption_notice = 'Die Startpersonenauswahl wurde geändert. Die übernommene Verbindung ist aufgehoben; es gelten wieder die normalen MRCA-Einstellungen.'
+        available = self._current_kinship_adoption_candidate() is not None
+        self.mrca_adopt_button.setEnabled(available and not self._calculation_in_progress)
+        self.mrca_clear_adoption_button.setVisible(selected is not None)
+        self.mrca_clear_adoption_button.setEnabled(not self._calculation_in_progress)
+        text = tr(self._mrca_adoption_notice)
+        if selected:
+            names = ' / '.join(self.doc.people[pid].name.replace('/', '').strip() or pid
+                               for pid in selected.ancestors)
+            text = tr('Fest übernommen: {0} · {1} · {2} Startpersonen. Andere Regeln ergänzen diese Verbindung.',
+                      selected.label, names, len(selected.starts))
+        self.mrca_adoption_label.setText(text)
+        self.mrca_adoption_label.setVisible(bool(text))
+        active = self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled
+        for widget in (self.mrca_mode_combo, self.mrca_limit_combo,
+                       self.mrca_independent_checkbox, self.mrca_only_common_checkbox):
+            widget.setEnabled(active and selected is None)
+
+    def _start_rule_combo_changed(self, *_):
+        row = self.selected_list.currentRow()
+        if not 0 <= row < len(self.selected_ids):
+            return
+        xref = self.selected_ids[row]
+        new_rules = {
+            "ancestors": self.ancestor_rule_combo.currentData(),
+            "ancestor_depth": self.ancestor_depth_combo.currentData(),
+            "descendants": self.descendant_rule_combo.currentData(),
+        }
+        if self.start_rules.get(xref) == new_rules:
+            return
+        self.start_rules[xref] = new_rules
+        self._mark_project_dirty()
+        self._update_enabled()
+
+    def _sibling_settings_changed(self, *_):
+        if not hasattr(self, "sibling_boundary_combo"):
+            return
+        try:
+            self.sibling_settings = SiblingSettings(
+                self.sibling_boundary_combo.currentData(),
+                self.sibling_before_combo.currentData(),
+                self.sibling_after_combo.currentData(),
+                self.sibling_own_checkbox.isChecked(),
+                only_selected_ancestors=self.sibling_ancestor_checkbox.isChecked(),
+            )
+        except ValueError:
+            return
+        self._mark_project_dirty()
+
+    def _apply_document(self, doc, display_path, selected_ids=None, selected_rules=None,
+                        global_settings=None):
+        # Invalidate any calculation still running for the previous document.
+        self.mrca_selected_connection = None
+        self._mrca_before_adoption = None
+        self._mrca_adoption_notice = ''
+        self._kinship_adoption_choice = None
+        self._calculation_token += 1
+        self._calculation_in_progress = False
+        self._cancel_kinship_catalogs()
+        self._kinship_catalog_cache.clear()
+        self._kinship_display_cache.clear()
+        self._kinship_catalog_errors.clear()
+        self._clear_kinship_graphs()
+        self.doc = doc
+        self._kinship_index = None
+        self.kinship_generation_offset = 0
+        self._kinship_navigation_positions.clear()
+        self._kinship_navigation_keys = ()
+        self._kinship_active_key = (0, 0)
+        self._kinship_scope = None
+        self.current_path = Path(display_path) if display_path else None
+        self.selected_ids = []
+        selected_rules = selected_rules if isinstance(selected_rules, dict) else {}
+        self.start_rules = {}
+        global_settings = global_settings if isinstance(global_settings, dict) else {}
+        raw_siblings = global_settings.get("siblings", {})
+        if not isinstance(raw_siblings, dict):
+            raw_siblings = {}
+        try:
+            candidate_settings = SiblingSettings(
+                raw_siblings.get("generation_boundary", -2),
+                raw_siblings.get("before_mode", "none"),
+                raw_siblings.get("after_mode", "none"),
+                bool(raw_siblings.get("include_own_siblings", False)),
+                only_selected_ancestors=bool(raw_siblings.get("only_selected_ancestors", False)),
+            )
+        except ValueError:
+            candidate_settings = SiblingSettings()
+        self.sibling_boundary_combo.blockSignals(True)
+        self.sibling_before_combo.blockSignals(True)
+        self.sibling_after_combo.blockSignals(True)
+        self.sibling_own_checkbox.blockSignals(True)
+        self.sibling_ancestor_checkbox.blockSignals(True)
+        self.sibling_boundary_combo.setCurrentIndex(self.sibling_boundary_combo.findData(candidate_settings.generation_boundary))
+        self.sibling_before_combo.setCurrentIndex(self.sibling_before_combo.findData(candidate_settings.before_mode))
+        self.sibling_after_combo.setCurrentIndex(self.sibling_after_combo.findData(candidate_settings.after_mode))
+        self.sibling_own_checkbox.setChecked(candidate_settings.include_own_siblings)
+        self.sibling_ancestor_checkbox.setChecked(candidate_settings.only_selected_ancestors)
+        self.sibling_boundary_combo.blockSignals(False)
+        self.sibling_before_combo.blockSignals(False)
+        self.sibling_after_combo.blockSignals(False)
+        self.sibling_own_checkbox.blockSignals(False)
+        self.sibling_ancestor_checkbox.blockSignals(False)
+        self.sibling_settings = candidate_settings
+        raw_mrca = global_settings.get("mrca", {})
+        if not isinstance(raw_mrca, dict):
+            raw_mrca = {}
+        self.mrca_enabled = bool(raw_mrca.get("enabled", False))
+        self.mrca_mode = raw_mrca.get("mode", "all")
+        self.mrca_maximum_generation = raw_mrca.get("maximum_generation", "all")
+        if self.mrca_maximum_generation != "all" and self.mrca_maximum_generation not in MRCA_GENERATIONS:
+            self.mrca_maximum_generation = "all"
+        legacy_sides = not raw_mrca.get("side_lines_merged", False) and any(
+            isinstance(selected_rules.get(xref), dict) and selected_rules[xref].get("side_lines", False)
+            for xref in selected_ids or [] if xref in doc.people)
+        if legacy_sides and not self.mrca_enabled:
+            self.mrca_enabled = True
+            self.mrca_mode = "all"
+            old_limit = raw_siblings.get("generation_boundary_2", "all")
+            self.mrca_maximum_generation = old_limit if old_limit in (*MRCA_GENERATIONS, "all") else "all"
+        self.mrca_migration_label.setText(
+            tr('Die früheren Seitenlinien sind jetzt Teil von MRCA. Die gemeinsame Auswahl gilt für alle Personenpaare.')
+            if legacy_sides else "")
+        self.mrca_migration_label.setVisible(bool(legacy_sides))
+        self.mrca_limit_combo.blockSignals(True)
+        self.mrca_limit_combo.setCurrentIndex(self.mrca_limit_combo.findData(self.mrca_maximum_generation))
+        self.mrca_limit_combo.blockSignals(False)
+        self.mrca_show_connections = bool(raw_mrca.get("show_connections", False))
+        self.mrca_only_common_to_all = bool(raw_mrca.get("only_common_to_all", False))
+        self.mrca_independent_paths = bool(raw_mrca.get("independent_paths", False))
+        self.mrca_independent_checkbox.blockSignals(True)
+        self.mrca_independent_checkbox.setChecked(self.mrca_independent_paths)
+        self.mrca_independent_checkbox.blockSignals(False)
+        if self.mrca_mode not in ("all", "youngest") and self.mrca_mode not in MRCA_GENERATIONS:
+            self.mrca_mode = "all"
+        self.mrca_enabled_checkbox.blockSignals(True)
+        self.mrca_mode_combo.blockSignals(True)
+        self.mrca_show_checkbox.blockSignals(True)
+        self.mrca_only_common_checkbox.blockSignals(True)
+        self.mrca_enabled_checkbox.setChecked(self.mrca_enabled)
+        self.mrca_mode_combo.setCurrentIndex(self.mrca_mode_combo.findData(self.mrca_mode))
+        self.mrca_show_checkbox.setChecked(self.mrca_show_connections)
+        self.mrca_only_common_checkbox.setChecked(self.mrca_only_common_to_all)
+        self.mrca_enabled_checkbox.blockSignals(False)
+        self.mrca_mode_combo.blockSignals(False)
+        self.mrca_show_checkbox.blockSignals(False)
+        self.mrca_only_common_checkbox.blockSignals(False)
+        legacy_spouses = bool(global_settings.get("always_show_spouses", False))
+        raw_spouses = global_settings.get("spouses", {})
+        if not isinstance(raw_spouses, dict):
+            raw_spouses = {}
+        try:
+            self.spouse_settings = SpouseSettings(
+                bool(raw_spouses.get("enabled", legacy_spouses)),
+                bool(raw_spouses.get("include_own", legacy_spouses)),
+                bool(raw_spouses.get("only_selected_ancestors", False)),
+                raw_spouses.get("generation_limit", "all"))
+        except ValueError:
+            self.spouse_settings = SpouseSettings()
+        for control, value in (
+                (self.always_show_spouses_checkbox, self.spouse_settings.enabled),
+                (self.own_spouses_checkbox, self.spouse_settings.include_own),
+                (self.spouse_selected_ancestors_checkbox, self.spouse_settings.only_selected_ancestors)):
+            control.blockSignals(True)
+            control.setChecked(value)
+            control.blockSignals(False)
+        self.spouse_limit_combo.blockSignals(True)
+        self.spouse_limit_combo.setCurrentIndex(self.spouse_limit_combo.findData(self.spouse_settings.generation_limit))
+        self.spouse_limit_combo.blockSignals(False)
+        self.always_show_spouses = self.spouse_settings.enabled
+        raw_layout = global_settings.get("layout", {})
+        if not isinstance(raw_layout, dict):
+            raw_layout = {}
+        self.layout_line_groups = []
+        raw_groups = raw_layout.get("line_groups", [])
+        if not isinstance(raw_groups, list):
+            raw_groups = []
+        for group in raw_groups:
+            if not isinstance(group, dict) or group.get("kind") not in {"name", "male"}:
+                continue
+            raw_members = group.get("members", ())
+            if not isinstance(raw_members, (list, tuple, set)):
+                raw_members = ()
+            members = sorted({xref for xref in raw_members if xref in doc.people})
+            self.layout_line_groups.append({
+                "id": str(group.get("id", "")),
+                "name": str(group.get("name", tr('Linie'))),
+                "kind": group["kind"],
+                "members": members,
+            })
+        saved_engine = raw_layout.get("engine")
+        # Projects created before the family-grid engine became the default
+        # may persist an older renderer that can still abort on dense routes.
+        # Migrate those projects once; after saving, deliberate engine choices
+        # from the user are preserved on later opens.
+        engine_was_migrated = bool(
+            global_settings.get("family_grid_engine_migrated", False)
+        )
+        if not engine_was_migrated:
+            saved_engine = "family_grid"
+        if saved_engine not in {"family_grid", "family_grid_fast"}:
+            saved_engine = "family_grid"
+        try:
+            self.layout_options = LayoutOptions(
+                engine=saved_engine,
+                adjacent_extra_partners=bool(raw_layout.get("adjacent_extra_partners", False)),
+                horizontal_gap=float(raw_layout.get("horizontal_gap", 24.0)),
+                vertical_gap=float(raw_layout.get("vertical_gap", 48.0)),
+                vertical_object_clearance=float(raw_layout.get("vertical_object_clearance", 12.0)),
+                parallel_line_spacing=float(raw_layout.get("parallel_line_spacing", 8.0)),
+                minimum_generation_gap=float(raw_layout.get("minimum_generation_gap", 14.0)),
+                maximum_generation_gap=float(raw_layout.get("maximum_generation_gap", 40.0)),
+                node_scale=float(raw_layout.get("node_scale", 1.0)),
+                junction_point_diameter=float(raw_layout.get("junction_point_diameter", 4.4)),
+                child_edge_color=str(raw_layout.get("child_edge_color", "#607487")),
+                child_edge_width=float(raw_layout.get("child_edge_width", 1.4)),
+                partner_edge_color=str(raw_layout.get("partner_edge_color", "#7b5aa6")),
+                partner_edge_width=float(raw_layout.get("partner_edge_width", 1.4)),
+                mrca_edge_color=str(raw_layout.get("mrca_edge_color", "#d00000")),
+                start_node_fill=str(raw_layout.get("start_node_fill", "#dceafa")),
+                female_node_fill=str(raw_layout.get("female_node_fill", "#f4f6f8")),
+                male_node_fill=str(raw_layout.get("male_node_fill", "#f4f6f8")),
+                neutral_node_fill=str(raw_layout.get("neutral_node_fill", "#f4f6f8")),
+                dash_unmarried_partnerships=bool(raw_layout.get("dash_unmarried_partnerships", False)),
+                debug_info=bool(raw_layout.get("debug_info", False)),
+            )
+        except (TypeError, ValueError):
+            self.layout_options = LayoutOptions(engine="family_grid")
+        self.layout_options = replace(
+            self.layout_options,
+            highlight_mrca_connections=self.mrca_show_connections,
+        )
+        self.fast_layout_action.blockSignals(True)
+        self.fast_layout_action.setChecked(
+            self.layout_options.engine == "family_grid_fast"
+        )
+        self.fast_layout_action.blockSignals(False)
+        self.adjacent_partners_action.blockSignals(True)
+        self.adjacent_partners_action.setChecked(self.layout_options.adjacent_extra_partners)
+        self.adjacent_partners_action.blockSignals(False)
+        self.unmarried_dashed_checkbox.blockSignals(True)
+        self.unmarried_dashed_checkbox.setChecked(self.layout_options.dash_unmarried_partnerships)
+        self.unmarried_dashed_checkbox.blockSignals(False)
+        self.debug_info_action.blockSignals(True)
+        self.debug_info_action.setChecked(self.layout_options.debug_info)
+        self.debug_info_action.blockSignals(False)
+        self.selected_list.clear()
+        excluded_ids = excluded_person_xrefs(doc)
+        self.model.set_people(
+            (person for xref, person in doc.people.items() if xref not in excluded_ids),
+            doc.records)
+        self._reset_filters()
+        self._update_search_count()
+        self.file_label.setText(str(self.current_path) if self.current_path else tr('Projektquelle'))
+        for xref in selected_ids or []:
+            self.selected_ids.append(xref)
+            raw_rules = selected_rules.get(xref, {})
+            if not isinstance(raw_rules, dict):
+                raw_rules = {}
+            self.start_rules[xref] = {
+                "ancestors": _normalize_start_scope(
+                    raw_rules.get("ancestors"), _START_RULE_DEFAULTS["ancestors"]),
+                "ancestor_depth": _normalize_ancestor_depth(
+                    raw_rules.get("ancestor_depth", "all")),
+                "descendants": _normalize_start_scope(
+                    raw_rules.get("descendants"), _START_RULE_DEFAULTS["descendants"]),
+            }
+            person = doc.people.get(xref)
+            label = person.name if person else tr('(nicht in dieser GEDCOM-Version gefunden)')
+            self.selected_list.addItem(f"{xref}  |  {label}")
+        self._update_import_summary()
+        if raw_mrca.get('selected_connection') is not None:
+            try:
+                pin = MRCAPathSelection.from_dict(raw_mrca['selected_connection'])
+                calculate_selected_mrca(doc, self.selected_ids, MRCASettings(
+                    only_common_to_all=self.mrca_only_common_to_all, selected_connection=pin))
+                self.mrca_selected_connection = pin
+                self._mrca_before_adoption = raw_mrca.get('before_adoption')
+            except (TypeError, ValueError):
+                self._mrca_adoption_notice = 'Die gespeicherte MRCA-Verbindung passt nicht mehr zur GEDCOM-Datei oder Startpersonenauswahl. Sie wurde aufgehoben; bitte die gewünschte Verbindung erneut übernehmen.'
+        self.selected_list.setCurrentRow(0 if self.selected_ids else -1)
+        self._project_dirty = False
+        self._update_project_actions()
+        self._update_enabled()
+
+    def _update_import_summary(self):
+        if self.doc is None:
+            return
+        doc = self.doc
+        excluded_count = len(excluded_person_xrefs(doc))
+        text = (
+            tr('GEDCOM-Version: {0} · Ausgewählte Personen: {1} · {2} Personen ({3} verwendbar, {4} Hilfspersonen ignoriert) · {5} Familien · {6} Notizen · {7} Medien · Zeichensatz: {8} · {9} Importhinweise', f"{doc.version or tr('nicht angegeben')}", f'{len(self.selected_ids)}', f'{len(doc.people):,}', f'{len(doc.people) - excluded_count:,}', f'{excluded_count:,}', f'{len(doc.families):,}', f'{len(doc.notes):,}', f'{len(doc.media):,}', f"{doc.charset or tr('nicht angegeben')}", f'{len(doc.diagnostics):,}')
+        )
+        self.summary_label.setText(text)
+        self.summary_label.setToolTip(text)
+
+    def calculate_start_rules(self, *_):
+        if self.doc is None or not self.selected_ids or self._calculation_in_progress:
+            return
+        rules = []
+        for xref in self.selected_ids:
+            values = self.start_rules.get(xref, _START_RULE_DEFAULTS)
+            rules.append(StartPersonRules(
+                xref,
+                _engine_scope(values["ancestors"]),
+                _engine_scope(values["descendants"]),
+                None if _normalize_ancestor_depth(
+                    values.get("ancestor_depth", "all")) == "all"
+                else int(values["ancestor_depth"]),
+            ))
+        self._calculation_token += 1
+        token = self._calculation_token
+        self._calculation_in_progress = True
+        worker = CalculationWorker(
+            token, self.doc, rules, self.sibling_settings,
+            MRCASettings(self.mrca_mode, self.mrca_only_common_to_all,
+                         self.mrca_independent_paths, self.mrca_maximum_generation,
+                         self.mrca_selected_connection)
+            if self.mrca_enabled and len(self.selected_ids) >= 2 else None,
+            self.always_show_spouses,
+            spouse_settings=self.spouse_settings,
+        )
+        worker.signals.completed.connect(self._calculation_completed)
+        worker.signals.failed.connect(self._calculation_failed)
+        self._calculation_workers[token] = worker
+        self.calculate_button.setEnabled(False)
+        self._update_mrca_adoption_ui()
+        self.statusBar().showMessage(tr('Berechnung läuft im Hintergrund …'))
+        self._thread_pool.start(worker)
+
+    def _calculation_completed(self, token, payload):
+        worker = self._calculation_workers.pop(token, None)
+        if token != self._calculation_token:
+            return
+        self._calculation_in_progress = False
+        self._update_enabled()
+        self.statusBar().showMessage(tr('Berechnung abgeschlossen.'), 5000)
+        (result, sibling_result, side_line_result, mrca_result, spouse_result,
+         calculation_report) = payload
+        report_factory = None
+        if worker is not None:
+            # Render from the captured calculation inputs, even if the language
+            # changed while the background calculation was finishing.
+            report_factory = lambda: _build_calculation_debug_report(
+                worker.document, worker.rules, result, sibling_result, side_line_result,
+                mrca_result, spouse_result, worker.sibling_settings, worker.mrca_settings,
+                worker.always_show_spouses, worker.spouse_settings)
+            calculation_report = report_factory()
+        if (mrca_result is not None and mrca_result.only_common_to_all
+                and not mrca_result.common_to_all_ancestor_xrefs):
+            QMessageBox.information(
+                self, tr('Kein Vorfahr für alle Startpersonen gemeinsam'),
+                tr('Für alle ausgewählten Startpersonen wurde kein gemeinsamer Vorfahr gefunden. Die paarweisen MRCA-Verbindungen bleiben in der Darstellung erhalten, es wird jedoch keine davon rot hervorgehoben.'),
+            )
+        self._display_calculation_results(
+            result, sibling_result, side_line_result, mrca_result, spouse_result,
+            calculation_report,
+        )
+        if self.layout_options.debug_info:
+            self.calculation_debug_dialog = LayoutDebugInfoDialog(
+                calculation_report, self,
+                title=tr('Berechnungs-Debuginfo / Layout-Eingabe'),
+                report_factory=report_factory,
+            )
+            self.calculation_debug_dialog.show()
+
+    def _calculation_failed(self, token, message):
+        self._calculation_workers.pop(token, None)
+        if token != self._calculation_token:
+            return
+        self._calculation_in_progress = False
+        self._update_enabled()
+        QMessageBox.critical(self, tr('Berechnung fehlgeschlagen'), message)
+
+    def _display_calculation_results(self, result, sibling_result,
+                                     side_line_result, mrca_result, spouse_result=None,
+                                     calculation_report=""):
+        combined_people = result.people | sibling_result.people | side_line_result.people
+        combined_edges = result.edges | sibling_result.parent_edges | side_line_result.edges
+        if mrca_result is not None:
+            combined_people |= mrca_result.people
+            combined_edges |= mrca_result.edges
+        if spouse_result is not None:
+            combined_people |= spouse_result.people
+        lines = [tr('Gesamtergebnis: {0} Personen, {1} Eltern-Kind-Kanten', f'{len(combined_people):,}', f'{len(combined_edges):,}')]
+        if mrca_result is not None:
+            candidate_count = sum(len(pair.connections) for pair in mrca_result.pairs.values())
+            lines.append(tr('MRCA-Verbindungen ({0}): {1}', f'{self.mrca_mode}', f'{candidate_count}'))
+        if spouse_result is not None:
+            lines.append(tr('Ehe-/Partnerschaftsverbindungen: {0}', f'{len(spouse_result.partner_edges)}'))
+        for xref, item in result.start_results.items():
+            person = self.doc.people.get(xref)
+            label = person.name if person else xref
+            sibling_item = sibling_result.start_results.get(xref)
+            start_people = item.people | (sibling_item.people if sibling_item else set())
+            start_edges = item.edges | (sibling_item.parent_edges if sibling_item else set())
+            start_people |= side_line_result.per_start_people.get(xref, set())
+            start_edges |= side_line_result.per_start_edges.get(xref, set())
+            if mrca_result is not None:
+                start_people |= mrca_result.per_start_people.get(xref, set())
+                start_edges |= mrca_result.per_start_edges.get(xref, set())
+            lines.append(tr('{0} [{1}]: {2} Personen, {3} Kanten', f'{label}', f'{xref}', f'{len(start_people):,}', f'{len(start_edges):,}'))
+            if item.missing_references:
+                lines.append(tr('  Start-ID nicht gefunden: ') + ", ".join(item.missing_references))
+            if item.excluded_references:
+                lines.append(tr('  Synthetische Start-ID ausgeschlossen: ') + ", ".join(item.excluded_references))
+        CalculationResultsDialog(
+            self.doc, result, sibling_result, side_line_result, "\n".join(lines), self,
+            mrca=mrca_result,
+            line_groups=self.layout_line_groups,
+            layout_options=self.layout_options,
+            spouses=spouse_result,
+            calculation_report=calculation_report,
+        ).exec()
+
+    def _always_show_spouses_changed(self, *_):
+        self.always_show_spouses = self.always_show_spouses_checkbox.isChecked()
+        self.spouse_settings = SpouseSettings(
+            self.always_show_spouses,
+            self.own_spouses_checkbox.isChecked(),
+            self.spouse_selected_ancestors_checkbox.isChecked(),
+            self.spouse_limit_combo.currentData())
+        self._mark_project_dirty()
+
+    def _unmarried_dashed_changed(self, enabled):
+        self.layout_options = replace(
+            self.layout_options, dash_unmarried_partnerships=bool(enabled)
+        )
+        self._mark_project_dirty()
+
+    def _debug_info_changed(self, enabled):
+        self.layout_options = replace(
+            self.layout_options, debug_info=bool(enabled)
+        )
+        self._mark_project_dirty()
+
+    def _adjacent_partners_changed(self, checked):
+        self.layout_options = replace(self.layout_options, adjacent_extra_partners=checked)
+        self._mark_project_dirty()
+
+    def _fast_layout_changed(self, checked):
+        engine = "family_grid_fast" if checked else "family_grid"
+        self.layout_options = replace(self.layout_options, engine=engine)
+        self._mark_project_dirty()
+
+    def edit_layout_spacing(self):
+        dialog = LayoutSpacingDialog(self.layout_options, self)
+        if dialog.exec() == QDialog.Accepted:
+            self.layout_options = replace(
+                self.layout_options,
+                vertical_object_clearance=dialog.object_clearance.value(),
+                parallel_line_spacing=dialog.parallel_spacing.value(),
+                vertical_gap=dialog.vertical_gap.value(),
+                minimum_generation_gap=dialog.minimum_generation_gap.value(),
+                maximum_generation_gap=dialog.maximum_generation_gap.value(),
+            )
+            self._mark_project_dirty()
+
+    def edit_graphic_settings(self):
+        dialog = GraphicSettingsDialog(self.layout_options, self)
+        if dialog.exec() == QDialog.Accepted:
+            changes = {
+                "node_scale": dialog.node_scale.value(),
+                "junction_point_diameter": dialog.junction_point_diameter.value(),
+                "child_edge_width": dialog.child_edge_width.value(),
+                "partner_edge_width": dialog.partner_edge_width.value(),
+            }
+            changes.update({field: button.color
+                            for field, button in dialog.colors.items()})
+            self.layout_options = replace(self.layout_options, **changes)
+            self._mark_project_dirty()
+
+    def _update_project_actions(self):
+        has_project = self.project_manager is not None
+        if hasattr(self, "save_project_action"):
+            self.save_project_action.setEnabled(has_project)
+            self.backup_project_action.setEnabled(has_project)
+            self.backup_dir_action.setEnabled(has_project)
+            self.source_check_action.setEnabled(has_project)
+        if has_project:
+            self.setWindowTitle(tr('Ahnen-Netz-Betrachter – {0}', f'{self.project_manager.project_name}'))
+        else:
+            self.setWindowTitle(tr('Ahnen-Netz-Betrachter – GEDCOM-Verwaltung'))
+
+    def _confirm_project_switch(self):
+        if self.project_manager is None or not self._project_dirty:
+            return True
+        box = QMessageBox(self)
+        box.setWindowTitle(tr('Ungespeicherte Projektänderungen'))
+        box.setText(tr('Das aktuelle Projekt enthält ungespeicherte Änderungen.'))
+        save_button = box.addButton(tr('Speichern'), QMessageBox.AcceptRole)
+        discard_button = box.addButton(tr('Verwerfen'), QMessageBox.DestructiveRole)
+        cancel_button = box.addButton(tr('Abbrechen'), QMessageBox.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked == cancel_button:
+            return False
+        if clicked == save_button:
+            try:
+                self.save_project(show_message=False)
+            except Exception as exc:
+                QMessageBox.critical(self, tr('Speichern fehlgeschlagen'), str(exc))
+                return False
+        return clicked in (save_button, discard_button)
+
+    def _mark_project_dirty(self):
+        if self.project_manager is not None:
+            self._project_dirty = True
+            self.statusBar().showMessage(tr('Projektänderungen noch nicht gespeichert'), 4000)
+
+    def _autosave_project_state(self):
+        if self.project_manager is not None and self._project_dirty:
+            try:
+                self.save_project(show_message=False)
+            except Exception as exc:
+                self.statusBar().showMessage(tr('Automatisches Speichern / Sichern fehlgeschlagen: {0}', f'{exc}'), 10000)
+
+    def _maybe_daily_backup(self):
+        if self.project_manager is None:
+            return
+        from datetime import datetime, timedelta, timezone
+        last = self.project_manager.manifest.get("backup", {}).get("last_backup_at")
+        if last:
+            try:
+                last_time = datetime.fromisoformat(last)
+            except ValueError:
+                last_time = datetime.min.replace(tzinfo=timezone.utc)
+        else:
+            last_time = datetime.min.replace(tzinfo=timezone.utc)
+        interval = max(1, int(self.project_manager.manifest.get("backup", {}).get("interval_days", 1)))
+        if datetime.now(timezone.utc) - last_time >= timedelta(days=interval):
+            self.project_manager.create_backup()
+            self.statusBar().showMessage(tr('Tägliche Projektsicherung erstellt.'), 6000)
+
+    def create_project_from_gedcom(self):
+        gedcom_path, _ = QFileDialog.getOpenFileName(
+            self, tr('GEDCOM-Quelldatei für neues Projekt auswählen'), str(Path.home()),
+            tr('GEDCOM-Dateien (*.ged *.gedcom);;Alle Dateien (*)'))
+        if not gedcom_path:
+            return
+        try:
+            # Validate/import before creating any project files.
+            import_gedcom(gedcom_path)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('GEDCOM-Import fehlgeschlagen'), str(exc))
+            return
+        project_dir = QFileDialog.getExistingDirectory(
+            self, tr('Leeren Ordner für das neue Projekt auswählen'), str(Path.home()))
+        if not project_dir:
+            return
+        if not self._confirm_project_switch():
+            return
+        try:
+            manager = ProjectManager.create(project_dir, gedcom_path, Path(project_dir).name)
+            doc = import_gedcom(manager.archived_source_path)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Projekt konnte nicht erstellt werden'), str(exc))
+            return
+        self.project_manager = manager
+        self._remember_project_file(manager.project_file)
+        self._apply_document(doc, manager.active_source.get("external_path", gedcom_path))
+        self.statusBar().showMessage(tr('Projekt erstellt: {0}', f'{manager.project_file}'), 8000)
+
+    def open_project(self):
+        project_file, _ = QFileDialog.getOpenFileName(
+            self, tr('Projekt öffnen'), str(Path.home()), tr('Stammbaum-Projekte (*.projekt.json);;JSON-Dateien (*.json)'))
+        if not project_file:
+            return
+        self.open_project_file(project_file)
+
+    def _last_project_settings(self):
+        return QSettings("Ahnentafel-Generator", "Ahnentafel-Generator")
+
+    def _update_last_project_action(self):
+        action = getattr(self, "open_last_project_action", None)
+        if action is None:
+            return
+        last_project = self._last_project_settings().value("last_project_file", "", str)
+        action.setEnabled(bool(last_project))
+        action.setToolTip(last_project or tr('Es wurde noch kein Projekt geöffnet.'))
+
+    def _remember_project_file(self, project_file):
+        settings = self._last_project_settings()
+        settings.setValue("last_project_file", str(Path(project_file).resolve()))
+        settings.sync()
+        self._update_last_project_action()
+
+    def open_last_project(self):
+        last_project = self._last_project_settings().value("last_project_file", "", str)
+        if not last_project:
+            QMessageBox.information(self, tr('Kein letztes Projekt'),
+                                    tr('Es wurde noch kein Projekt geöffnet.'))
+            return
+        if not Path(last_project).is_file():
+            QMessageBox.warning(
+                self, tr('Letztes Projekt nicht gefunden'),
+                tr('Die zuletzt geöffnete Projektdatei ist nicht mehr vorhanden:\n\n{0}', f'{last_project}'),
+            )
+            return
+        self.open_project_file(last_project)
+
+    def save_project(self, checked=False, show_message=True, check_daily_backup=True):
+        if self.project_manager is None:
+            return
+        had_changes = self._project_dirty
+        previous_global = {}
+        manifest = getattr(self.project_manager, "manifest", {})
+        if isinstance(manifest, dict):
+            state = manifest.get("state", {})
+            saved_global = state.get("global_settings", {}) if isinstance(state, dict) else {}
+            if isinstance(saved_global, dict):
+                previous_global = dict(saved_global)
+        previous_global["siblings"] = {
+            "generation_boundary": self.sibling_settings.generation_boundary,
+            "before_mode": self.sibling_settings.before_mode,
+            "after_mode": self.sibling_settings.after_mode,
+            "include_own_siblings": self.sibling_settings.include_own_siblings,
+            "only_selected_ancestors": self.sibling_settings.only_selected_ancestors,
+        }
+        previous_global["mrca"] = {
+            "enabled": self.mrca_enabled,
+            "mode": self.mrca_mode,
+            "show_connections": self.mrca_show_connections,
+            "only_common_to_all": self.mrca_only_common_to_all,
+            "independent_paths": self.mrca_independent_paths,
+            "maximum_generation": self.mrca_maximum_generation,
+            "side_lines_merged": True,
+        }
+        if self.mrca_selected_connection is not None:
+            previous_global['mrca']['selected_connection'] = self.mrca_selected_connection.to_dict()
+            previous_global['mrca']['before_adoption'] = self._mrca_before_adoption
+        previous_global["always_show_spouses"] = self.always_show_spouses
+        previous_global["spouses"] = {
+            "enabled": self.spouse_settings.enabled,
+            "include_own": self.spouse_settings.include_own,
+            "only_selected_ancestors": self.spouse_settings.only_selected_ancestors,
+            "generation_limit": self.spouse_settings.generation_limit,
+        }
+        previous_global["family_grid_engine_migrated"] = True
+        previous_global["layout"] = {
+            "engine": self.layout_options.engine,
+            "horizontal_gap": self.layout_options.horizontal_gap,
+            "vertical_gap": self.layout_options.vertical_gap,
+            "vertical_object_clearance": self.layout_options.vertical_object_clearance,
+            "parallel_line_spacing": self.layout_options.parallel_line_spacing,
+            "minimum_generation_gap": self.layout_options.minimum_generation_gap,
+            "maximum_generation_gap": self.layout_options.maximum_generation_gap,
+            "node_scale": self.layout_options.node_scale,
+            "junction_point_diameter": self.layout_options.junction_point_diameter,
+            "child_edge_color": self.layout_options.child_edge_color,
+            "child_edge_width": self.layout_options.child_edge_width,
+            "partner_edge_color": self.layout_options.partner_edge_color,
+            "partner_edge_width": self.layout_options.partner_edge_width,
+            "mrca_edge_color": self.layout_options.mrca_edge_color,
+            "start_node_fill": self.layout_options.start_node_fill,
+            "female_node_fill": self.layout_options.female_node_fill,
+            "male_node_fill": self.layout_options.male_node_fill,
+            "neutral_node_fill": self.layout_options.neutral_node_fill,
+            "dash_unmarried_partnerships": self.layout_options.dash_unmarried_partnerships,
+            "debug_info": self.layout_options.debug_info,
+            "adjacent_extra_partners": self.layout_options.adjacent_extra_partners,
+            "line_groups": [dict(group, members=list(group.get("members", ())))
+                            for group in self.layout_line_groups],
+        }
+        self.project_manager.update_state(
+            start_person_ids=list(self.selected_ids),
+            start_person_rules={xref: dict(self.start_rules.get(xref, _START_RULE_DEFAULTS))
+                                for xref in self.selected_ids},
+            global_settings=previous_global,
+        )
+        self._project_dirty = False
+        if had_changes and check_daily_backup:
+            self._maybe_daily_backup()
+        if show_message:
+            self.statusBar().showMessage(tr('Projekt gespeichert.'), 4000)
+
+    def choose_backup_directory(self):
+        if self.project_manager is None:
+            return
+        current = Path(self.project_manager.manifest.get("backup", {}).get("directory", "backups"))
+        if not current.is_absolute():
+            current = self.project_manager.root / current
+        start = str(current if current.is_dir() else self.project_manager.root)
+        directory = QFileDialog.getExistingDirectory(self, tr('Sicherungsordner auswählen'), start)
+        if not directory:
+            return
+        try:
+            self.project_manager.set_backup_directory(directory)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Sicherungsordner konnte nicht übernommen werden'), str(exc))
+            return
+        self.statusBar().showMessage(tr('Sicherungsordner festgelegt: {0}', f'{directory}'), 6000)
+
+    def restore_project_backup(self):
+        backup_file, _ = QFileDialog.getOpenFileName(
+            self, tr('Projektsicherung auswählen'), str(Path.home()), tr('ZIP-Sicherungen (*.zip)'))
+        if not backup_file:
+            return
+        destination = QFileDialog.getExistingDirectory(
+            self, tr('Leeren Zielordner für die Wiederherstellung auswählen'), str(Path.home()))
+        if not destination:
+            return
+        try:
+            restored_file = ProjectManager.restore_backup(backup_file, destination)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Wiederherstellung fehlgeschlagen'), str(exc))
+            return
+        answer = QMessageBox.question(
+            self, tr('Wiederherstellung abgeschlossen'),
+            tr('Das Projekt wurde wiederhergestellt:\n\n{0}\n\nSoll es jetzt geöffnet werden?', f'{restored_file}'),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if answer == QMessageBox.Yes:
+            self.open_project_file(str(restored_file))
+
+    def open_project_file(self, project_file):
+        if not self._confirm_project_switch():
+            return
+        try:
+            manager = ProjectManager.open(project_file)
+            doc = import_gedcom(manager.archived_source_path)
+            source_status = manager.check_external_source()
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Projekt konnte nicht geöffnet werden'), str(exc))
+            return
+        self.project_manager = manager
+        self._remember_project_file(manager.project_file)
+        saved_ids = manager.manifest.get("state", {}).get("start_person_ids", [])
+        state = manager.manifest.get("state", {})
+        saved_rules = state.get("start_person_rules", {})
+        active_display_path = manager.active_source.get("external_path") or manager.archived_source_path
+        self._apply_document(doc, active_display_path, saved_ids, saved_rules,
+                             state.get("global_settings", {}))
+        if source_status.status in ("changed", "missing"):
+            QMessageBox.warning(self, tr('GEDCOM-Quellstatus'),
+                tr('Die externe Quelldatei ist verändert oder nicht erreichbar. Das Projekt wurde mit der archivierten Originalversion geöffnet.'))
+
+    def check_or_update_source(self):
+        if self.project_manager is None:
+            return
+        status = self.project_manager.check_external_source()
+        if status.status == "detached":
+            QMessageBox.information(
+                self, tr('GEDCOM-Quelle'),
+                tr('Dieses Projekt wurde aus einer Sicherung wiederhergestellt.\n\nDie archivierte GEDCOM-Version ist die aktive Datenquelle. Eine externe Datei wird erst nach ausdrücklicher Auswahl als neue Version importiert.'))
+            candidate, _ = QFileDialog.getOpenFileName(
+                self, tr('Andere GEDCOM-Datei als neue Version auswählen'), str(Path.home()),
+                tr('GEDCOM-Dateien (*.ged *.gedcom);;Alle Dateien (*)'))
+            if not candidate:
+                return
+        elif status.status == "unchanged":
+            QMessageBox.information(self, tr('GEDCOM-Quelle'), tr('Die externe GEDCOM-Datei ist unverändert.'))
+            return
+        else:
+            candidate = status.external_path
+        if status.status == "missing":
+            candidate, _ = QFileDialog.getOpenFileName(
+                self, tr('Ursprüngliche GEDCOM-Datei suchen'), str(Path.home()),
+                tr('GEDCOM-Dateien (*.ged *.gedcom);;Alle Dateien (*)'))
+            if not candidate:
+                return
+        try:
+            candidate_doc = import_gedcom(candidate)
+            diff = self.project_manager.compare_gedcom(candidate, candidate_doc)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('GEDCOM-Vergleich fehlgeschlagen'), str(exc))
+            return
+
+        if diff.old_sha256 == diff.new_sha256:
+            try:
+                self.project_manager.relink_external_source(candidate)
+            except Exception as exc:
+                QMessageBox.critical(self, tr('Quelldatei konnte nicht zugeordnet werden'), str(exc))
+                return
+            self.current_path = Path(candidate)
+            self.file_label.setText(str(self.current_path))
+            self.statusBar().showMessage(tr('GEDCOM-Quelldatei wurde zugeordnet; Inhalt ist unverändert.'), 8000)
+            return
+
+        summary = (
+            tr('Neue Personen: {0}\nEntfernte Personen: {1}\nGeänderte Personen: {2}\n\nNeue Familien: {3}\nEntfernte Familien: {4}\nGeänderte Familien: {5}\n\nZusätzliche / geänderte / entfernte sonstige GEDCOM-Datensätze: {6} / {7} / {8}\n\nDie neue GEDCOM-Datei wird bytegenau archiviert. Der bisherige Datenstand bleibt erhalten. Vor der Übernahme wird automatisch eine Projektsicherung erstellt.', f'{len(diff.added_people)}', f'{len(diff.removed_people)}', f'{len(diff.changed_people)}', f'{len(diff.added_families)}', f'{len(diff.removed_families)}', f'{len(diff.changed_families)}', f'{len(diff.added_other_records)}', f'{len(diff.changed_other_records)}', f'{len(diff.removed_other_records)}')
+        )
+        answer = QMessageBox.question(
+            self, tr('GEDCOM-Aktualisierung übernehmen?'),
+            tr('Es wurde eine abweichende GEDCOM-Datei gefunden.\n\n') + summary +
+            tr('\n\nMöchtest du diese Version als neue aktive Quelle übernehmen?'),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            self.save_project(show_message=False, check_daily_backup=False)
+            self.project_manager.adopt_gedcom_update(candidate, candidate_doc.version)
+            selected_ids = list(self.selected_ids)
+            selected_rules = {xref: dict(values) for xref, values in self.start_rules.items()}
+            doc = import_gedcom(self.project_manager.archived_source_path)
+            self._apply_document(doc, candidate, selected_ids, selected_rules)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('GEDCOM-Aktualisierung fehlgeschlagen'), str(exc))
+            return
+        QMessageBox.information(
+            self, tr('GEDCOM-Version übernommen'),
+            tr('Die neue GEDCOM-Version wurde als Version {0} übernommen.\n\nDie vorherige Version bleibt im Projektarchiv erhalten. Eine neue genealogische Berechnung ist erforderlich.', f"{self.project_manager.manifest['active_source_version']}"))
+
+    def backup_project(self):
+        if self.project_manager is None:
+            return
+        try:
+            self.save_project(show_message=False, check_daily_backup=False)
+            backup_path = self.project_manager.create_backup()
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Sicherung fehlgeschlagen'), str(exc))
+            return
+        QMessageBox.information(self, tr('Projektsicherung erstellt'), tr('Die Sicherung wurde erstellt:\n\n{0}', f'{backup_path}'))
+
+    def open_gedcom(self):
+        path, _ = QFileDialog.getOpenFileName(self, tr('GEDCOM-Datei direkt öffnen'), str(Path.home()),
+            tr('GEDCOM-Dateien (*.ged *.gedcom);;Alle Dateien (*)'))
+        if not path:
+            return
+        if not self._confirm_project_switch():
+            return
+        try:
+            doc = import_gedcom(path)
+        except Exception as exc:
+            QMessageBox.critical(self, tr('Import fehlgeschlagen'), tr('Die GEDCOM-Datei konnte nicht eingelesen werden:\n\n{0}', f'{exc}'))
+            return
+        self.project_manager = None
+        self._apply_document(doc, path)
+        self.statusBar().showMessage(tr('Importiert: {0}', f'{Path(path).name}'), 6000)
+
+    def closeEvent(self, event):
+        if self.project_manager is not None and self._project_dirty:
+            box = QMessageBox(self)
+            box.setWindowTitle(tr('Projektänderungen'))
+            box.setText(tr('Es gibt ungespeicherte Projektänderungen.\nWie möchtest du fortfahren?'))
+            backup_button = box.addButton(tr('Jetzt sichern'), QMessageBox.AcceptRole)
+            no_backup_button = box.addButton(tr('Ohne Sicherung beenden'), QMessageBox.DestructiveRole)
+            cancel_button = box.addButton(tr('Abbrechen'), QMessageBox.RejectRole)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked == cancel_button:
+                event.ignore()
+                return
+            try:
+                self.save_project(show_message=False, check_daily_backup=False)
+                if clicked == backup_button:
+                    self.project_manager.create_backup()
+            except Exception as exc:
+                self._project_dirty = True
+                QMessageBox.critical(self, tr('Speichern / Sichern fehlgeschlagen'), str(exc))
+                event.ignore()
+                return
+        self.ancestry_panel.shutdown()
+        self._cancel_kinship_catalogs(wait=True)
+        event.accept()
+
+    def _current_person(self):
+        if self.doc is None:
+            return None
+        proxy_index = self.table.currentIndex()
+        if not proxy_index.isValid():
+            return None
+        source_index = self.proxy.mapToSource(proxy_index)
+        return self.model.person_at(source_index.row())
+
+    def open_current_person_details(self, *_):
+        person = self._current_person()
+        if person is None:
+            return
+        dialog = PersonDetailDialog(self.doc, person, self)
+        dialog.exec()
+
+    def add_current_person(self, *_):
+        if self.doc is None: return
+        proxy_index = self.table.currentIndex()
+        if not proxy_index.isValid(): return
+        source_index = self.proxy.mapToSource(proxy_index)
+        person = self.model.person_at(source_index.row())
+        if person.xref in self.selected_ids:
+            self.statusBar().showMessage(tr('{0} ist bereits ausgewählt.', f'{person.xref}'), 3000)
+            return
+        self.selected_ids.append(person.xref)
+        self.start_rules[person.xref] = dict(_START_RULE_DEFAULTS)
+        self._mark_project_dirty()
+        self.selected_list.addItem(f"{person.xref}  |  {person.name or tr('(ohne Namen)')}")
+        if self.selected_list.currentRow() < 0:
+            self.selected_list.setCurrentRow(0)
+        self._refresh_start_person_info()
+        self._update_selected_list_height()
+        self._update_import_summary()
+        self._update_enabled()
+
+    def remove_selected_person(self):
+        row = self.selected_list.currentRow()
+        if row < 0: return
+        removed_xref = self.selected_ids.pop(row)
+        self.start_rules.pop(removed_xref, None)
+        self._mark_project_dirty()
+        self.selected_list.takeItem(row)
+        self._refresh_start_person_info()
+        self._update_selected_list_height()
+        self._update_import_summary()
+        self._update_enabled()
+
+    def clear_selected_people(self):
+        self.selected_ids.clear()
+        self.start_rules.clear()
+        self._mark_project_dirty()
+        self.selected_list.clear()
+        self._update_selected_list_height()
+        self._update_import_summary()
+        self._update_enabled()
+
+    def _update_selected_list_height(self):
+        """Grow the start-person list for several entries, while keeping it scrollable."""
+        if not hasattr(self, "selected_list"):
+            return
+        row_height = max(22, self.selected_list.fontMetrics().height() + 8)
+        visible_rows = min(10, max(3, len(self.selected_ids)))
+        self.selected_list.setMinimumHeight(visible_rows * row_height + 8)
+        self.selected_list.updateGeometry()
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(tr('Ahnen-Netz-Betrachter'))
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+if __name__ == "__main__":
+    raise SystemExit(main())

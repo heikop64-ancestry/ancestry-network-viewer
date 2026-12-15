@@ -1,7 +1,7 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install_windows.ps1"
+cd /d "%~sdp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~sdp0install_windows.ps1"
 if errorlevel 1 (
   echo Einrichtung fehlgeschlagen. Beachte die Meldung oben.
   pause

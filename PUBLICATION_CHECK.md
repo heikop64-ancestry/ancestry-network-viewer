@@ -74,3 +74,20 @@ included; exports run in a cancellable analysis process. Diagram action links ar
 while person text is retained. Cancelled, failed and stale replies preserve the clipboard.
 Five new tests cover these cases, full generation tables, the real background worker and
 bilingual captions. Updated help explains branch navigation; the obsolete title suffix is removed.
+
+## Windows-Startkorrektur / Windows launcher fix
+
+Bei sehr langen Entpackpfaden konnte Qt seine Plattformbibliothek nicht laden.
+Installer und Startdatei verwenden nun vorhandene kurze Windows-Pfadnamen. Falls
+kein ausreichend kurzer Pfad verfügbar ist, wird vor dem Start eine verständliche
+Meldung angezeigt. Dann bitte in einen kurzen Ordner wie C:\AhnenNetz entpacken.
+Installer einschließlich Oberflächen- und Graphviz-Test in der betroffenen vorhandenen
+Installation erfolgreich wiederholt. Keine erneute vollständige Neuinstallation auf
+einem leeren PC behauptet. Die bestehende Anwendungstestsuite umfasst348 bestandene
+Tests; Programm-/Berechnungslogik ist in dieser Startkorrektur unverändert.
+
+Long extraction paths could prevent Qt from loading its platform plugin. Installation
+and startup now use available Windows short path names, or display guidance to extract
+to a shorter folder such as C:\AhnenNetz. The installer, Qt check and Graphviz check
+passed in the affected existing installation. This was not a fresh-machine installation.
+Application logic is unchanged; the preceding application suite passed348 tests.

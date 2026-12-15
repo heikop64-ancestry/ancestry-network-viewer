@@ -1,9 +1,27 @@
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+# Qt's native plugin loader can fail above Windows' traditional path limit.
+# Use the existing short name, without moving the program or its environment.
+Add-Type @'
+using System.Runtime.InteropServices;
+using System.Text;
+public static class AncestryWindowsPath {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern uint GetShortPathName(string path, StringBuilder buffer, uint size);
+}
+'@
+$pathBuffer = New-Object Text.StringBuilder 32768
+$pathLength = [AncestryWindowsPath]::GetShortPathName($PSScriptRoot, $pathBuffer, $pathBuffer.Capacity)
+$programRoot = if ($pathLength -gt 0 -and $pathLength -lt $pathBuffer.Capacity) { $pathBuffer.ToString() } else { $PSScriptRoot }
+$qtPluginPath = Join-Path $programRoot '.venv\Lib\site-packages\PySide6\plugins\platforms\qoffscreen.dll'
+if ($qtPluginPath.Length -ge 260) {
+    Write-Host 'Der Programmordner liegt zu tief verschachtelt. Bitte die gesamte ZIP-Datei in einen kurzen Ordner entpacken, z. B. C:\AhnenNetz, und dort erneut installieren.' -ForegroundColor Red
+    exit 1
+}
+Set-Location -LiteralPath $programRoot
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-$venv = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+$venv = Join-Path $programRoot '.venv\Scripts\python.exe'
 
 function Get-PackageFile($url, $file, $hash) {
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file
@@ -35,7 +53,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Python-Umgebung konnte nicht eingerichtet werden.' }
     }
 
-    $dot = Join-Path $PSScriptRoot '.tools\graphviz\bin\dot.exe'
+    $dot = Join-Path $programRoot '.tools\graphviz\bin\dot.exe'
     if (-not (Test-Path -LiteralPath $dot)) {
         $dot = Join-Path $env:ProgramFiles 'Graphviz\bin\dot.exe'
         if (-not (Test-Path -LiteralPath $dot)) {
@@ -56,7 +74,7 @@ try {
                 if (-not $binary) { throw 'dot.exe fehlt im Graphviz-Paket.' }
                 New-Item -ItemType Directory -Path '.tools' -Force | Out-Null
                 Move-Item -LiteralPath $binary.Directory.Parent.FullName -Destination '.tools\graphviz'
-                $dot = Join-Path $PSScriptRoot '.tools\graphviz\bin\dot.exe'
+                $dot = Join-Path $programRoot '.tools\graphviz\bin\dot.exe'
             }
         }
     }
@@ -79,7 +97,7 @@ try {
         if ($proc.ExitCode -ne 0) { throw "Microsoft-Laufzeitbibliothek: Fehler $($proc.ExitCode)" }
     }
     $env:QT_QPA_PLATFORM = 'offscreen'
-    & $venv -c 'import main; app = main.QApplication([])'
+    & $venv -c 'import ctypes; ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000); import main; app = main.QApplication([])'
     if ($LASTEXITCODE -ne 0) { throw 'Die Programmoberflaeche konnte nicht initialisiert werden.' }
     $graph = 'digraph { a -> b }' | & $dot -Tjson
     if ($LASTEXITCODE -ne 0 -or -not (($graph -join [Environment]::NewLine | ConvertFrom-Json).objects)) {

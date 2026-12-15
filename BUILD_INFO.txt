@@ -7,3 +7,4 @@ See README.md and PUBLICATION_CHECK.md for installation and validation details.
 Update: configurable MRCA person box fill; 343 tests passed.
 Update: focused MRCA branch guidance and simplified window title.
 Update: clipboard exports in five relationship tabs; 348 tests passed.
+Update: robust short Windows paths for Qt startup; affected installation retested.

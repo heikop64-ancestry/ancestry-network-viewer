@@ -49,7 +49,7 @@ def build_analysis_layout(doc, paths, options, start, *, pair=(), ancestors=(),
             edges.append(LayoutEdge(f'analysis:partner:{family.xref}', first, second,
                                     kind, family.xref, provenance=('ancestry_analysis',)))
     nodes = tuple(LayoutNode(pid, analysis_person_label(doc, pid).replace(' (*', '\n(*'),
-        is_start=pid == start, sex=doc.people[pid].sex,
+        is_start=pid == start, is_mrca=pid in ancestors, sex=doc.people[pid].sex,
         layout_year=_birth_year_for_layout(doc, pid)) for pid in sorted(people))
     return LayoutInput(nodes, tuple(edges), replace(options, highlight_mrca_connections=False,
                                                    debug_info=False))

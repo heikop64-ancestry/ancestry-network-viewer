@@ -1359,6 +1359,7 @@ class GraphicSettingsDialog(QDialog):
         ("partner_edge_color", 'Farbe der Partnerkante'),
         ("mrca_edge_color", 'Farbe der MRCA-Hervorhebung'),
         ("start_node_fill", 'Boxfüllung der Startperson'),
+        ("mrca_node_fill", 'Boxfüllung der MRCA-Personen'),
         ("female_node_fill", 'Boxfüllung weiblicher Personen (GEDCOM F)'),
         ("male_node_fill", 'Boxfüllung männlicher Personen (GEDCOM M)'),
         ("neutral_node_fill", 'Boxfüllung ohne Geschlechtsangabe'),
@@ -1408,11 +1409,13 @@ class GraphicSettingsDialog(QDialog):
                 button.setToolTip(
                     tr('Farbe der hervorgehobenen MRCA-Eltern-Kind-Linien. Partnerverbindungen behalten die separat eingestellte Partnerfarbe.')
                 )
+            elif field == "mrca_node_fill":
+                button.setToolTip(tr('Füllfarbe der ausgewählten gemeinsamen Vorfahren, auch bei einem gemeinsamen Elternpaar. Gilt nicht für alle Personen des Verbindungswegs. Startpersonen behalten ihre eigene Boxfarbe.'))
             self.colors[field] = button
             form.addRow(tr(label) + ":", button)
         root.addLayout(form)
         note = QLabel(
-            tr('F/M-Farben richten sich nach dem GEDCOM-Geschlecht, auch ohne eingetragenen Ehepartner. Startpersonen verwenden immer ihre eigene Boxfarbe.')
+            tr('Farbvorrang: Startperson, danach ausgewählter gemeinsamer Vorfahr (MRCA), danach GEDCOM-Geschlecht. F/M-Farben gelten auch ohne eingetragenen Ehepartner.')
         )
         note.setWordWrap(True)
         root.addWidget(note)
@@ -3621,6 +3624,7 @@ class MainWindow(QMainWindow):
                 partner_edge_width=float(raw_layout.get("partner_edge_width", 1.4)),
                 mrca_edge_color=str(raw_layout.get("mrca_edge_color", "#d00000")),
                 start_node_fill=str(raw_layout.get("start_node_fill", "#dceafa")),
+                mrca_node_fill=str(raw_layout.get("mrca_node_fill", "#fff2cc")),
                 female_node_fill=str(raw_layout.get("female_node_fill", "#f4f6f8")),
                 male_node_fill=str(raw_layout.get("male_node_fill", "#f4f6f8")),
                 neutral_node_fill=str(raw_layout.get("neutral_node_fill", "#f4f6f8")),
@@ -4056,6 +4060,7 @@ class MainWindow(QMainWindow):
             "partner_edge_width": self.layout_options.partner_edge_width,
             "mrca_edge_color": self.layout_options.mrca_edge_color,
             "start_node_fill": self.layout_options.start_node_fill,
+            "mrca_node_fill": self.layout_options.mrca_node_fill,
             "female_node_fill": self.layout_options.female_node_fill,
             "male_node_fill": self.layout_options.male_node_fill,
             "neutral_node_fill": self.layout_options.neutral_node_fill,

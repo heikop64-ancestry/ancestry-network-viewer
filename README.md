@@ -36,6 +36,12 @@ Netzwerke aus GEDCOM-Dateien. Veröffentlichungsstand: **15.12.2026**.
 - Suche und Ergebnisse bleiben beim Reiterwechsel erhalten. Suchen sind abbrechbar;
   Tooltips und Easy-/Complex-Hilfe sind in beiden Sprachen aktualisiert.
 
+Unter **Grafik → Darstellung… → Boxfüllung der MRCA-Personen** kann die Füllfarbe
+der ausgewählten gemeinsamen Vorfahren eingestellt werden (anfangs hellgelb). Beide
+Personen eines gemeinsamen Elternpaares erhalten die Farbe. Startpersonen behalten
+ihre eigene Farbe; Vorschau, SVG und PDF verwenden dieselbe Einstellung. Die MRCA-
+Linienfarbe wird separat gewählt. Die Boxfarbe wird im Projekt gespeichert.
+
 ## Start unter Windows 10/11 (64 Bit)
 
 1. Repository als ZIP herunterladen und vollständig in einen beschreibbaren Ordner entpacken.
@@ -130,6 +136,11 @@ and an optional fast attempt. The application and Easy/Complex help are bilingua
   works with the normal ancestor rule disabled and is unchanged.
 - Tab changes retain search state. Searches are cancellable, with bilingual tooltips
   and Easy/Complex documentation.
+
+**Graphics → Appearance… → MRCA person box fill** sets the fill of the selected
+common ancestors (initially pale yellow), including both members of a common parent
+couple. Starting people keep their own fill. Preview, SVG and PDF share this setting,
+which is saved with the project and independent of MRCA line highlighting.
 
 ### Install and run
 

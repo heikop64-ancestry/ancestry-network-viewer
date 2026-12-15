@@ -264,10 +264,14 @@ def build_layout_input(
             family, "", tuple(sorted(provenance)),
         ))
     year_hints = _estimated_layout_years(document, people, edges)
+    mrca_people = ({connection.ancestor_xref for pair in mrca.pairs.values()
+                    for connection in pair.connections} | mrca.common_to_all_ancestor_xrefs
+                   if mrca is not None else set())
     nodes = tuple(sorted(
         LayoutNode(xref=xref, label=_label(document, xref),
                    additional_partner=xref in additional_partners,
                    is_start=xref in starts,
+                   is_mrca=xref in mrca_people,
                    generations=tuple(sorted(generations.get(xref, ()))),
                    name_line_ids=tuple(sorted((name_line_memberships or {}).get(xref, ()))),
                    male_line_ids=tuple(sorted((male_line_memberships or {}).get(xref, ()))),

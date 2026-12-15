@@ -18,8 +18,8 @@
 - Neue Einzel-/Gruppensuche, Verwandtensuche, Gruppenübernahme und Sammelregelbuttons.
   Neue Startpersonen beginnen mit Vorfahren/Nachfahren=Keine. Explizite gespeicherte
   Regeln bleiben beim Laden erhalten. Bestehende MRCA-/Routingalgorithmen unverändert.
-- Vollständige öffentliche Testsuite: **335 bestanden, 0 fehlgeschlagen, 0 übersprungen**;
-  102 bekannte Qt-Veraltungswarnungen, Laufzeit 117,91 Sekunden. Prüfung aus dieser
+- Vollständige öffentliche Testsuite: **343 bestanden, 0 fehlgeschlagen, 0 übersprungen**;
+  105 bekannte Qt-Veraltungswarnungen, Laufzeit 114,54 Sekunden. Prüfung aus dieser
   Veröffentlichungskopie unter Windows, Python 3.12.10, PySide6 6.12.1, Graphviz 14.1.1.
 - Bestehende separat installierte Python-/PySide6-Umgebung wiederverwendet. Eine neue
   Ersteinrichtung auf einem vollständig neuen PC wurde nicht wiederholt. Linux/macOS
@@ -35,11 +35,26 @@ is also provided (2,122 people, 976 families); retained dates and family structu
 This is not a guarantee of complete anonymity. It imports with no diagnostics and valid
 family references. Automated tests use synthetic documents or the small fictional demo.
 
-**335 tests passed, with no failures or skips** and 102 known Qt deprecation warnings,
-in 117.91 seconds on Windows, Python 3.12.10, PySide6 6.12.1 and Graphviz 14.1.1.
+**343 tests passed, with no failures or skips** and 105 known Qt deprecation warnings,
+in 114.54 seconds on Windows, Python 3.12.10, PySide6 6.12.1 and Graphviz 14.1.1.
 The existing installed environment was reused; a fresh-machine installation was not repeated.
 Existing MRCA/routing algorithms and installer/start scripts are unchanged. No additional
 third-party dependencies are required. Search views, bulk rules and bilingual help were updated.
 No private user paths, original long person IDs, obsolete contact address or recognizable
 credentials were found in the publication scan. Publisher/MIT credit is intentionally retained.
 The SHA256 manifest covers every distributed file except itself.
+
+## MRCA-Boxfüllung / MRCA box fill
+
+Grafik → Darstellung… enthält eine gesonderte MRCA-Boxfüllfarbe, anfangs hellgelb.
+Nur ausgewählte gemeinsame Vorfahren werden markiert, einschließlich gemeinsamer
+Elternpaare, älterer ausgewählter Verbindungen und all-gemeinsamer Vorfahren.
+Startpersonen behalten vorrangig ihre Farbe. Speicherung/Laden inklusive alter Projekte,
+Vorschau, SVG und tatsächliche PDF-Füllung sind durch acht zusätzliche Tests geprüft.
+MRCA-Auswahl und Routengeometrie bleiben unverändert.
+
+Graphics → Appearance… now has a separate MRCA person box fill, initially pale yellow.
+It colours selected common ancestors, not all connection people. Starting-person fill
+retains priority. Eight additional tests cover ancestor selection metadata, box fill
+priority, settings persistence and old-project defaults, preview, SVG and actual PDF fill.
+MRCA selection and routing geometry are unchanged.

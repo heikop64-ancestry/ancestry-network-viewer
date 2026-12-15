@@ -32,6 +32,7 @@ class LayoutNode:
     # GEDCOM SEX is retained for display styling only (F/M/U).
     sex: str = "U"
     additional_partner: bool = False
+    is_mrca: bool = False
 
 
 @dataclass(frozen=True, order=True)
@@ -96,6 +97,7 @@ class LayoutOptions:
     neutral_node_fill: str = "#f4f6f8"
     junction_point_diameter: float = 4.4
     adjacent_extra_partners: bool = False
+    mrca_node_fill: str = "#fff2cc"
 
     def __post_init__(self) -> None:
         if self.engine not in {
@@ -124,7 +126,7 @@ class LayoutOptions:
         if not 1.0 <= self.junction_point_diameter <= 20.0:
             raise ValueError(tr('Knotenpunktgröße muss zwischen 1 und 20 pt liegen'))
         for name in ("child_edge_color", "partner_edge_color", "mrca_edge_color",
-                     "start_node_fill",
+                     "start_node_fill", "mrca_node_fill",
                      "female_node_fill", "male_node_fill", "neutral_node_fill"):
             value = getattr(self, name)
             if (not isinstance(value, str) or len(value) != 7 or value[0] != "#"

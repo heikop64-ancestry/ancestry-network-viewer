@@ -177,6 +177,10 @@ Its generation limit decides whose partners to add; it does not add more ancesto
 is sufficient; a marriage event is not required. <b>Dashed unmarried partnerships</b> optionally
 changes how couples without a marriage event are drawn.</p>
 <h2 id="view">7. Graphics, layout and export</h2>
+<p><b>Graphics → Appearance… → MRCA person box fill</b> selects the colour of the
+chosen common ancestors (initially pale yellow). A common parent couple is coloured
+for both people. Other connection people retain their sex-based fills; starting people
+keep their own colour with higher priority. MRCA box fill is independent of line highlighting.</p>
 <p><b>Graphics → Spacing…</b> controls object clearance, parallel line spacing and generation gaps.
 Dense areas may automatically need more routing space. <b>Graphics → Appearance…</b> controls box
 size, junction size, edge colours and thicknesses, MRCA colour and box fills. The starting-person
@@ -552,8 +556,13 @@ full engine takes the same person selection. Place additional partners directly 
 where possible checks free neighbour positions for extra partners without further visible
 connections, moving only suitable boxes when allowed.</p>
 <p>Graphics → Appearance… contains box scale, junction diameter, child and partner edge colours
-and thicknesses, MRCA colour and box fills. Starting-person fill takes priority over sex-based
-fills. F/M follows GEDCOM sex, independently of marriage records.</p>
+and thicknesses, MRCA colour and box fills. <b>MRCA person box fill</b> applies to the
+selected common ancestors, not everyone along the connection. Priority is starting-person
+fill, then MRCA fill, then sex-based fill. This includes selected older connections and
+common ancestors of all starting people. Connection and marriage-loop diagrams use this
+colour for their specified common ancestors. Ordinary ancestors without MRCA analysis
+are not indiscriminately marked. The colour is saved with the project and shared by
+preview, SVG and PDF. F/M follows GEDCOM sex, independently of marriage records.</p>
 <p>Preview, SVG and PDF use the same visible route segments. PDF saves the entire drawing on
 one appropriately sized page. Printing on paper may require scaling in the print application.</p>
 <h2 id="debug">12. Diagnostics and investigation</h2>

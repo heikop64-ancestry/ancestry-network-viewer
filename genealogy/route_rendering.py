@@ -185,10 +185,12 @@ def _split_segments_at_partner_bounds(segments, partner_keys):
 
 
 def node_fill_color(layout: LayoutInput, node) -> str:
-    """Resolve box fill by selected-start priority, then GEDCOM sex."""
+    """Resolve fill by selected-start priority, selected common ancestor, then sex."""
     options = layout.options
     if node.is_start:
         return options.start_node_fill
+    if node.is_mrca:
+        return options.mrca_node_fill
     sex = (getattr(node, "sex", "U") or "U").upper()
     if sex == "F":
         return options.female_node_fill

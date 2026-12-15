@@ -4,3 +4,4 @@ License: MIT
 Based on public GitHub history; private development history, mappings, projects and backups excluded.
 Includes fictional demo and publisher-approved pseudonymized test GEDCOM; see examples/README.md.
 See README.md and PUBLICATION_CHECK.md for installation and validation details.
+Update: configurable MRCA person box fill; 343 tests passed.

@@ -878,5 +878,8 @@
   "Überträgt Vorfahren, Vorfahrentiefe und Nachfahren der markierten Startperson auf alle Startpersonen. MRCA und andere Zusatzregeln bleiben unverändert. Die Netzwerkberechnung startet nicht automatisch.": "Copies the highlighted person’s ancestor, ancestor-depth and descendant rules to all starting people. MRCA and other additional rules remain unchanged. Network calculation does not start automatically.",
   "Setzt bei allen Startpersonen Vorfahren und Nachfahren auf Keine und Vorfahrentiefe auf Alle. MRCA und andere Zusatzregeln bleiben unverändert.": "Sets ancestors and descendants to None and ancestor depth to All for every starting person. MRCA and other additional rules remain unchanged.",
   "Regeln für {0} Startpersonen übernommen.": "Rules applied to {0} starting people.",
-  "Alle Startpersonen: Vorfahren und Nachfahren auf „Keine“ zurückgesetzt.": "All starting people: ancestors and descendants reset to None."
+  "Alle Startpersonen: Vorfahren und Nachfahren auf „Keine“ zurückgesetzt.": "All starting people: ancestors and descendants reset to None.",
+  "Boxfüllung der MRCA-Personen": "MRCA person box fill",
+  "Füllfarbe der ausgewählten gemeinsamen Vorfahren, auch bei einem gemeinsamen Elternpaar. Gilt nicht für alle Personen des Verbindungswegs. Startpersonen behalten ihre eigene Boxfarbe.": "Fill colour of the selected common ancestors, including a common parent couple. Does not colour every person along the connection. Starting people keep their own box colour.",
+  "Farbvorrang: Startperson, danach ausgewählter gemeinsamer Vorfahr (MRCA), danach GEDCOM-Geschlecht. F/M-Farben gelten auch ohne eingetragenen Ehepartner.": "Colour priority: starting person, then selected common ancestor (MRCA), then GEDCOM sex. F/M colours also apply without a recorded partner."
 }

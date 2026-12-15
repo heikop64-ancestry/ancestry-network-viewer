@@ -221,6 +221,11 @@ Dokumentierte Partnerschaften zählen auch ohne Heiratseintrag.</p>
 <p><b>Unehelich gestrichelt</b> zeichnet Partnerschaften ohne GEDCOM-Heiratseintrag gestrichelt.</p>
 
 <h2 id="view">7. Grafik und Layout</h2>
+<p><b>Grafik → Darstellung… → Boxfüllung der MRCA-Personen</b> wählt die Farbe der
+ausgewählten gemeinsamen Vorfahren (anfangs hellgelb). Ein gemeinsames Elternpaar
+erhält diese Farbe für beide Personen. Andere Personen entlang des Verbindungswegs
+behalten ihre F/M-Farbe; Startpersonen behalten vorrangig ihre eigene Farbe.
+Die MRCA-Boxfarbe ist unabhängig von der Linienhervorhebung.</p>
 <p>Unter <b>Grafik → Darstellung…</b> wählst du Kantenfarben und -dicken, MRCA-Farbe,
 Knotengröße und Personenfüllfarben. Unter <b>Grafik → Abstände…</b> stellst du die
 Abstände ein. Für dichte Bereiche kann die Engine zusätzlichen Platz schaffen.</p>
@@ -684,7 +689,13 @@ zusätzlich eingeblendete Partner ohne weitere sichtbare Verbindungen. Nur die
 geeignete Partnerbox wird bei zulässigem Platz verschoben.</p>
 <p>Grafik → Darstellung… enthält Knotendurchmesser, Farben und Dicken von Kinder-
 und Partnerkanten, die MRCA-Farbe, Boxfüllfarben und die Personenskalierung.
-Die Startpersonenfarbe hat bei den Boxfüllungen Vorrang vor den Geschlechtsfarben.
+Unter <b>Boxfüllung der MRCA-Personen</b> wird die Füllung der ausgewählten gemeinsamen
+Vorfahren eingestellt, nicht sämtlicher Verbindungspersonen. Die Reihenfolge ist:
+Startpersonenfarbe, MRCA-Boxfarbe, Geschlechtsfarbe. Das gilt auch für ausgewählte
+ältere Verbindungen und gemeinsame Vorfahren aller Startpersonen. Verbindungsgrafiken
+und Heiratskreise übernehmen die Farbe ihrer ausgewiesenen gemeinsamen Vorfahren.
+Ohne MRCA-Berechnung werden gewöhnliche Vorfahren nicht pauschal als MRCA markiert.
+Die Farbe wird im Projekt gespeichert und in Vorschau, SVG und PDF gemeinsam verwendet.
 F/M folgen dem GEDCOM-Geschlecht, auch ohne Heiratseintrag.</p>
 <p>Vorschau, SVG und PDF verwenden dieselben sichtbaren Routensegmente.
 PDF speichert die vollständige Grafik auf einer entsprechend großen einzelnen Seite.

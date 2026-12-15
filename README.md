@@ -42,6 +42,13 @@ Personen eines gemeinsamen Elternpaares erhalten die Farbe. Startpersonen behalt
 ihre eigene Farbe; Vorschau, SVG und PDF verwenden dieselbe Einstellung. Die MRCA-
 Linienfarbe wird separat gewählt. Die Boxfarbe wird im Projekt gespeichert.
 
+Einzelne MRCA-Zweige lassen sich links unter **Markierte Startperson – Beziehungen**
+anzeigen: **Verbindung anzeigen** aktivieren, mit **Vorherige/Nächste** ab der jüngsten
+Verbindung durchblättern und beim gewünschten Eintrag **Grafik anzeigen** wählen.
+Für gemeinsame Zweige der gesamten Auswahl dort **MRCA aller Startpersonen** aktivieren.
+Ohne geöffnetes Projekt lautet der Fenstertitel einfach **Ahnen-Netz-Betrachter**;
+bei geöffnetem Projekt steht dessen Name zusätzlich im Titel.
+
 ## Start unter Windows 10/11 (64 Bit)
 
 1. Repository als ZIP herunterladen und vollständig in einen beschreibbaren Ordner entpacken.
@@ -142,6 +149,12 @@ common ancestors (initially pale yellow), including both members of a common par
 couple. Starting people keep their own fill. Preview, SVG and PDF share this setting,
 which is saved with the project and independent of MRCA line highlighting.
 
+Inspect individual MRCA branches on the left under **Highlighted starting person –
+Relationships**: enable **Show connection**, use **Previous/Next** starting with the nearest
+connection, then choose **Show diagram** beside the desired entry. Enable **MRCA of all
+starting people** there for whole-group branches. Without an open project, the window title
+is simply **Ancestry-Network-Viewer**; open projects additionally show their name.
+
 ### Install and run
 
 On 64-bit Windows 10/11, extract the complete source download into a writable folder.
@@ -168,3 +181,16 @@ substantial portions. No additional mandatory on-screen credit is imposed. Depen
 retain their own licenses. Imported genealogy data, third-party media and private projects
 are not licensed by this project. The integrated legal notice marks incomplete postal
 provider details as a draft; the license page remains independently available offline.
+
+## Inhalte kopieren / Copy contents
+
+Kopierbuttons in allen fünf Reitern der Startpersonen-Beziehungsansicht übernehmen
+vollständige berechnete Listen statt nur markierter oder sichtbarer Zeilen. Heiratskreise
+werden auch aus noch nicht aufgeklappten Einträgen exportiert; die Hintergrundberechnung
+ist abbrechbar. Reine Grafiklinks werden weggelassen. Filter und Ansichtsgrenzen der
+Beziehungsansicht gelten weiterhin. Berechnung, MRCA-Auswahl und Layout bleiben unverändert.
+
+Copy buttons in all five relationship tabs export complete calculated lists rather than
+just selected or visible rows. Marriage loops include unexpanded entries and are computed
+in a cancellable background process. Diagram action links are omitted. Relationship-view
+filters and limits still apply. Calculation, MRCA selection and layout are unchanged.

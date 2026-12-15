@@ -5,7 +5,7 @@ import html
 from PySide6.QtCore import QObject, Qt, QTimer, QSignalBlocker
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QProgressBar, QStackedWidget, QTreeWidget, QTreeWidgetItem,
-    QHeaderView, QTabWidget, QDialog, QTextBrowser)
+    QHeaderView, QTabWidget, QDialog, QTextBrowser, QApplication)
 
 from ancestry_task import AncestryTask
 from genealogy.ancestry_analysis import AncestryCircle, RelatedPartnership
@@ -109,6 +109,9 @@ class AncestryAnalysisPanel(QObject):
             cancel = self._button('Abbrechen', self.cancel)
             cancel.setEnabled(False)
             row.addWidget(cancel)
+            copy_button=self._button('Inhalte kopieren',lambda _checked=False,k=kind:self._copy_contents(k),
+                tooltip='Kopiert die vollständige Ergebnisliste als Text, unabhängig von Auswahl, Scrollposition oder aufgeklappten Zeilen. Bei Heiratskreisen werden fehlende Untereinträge im Hintergrund ermittelt; Abbrechen ist möglich.')
+            row.addWidget(copy_button)
             row.addStretch(1)
             root.addLayout(row)
             progress = QProgressBar()
@@ -118,7 +121,7 @@ class AncestryAnalysisPanel(QObject):
             stack = QStackedWidget()
             root.addWidget(stack, 1)
             self.pages[kind] = dict(widget=page, name=name, depth=depth, run=run,
-                                    cancel=cancel, progress=progress, stack=stack, contexts={})
+                                    cancel=cancel, progress=progress, stack=stack, contexts={},copy=copy_button)
             tabs.addTab(page, tr(title))
             tabs.setTabToolTip(tabs.indexOf(page), tr(self.DESCRIPTIONS[kind]))
         tabs.currentChanged.connect(self._activate)
@@ -279,6 +282,7 @@ class AncestryAnalysisPanel(QObject):
         for kind, page in self.pages.items():
             page['name'].setText(analysis_person_label(self.doc, self.start) if valid else tr('Startperson auswählen'))
             page['depth'].setEnabled(valid)
+            page['copy'].setEnabled(valid and (self.start,self.limit) in self.summary_cache and self._task is None)
             page['run'].setEnabled(valid and not (self._task_context is not None
                 and self._task_context['kind'] == kind))
         kind = self._kind()
@@ -292,6 +296,16 @@ class AncestryAnalysisPanel(QObject):
         page['progress'].setVisible(busy)
         page['cancel'].setEnabled(busy)
         page['run'].setEnabled(not busy and self.doc is not None and self.start in self.doc.people)
+        page['copy'].setEnabled(not busy and (self.start,self.limit) in self.summary_cache)
+
+    def _copy_contents(self,kind):
+        if self.doc is None or self.start not in self.doc.people:return
+        ctx=self._context(kind)
+        if ctx['summary'] is None:return
+        def received(text):
+            QApplication.clipboard().setText(text)
+            self._message(ctx,'Inhalte in die Zwischenablage kopiert.')
+        self._request(ctx,'analysis_text',(self.doc,*ctx['key'],kind,ctx['summary']),received)
 
     def cancel(self, _checked=False, silent=False):
         self._token += 1
@@ -367,6 +381,7 @@ class AncestryAnalysisPanel(QObject):
         blocker = QSignalBlocker(tree)
         tree.clear()
         ctx['summary'], ctx['state'] = summary, 'ready'
+        self.pages[ctx['kind']]['copy'].setEnabled(True)
         kind = ctx['kind']
         if kind == 'implex':
             tree.setHeaderLabels([tr('Vorfahr / Lebensdaten'), tr('Ahnenpositionen'), tr('Generation(en)')])

@@ -20,6 +20,7 @@ def main():
         from .kinship import KinshipIndex
         from .relative_search import search_relationship_paths, search_relatives
         from .person_groups import find_person_groups
+        from .analysis_text import analysis_text
         with (directory / 'input.pickle').open('rb') as stream:
             request, language = pickle.load(stream)
         set_language(language)
@@ -28,7 +29,8 @@ def main():
                      'relationships': lambda doc, starts: KinshipIndex(doc).connection_catalog(starts),
                      'relative_paths': search_relationship_paths,
                      'relatives': search_relatives,
-                     'person_groups': find_person_groups}
+                     'person_groups': find_person_groups,
+                     'analysis_text': analysis_text}
         result = functions[request['kind']](*request['args'])
         pending = directory / 'result.pending'
         with pending.open('wb') as stream:

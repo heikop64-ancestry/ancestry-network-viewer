@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
 from ancestry_task import AncestryTask
 from genealogy.analysis_graph import analysis_person_label, build_connection_layout
 from genealogy.kinship import _term
+from clipboard_export import copy_browser
 from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
     MAX_GENERATION, RelativeSearchSettings, relationship_steps)
 from i18n import tr, language
@@ -95,6 +96,9 @@ class RelativeSearchPanel(QWidget):
         self.cancel_button = QPushButton()
         actions.addWidget(self.calculate_button)
         actions.addWidget(self.cancel_button)
+        self.copy_button=QPushButton()
+        self.copy_button.clicked.connect(lambda:copy_browser(self.results))
+        actions.addWidget(self.copy_button)
         root.addLayout(actions)
         self.status = QLabel()
         self.status.setTextFormat(Qt.PlainText)
@@ -172,6 +176,7 @@ class RelativeSearchPanel(QWidget):
             del blocker
         self.calculate_button.setEnabled(valid and self._task is None)
         self.cancel_button.setEnabled(self._task is not None)
+        self.copy_button.setEnabled(self._hits is not None and self._task is None)
 
     def set_context(self, doc, start):
         if doc is self.doc and start == self.start: return
@@ -217,6 +222,7 @@ class RelativeSearchPanel(QWidget):
             else:
                 self._hits = tuple(result)
                 self._render_results()
+                self._controls()
         task.succeeded.connect(finish)
         task.failed.connect(lambda error:finish(error=error))
         task.cancelled.connect(lambda:finish(cancelled=True))
@@ -307,6 +313,8 @@ class RelativeSearchPanel(QWidget):
         dialog.deleteLater()
 
     def retranslate(self):
+        self.copy_button.setText(tr('Inhalte kopieren'))
+        self.copy_button.setToolTip(tr('Kopiert die vollständige berechnete Trefferliste ohne Grafiklinks.'))
         self.tabs.setTabText(self.tabs.indexOf(self),tr('Verwandtensuche'))
         description = tr('Verwandtensuche: Sucht im gesamten GEDCOM nach biologischen Verwandten der markierten Startperson. Generationsstufe und Verwandtschaftsgrad sind getrennt wählbar. Berechnung und Grafiken entstehen nur auf Klick; Netzwerkregeln bleiben unverändert.')
         self.tabs.setTabToolTip(self.tabs.indexOf(self),description)

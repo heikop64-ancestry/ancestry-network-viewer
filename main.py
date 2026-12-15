@@ -37,6 +37,7 @@ from ancestry_panel import AncestryAnalysisPanel
 from relative_search_panel import RelativeSearchPanel
 from person_group_panel import PersonGroupPanel
 from ancestry_task import AncestryTask
+from clipboard_export import copy_browser
 from genealogy.route_rendering import (mrca_route_edge_ids,
                                        mrca_secondary_route_edge_ids,
                                        mrca_partner_segment_styles,
@@ -1764,7 +1765,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         set_language('de')
-        self.setWindowTitle(tr('Ahnen-Netz-Betrachter – GEDCOM-Verwaltung'))
+        self.setWindowTitle(tr('Ahnen-Netz-Betrachter'))
         self.resize(1400, 820)
         self.doc = None
         self.current_path = None
@@ -2307,6 +2308,10 @@ class MainWindow(QMainWindow):
         self.kinship_graph_layout.addWidget(self.kinship_graph_title)
         self.kinship_content_stack.addWidget(self.kinship_graph_page)
         person_form.addWidget(self.kinship_content_stack, 1)
+        self.copy_relationships_button=QPushButton(tr('Inhalte kopieren'))
+        self.copy_relationships_button.setToolTip(tr('Kopiert den vollständigen Text der aktuellen Beziehungsansicht ohne Grafiklinks. Die Auswahl der Vergleichspersonen und Ansichtsgrenzen bleibt berücksichtigt.'))
+        self.copy_relationships_button.clicked.connect(lambda:copy_browser(self.start_person_info))
+        person_form.addWidget(self.copy_relationships_button)
         self.relative_search_panel = RelativeSearchPanel(
             self.relationship_tabs, lambda: self.layout_options,
             lambda layout, result, parent, embedded: LayoutPreviewDialog(
@@ -2472,7 +2477,7 @@ class MainWindow(QMainWindow):
         for generation in MRCA_GENERATIONS:
             self.mrca_mode_combo.addItem(f"Generation −{abs(generation)}", generation)
         self.mrca_mode_combo.setToolTip(
-            tr('Alle wählt sämtliche zulässigen gemeinsamen Vorfahren. Jüngste wählt die nächsten nach Summe und anschließend größtem Abstand. Generation −5 wählt genau fünf Elternschritte ab mindestens einer Startperson, nicht fünf Schritte oberhalb des jüngsten MRCA. Beispiel −5/−8: bei Auswahl −5 enthalten, mit maximalem Gen.-Limit −5 ausgeschlossen.')
+            tr('Alle wählt sämtliche zulässigen gemeinsamen Vorfahren. Jüngste wählt die nächsten nach Summe und anschließend größtem Abstand. Generation −5 wählt genau fünf Elternschritte ab mindestens einer Startperson, nicht fünf Schritte oberhalb des jüngsten MRCA. Beispiel −5/−8: bei Auswahl −5 enthalten, mit maximalem Gen.-Limit −5 ausgeschlossen.\n\nEinzelne MRCA-Zweige gezielt ansehen: Links unter „Markierte Startperson – Beziehungen“ eine Startperson markieren und „Verbindung anzeigen“ aktivieren. Die Liste beginnt beim jüngsten MRCA-Zweig. Mit „Vorherige“ / „Nächste“ weitere Verbindungen durchblättern und beim gewünschten Eintrag „Grafik anzeigen“ wählen. Für gemeinsame Zweige aller Startpersonen dort ebenfalls „MRCA aller Startpersonen“ aktivieren.')
         )
         self.mrca_limit_combo = QComboBox()
         self.mrca_limit_combo.addItem(tr('Alle'), "all")
@@ -2489,7 +2494,7 @@ class MainWindow(QMainWindow):
             tr('MRCA aller Startpersonen')
         )
         self.mrca_only_common_checkbox.setToolTip(
-            tr('Wendet den Auswahlmodus auf die gemeinsamen Vorfahren aller Startpersonen an. Weitere ausgewählte paarweise MRCA-Verbindungen bleiben sichtbar und werden grün-blau dargestellt; die gemeinsame Verbindung erhält die gewählte MRCA-Farbe. Maximales Gen.-Limit gilt für jede Startperson. Die MRCA-Farbe hat Vorrang. Gibt es keinen gemeinsamen Vorfahren, erscheint ein Hinweis.')
+            tr('Wendet den Auswahlmodus auf die gemeinsamen Vorfahren aller Startpersonen an. Weitere ausgewählte paarweise MRCA-Verbindungen bleiben sichtbar und werden grün-blau dargestellt; die gemeinsame Verbindung erhält die gewählte MRCA-Farbe. Maximales Gen.-Limit gilt für jede Startperson. Die MRCA-Farbe hat Vorrang. Gibt es keinen gemeinsamen Vorfahren, erscheint ein Hinweis.\n\nEinzelne MRCA-Zweige gezielt ansehen: Links unter „Markierte Startperson – Beziehungen“ eine Startperson markieren und „Verbindung anzeigen“ aktivieren. Die Liste beginnt beim jüngsten MRCA-Zweig. Mit „Vorherige“ / „Nächste“ weitere Verbindungen durchblättern und beim gewünschten Eintrag „Grafik anzeigen“ wählen. Für gemeinsame Zweige aller Startpersonen dort ebenfalls „MRCA aller Startpersonen“ aktivieren.')
         )
         mrca_form.addRow(self.mrca_enabled_checkbox)
         mrca_form.addRow(tr('Auswahlmodus:'), self.mrca_mode_combo)
@@ -2646,6 +2651,7 @@ class MainWindow(QMainWindow):
         self.details_button.setEnabled(has_current)
         self.remove_button.setEnabled(has_start)
         self.clear_button.setEnabled(bool(self.selected_ids))
+        self.copy_relationships_button.setEnabled(has_start)
         self.ancestor_rule_combo.setEnabled(has_start)
         self.ancestor_depth_combo.setEnabled(
             has_start and self.ancestor_rule_combo.currentData() != "none"
@@ -3887,7 +3893,7 @@ class MainWindow(QMainWindow):
         if has_project:
             self.setWindowTitle(tr('Ahnen-Netz-Betrachter – {0}', f'{self.project_manager.project_name}'))
         else:
-            self.setWindowTitle(tr('Ahnen-Netz-Betrachter – GEDCOM-Verwaltung'))
+            self.setWindowTitle(tr('Ahnen-Netz-Betrachter'))
 
     def _confirm_project_switch(self):
         if self.project_manager is None or not self._project_dirty:

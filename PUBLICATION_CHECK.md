@@ -18,8 +18,8 @@
 - Neue Einzel-/Gruppensuche, Verwandtensuche, Gruppenübernahme und Sammelregelbuttons.
   Neue Startpersonen beginnen mit Vorfahren/Nachfahren=Keine. Explizite gespeicherte
   Regeln bleiben beim Laden erhalten. Bestehende MRCA-/Routingalgorithmen unverändert.
-- Vollständige öffentliche Testsuite: **343 bestanden, 0 fehlgeschlagen, 0 übersprungen**;
-  105 bekannte Qt-Veraltungswarnungen, Laufzeit 114,54 Sekunden. Prüfung aus dieser
+- Vollständige öffentliche Testsuite: **348 bestanden, 0 fehlgeschlagen, 0 übersprungen**;
+  bekannte Qt-Veraltungswarnungen, Laufzeit 120,81 Sekunden. Prüfung aus dieser
   Veröffentlichungskopie unter Windows, Python 3.12.10, PySide6 6.12.1, Graphviz 14.1.1.
 - Bestehende separat installierte Python-/PySide6-Umgebung wiederverwendet. Eine neue
   Ersteinrichtung auf einem vollständig neuen PC wurde nicht wiederholt. Linux/macOS
@@ -35,8 +35,8 @@ is also provided (2,122 people, 976 families); retained dates and family structu
 This is not a guarantee of complete anonymity. It imports with no diagnostics and valid
 family references. Automated tests use synthetic documents or the small fictional demo.
 
-**343 tests passed, with no failures or skips** and 105 known Qt deprecation warnings,
-in 114.54 seconds on Windows, Python 3.12.10, PySide6 6.12.1 and Graphviz 14.1.1.
+**348 tests passed, with no failures or skips** and known Qt deprecation warnings,
+in 120.81 seconds on Windows, Python 3.12.10, PySide6 6.12.1 and Graphviz 14.1.1.
 The existing installed environment was reused; a fresh-machine installation was not repeated.
 Existing MRCA/routing algorithms and installer/start scripts are unchanged. No additional
 third-party dependencies are required. Search views, bulk rules and bilingual help were updated.
@@ -58,3 +58,19 @@ It colours selected common ancestors, not all connection people. Starting-person
 retains priority. Eight additional tests cover ancestor selection metadata, box fill
 priority, settings persistence and old-project defaults, preview, SVG and actual PDF fill.
 MRCA selection and routing geometry are unchanged.
+
+## Zwischenablage / Clipboard
+
+Alle fünf Beziehungsreiter besitzen Kopierbuttons, inklusive vollständiger unaufgeklappter
+Heiratskreislisten. Diagramm-Aktionslinks werden aus Richtext entfernt, Personennamen bleiben
+erhalten. Auswahl/Scrollposition begrenzen den Export nicht; aktive Beziehungsfilter gelten.
+Der Heiratskreisexport läuft abbrechbar im separaten Analyseprozess. Abbruch, Fehler und
+veraltete Antworten überschreiben die Zwischenablage nicht. Fünf neue Tests prüfen diese
+Fälle, vollständige Generationstabellen, echte Hintergrundberechnung und DE/EN-Beschriftung.
+MRCA-Hilfetexte erklären die linke Zweignavigation. Der alte Titelzusatz entfällt.
+
+All five relationship tabs offer clipboard export. Unexpanded marriage-loop results are
+included; exports run in a cancellable analysis process. Diagram action links are omitted
+while person text is retained. Cancelled, failed and stale replies preserve the clipboard.
+Five new tests cover these cases, full generation tables, the real background worker and
+bilingual captions. Updated help explains branch navigation; the obsolete title suffix is removed.

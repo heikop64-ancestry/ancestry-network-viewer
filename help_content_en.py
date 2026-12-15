@@ -169,6 +169,13 @@ The all-common highlight has priority where paths overlap. A message appears if 
 ancestor is common to everyone.</p>
 <p><b>Independent MRCA paths only</b> helps reveal separate family connections further back:
 at least one side must reach the common ancestor without passing through a younger common ancestor.</p>
+<p><b>Inspect individual MRCA branches:</b> The <b>Selection mode</b> and
+<b>MRCA of all starting people</b> controls on the right govern the overall calculation.
+For an individual connection, highlight a starting person, go to <b>Highlighted starting
+person – Relationships</b> on the left and enable <b>Show connection</b>. The list starts
+with the nearest MRCA branch. Use <b>Previous / Next</b> to browse further connections,
+then <b>Show diagram</b> beside the desired entry to draw that branch. For a branch
+shared by everyone, also enable <b>MRCA of all starting people</b> in the left view.</p>
 <h2 id="partners">6. Ancestors' partners</h2>
 <p><b>Show partners</b> adds recorded partners of suitable ancestors already in the selection.
 Its generation limit decides whose partners to add; it does not add more ancestor generations.
@@ -348,6 +355,15 @@ older family connections instead of simply continuing a shared ancestral line up
 ancestors. A person being their own biological ancestor is instead a cycle in the data and
 requires checking the source.</p>
 <h2 id="global">8. MRCA of all starting people and colours</h2>
+<p><b>Individual rather than overall view:</b> Independently of the right-hand
+<b>Selection mode</b> and <b>MRCA of all starting people</b> controls, inspect individual
+nearest MRCA connections on the left under <b>Highlighted starting person – Relationships</b>.
+Highlight a starting person, enable <b>Show connection</b> and choose a comparison person
+if needed. The first position shows the nearest branch; <b>Previous / Next</b> moves between
+actual connections. <b>Show diagram</b> beside an entry opens its stored paths as a diagram.
+For connections shared by the whole selection, also enable <b>MRCA of all starting people</b>
+in that left-hand view. Browsing changes neither the right-hand calculation settings nor
+an already adopted connection.</p>
 <p>This option intersects the complete ancestor sets of <b>all</b> starting people. It does not
 merely intersect previously chosen nearest pairwise MRCAs. An older ancestor shared by everyone
 remains discoverable even if individual pairs have nearer shared ancestors.</p>
@@ -847,3 +863,7 @@ a narrower search, with no incomplete result returned. Large results load group 
 only when a group is expanded. Column widths are adjustable;
 double-clicking a member opens the existing person details.</p>
 """
+
+_COPY_HELP = "\n<h2>Copying analysis results to the clipboard</h2>\n<p>Every tab under <b>Highlighted starting person – Relationships</b> has <b>Copy contents</b>.\nIt copies the complete result text, not just selected or visible rows, omitting diagram links.\nRelationships and Relative search export their current calculated view and filters. Pedigree collapse\nincludes repeated ancestors and the generation table; Related partnerships includes the entire pair list.\nMarriage loops includes every pair's child entries, even if never expanded. Missing entries are computed\nin a cancellable background process; cancellation or failure preserves the previous clipboard.\nThe selected ancestor depth still applies. No new diagrams are generated.</p>\n"
+EASY_EN += _COPY_HELP
+COMPLEX_EN += _COPY_HELP

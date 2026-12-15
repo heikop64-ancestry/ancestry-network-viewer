@@ -209,6 +209,14 @@ gemeinsamen Vorfahren zu durchlaufen.</p>
 <p><b>MRCA-Verbindung zeigen</b> hebt die Pfade in der unter Grafik gewählten MRCA-Farbe
 hervor. Diese Farbe hat auf überlagerten Abschnitten Vorrang.
 Die frühere Funktion <b>Verbindende Seitenlinien</b> ist in dieser gemeinsamen Auswahl aufgegangen.</p>
+<p><b>Einzelne MRCA-Zweige ansehen:</b> Die Felder <b>Auswahlmodus</b> und
+<b>MRCA aller Startpersonen</b> rechts steuern die Gesamtberechnung. Für eine einzelne
+Verbindung gehe links zu <b>Markierte Startperson – Beziehungen</b>, markiere eine
+Startperson und aktiviere <b>Verbindung anzeigen</b>. Die Liste beginnt beim jüngsten
+MRCA-Zweig. Mit <b>Vorherige / Nächste</b> blätterst du weitere Verbindungen durch;
+<b>Grafik anzeigen</b> beim gewünschten Eintrag zeichnet genau diesen Zweig.
+Für einen gemeinsamen Zweig aller Startpersonen aktiviere dort ebenfalls
+<b>MRCA aller Startpersonen</b>.</p>
 
 <h2 id="partners">6. Ehepartner von Vorfahren</h2>
 <p><b>Ehepartner einblenden</b> ergänzt dokumentierte Partner von bereits ausgewählten
@@ -440,6 +448,16 @@ oder mehrfach gemeinsame Vorfahren entstehen. Eine Person als eigener biologisch
 Vorfahr wäre dagegen ein Zyklus in den Ausgangsdaten und verlangt eine Datenprüfung.</p>
 
 <h2 id="global">8. MRCA aller Startpersonen und Farben</h2>
+<p><b>Einzelansicht statt Gesamtansicht:</b> Unabhängig von den rechten Feldern
+<b>Auswahlmodus</b> und <b>MRCA aller Startpersonen</b> lassen sich einzelne jüngste
+MRCA-Verbindungen links in <b>Markierte Startperson – Beziehungen</b> ansehen.
+Markiere eine Startperson, schalte <b>Verbindung anzeigen</b> ein und wähle gegebenenfalls
+die Vergleichsperson. Die erste Position zeigt den jüngsten Zweig; <b>Vorherige / Nächste</b>
+wechselt zwischen den tatsächlich vorhandenen Verbindungen. <b>Grafik anzeigen</b>
+neben einem Eintrag öffnet genau dessen gespeicherten Pfad als Diagramm. Für gemeinsame
+Verbindungen der ganzen Auswahl muss in dieser linken Ansicht ebenfalls
+<b>MRCA aller Startpersonen</b> eingeschaltet sein. Das Durchblättern verändert weder
+die rechten Berechnungseinstellungen noch eine bereits fest übernommene Verbindung.</p>
 <p>Bei dieser Option werden die vollständigen Vorfahrenmengen <b>aller</b>
 Startpersonen geschnitten. Es werden nicht nur die schon ausgewählten jüngsten
 MRCA jedes Personenpaars miteinander verglichen. So bleibt ein älterer Vorfahr
@@ -1012,3 +1030,7 @@ kein unvollständiges Ergebnis ausgegeben. Bei großen Trefferlisten werden Mitg
 erst beim Aufklappen einer Gruppe geladen. Spaltenbreiten sind verstellbar; Doppelklick
 auf ein Mitglied öffnet die bestehenden Personendetails.</p>
 """
+
+_COPY_HELP = '\n<h2>Ergebnislisten in die Zwischenablage kopieren</h2>\n<p>Jeder Reiter unter <b>Markierte Startperson – Beziehungen</b> besitzt <b>Inhalte kopieren</b>.\nDer Button kopiert den vollständigen Ergebnistext, nicht nur markierte oder sichtbare Zeilen.\nReine Grafiklinks werden weggelassen. Beziehungen und Verwandtensuche exportieren die aktuelle\nberechnete Ansicht einschließlich ihrer eingestellten Filter. Ahnenimplex enthält Mehrfachvorfahren\nund Generationentabelle, Verwandtenpartnerschaften die gesamte Paarliste. Bei Heiratskreisen\nwerden alle Paar-Unterlisten berücksichtigt, auch bislang nicht aufgeklappte; nötige Berechnungen\nlaufen abbrechbar im Hintergrund. Bei Abbruch oder Fehler bleibt die bisherige Zwischenablage erhalten.\nDie gewählte Vorfahrentiefe bleibt gültig. Grafiken werden nicht neu erzeugt.</p>\n'
+EASY += _COPY_HELP
+COMPLEX += _COPY_HELP

@@ -1,6 +1,7 @@
 """Exact ancestry path combinations; no shortest-path-only filtering."""
 from collections import defaultdict, deque
 from graphlib import TopologicalSorter
+from heapq import heappop, heappush
 from i18n import tr
 
 
@@ -89,6 +90,74 @@ class AncestralPathFinder:
                     intersection = shared_lower & lower if number else lower
                     yield from extend(chosen + (path,), intersection)
         yield from extend((), frozenset())
+
+    def best_combinations(self, ancestor, co_parents=()):
+        """One exact representative per applicable co-parent group."""
+        co_parents=tuple(co_parents)
+        if not co_parents:
+            best=self.best_combination(ancestor)
+            return () if best is None else (best,)
+        relevant=self._reachable(ancestor)
+        masks={(1<<len(co_parents))-1}
+        for start in self.starts:
+            available={sum(1<<n for n,p in enumerate(co_parents) if len(path)>1 and path[-2] in self.children[p])
+                       for path in self._paths(start,ancestor,relevant)}
+            masks={a&b for a in masks for b in available}
+        return tuple(best for mask in sorted(masks)
+                     if (best:=self.best_combination(ancestor,co_parents,mask)) is not None)
+
+    def best_combination(self, ancestor, co_parents=(), target_mask=None):
+        """Exact shortest representative without materializing the path product.
+
+        Every Cartesian neighbour has nondecreasing (sum, maximum, paths) rank.
+        The first valid heap entry is therefore the same representative that
+        filtering the exhaustive catalogue would choose.
+        """
+        relevant = self._reachable(ancestor)
+        if any(start not in relevant for start in self.starts):
+            return None
+        mandatory = {ancestor: self.bits[ancestor]}
+        for pid in self.order:
+            if pid == ancestor or pid not in relevant:
+                continue
+            values = [mandatory[p] for p in self.parents[pid] if p in relevant]
+            shared = values[0]
+            for value in values[1:]: shared &= value
+            mandatory[pid] = shared | self.bits[pid]
+        shared = mandatory[self.starts[0]]
+        for start in self.starts[1:]: shared &= mandatory[start]
+        if shared & ~self.bits[ancestor]:
+            return None
+        if len(self.starts) == 2 and disjoint_ancestor_paths(self.parents,*self.starts,ancestor) is None:
+            return None
+        choices = tuple(tuple(sorted(self._paths(start,ancestor,relevant), key=lambda p:(len(p),p))) for start in self.starts)
+        def parent_mask(path):
+            return sum(1<<n for n,p in enumerate(co_parents) if len(path)>1 and path[-2] in self.children[p])
+        if target_mask is not None:
+            choices=tuple(tuple(p for p in paths if parent_mask(p)&target_mask==target_mask) for paths in choices)
+            if any(not paths for paths in choices):return None
+            mandatory_lower=[]
+            for paths in choices:
+                mandatory_lower.append(set.intersection(*(set(p[:-1]) for p in paths)))
+            if set.intersection(*mandatory_lower):return None
+        def entry(indices):
+            paths=tuple(choices[n][i] for n,i in enumerate(indices))
+            lengths=tuple(len(p)-1 for p in paths)
+            return sum(lengths),max(lengths),paths,indices
+        first=(0,)*len(self.starts)
+        heap=[entry(first)];seen={first}
+        while heap:
+            _,_,paths,indices=heappop(heap)
+            mask=(1<<len(co_parents))-1
+            for path in paths:mask &= parent_mask(path)
+            if (target_mask is None or mask==target_mask) and not set.intersection(*(set(p[:-1]) for p in paths)):
+                return paths
+            for n,i in enumerate(indices):
+                if i+1<len(choices[n]):
+                    following=indices[:n]+(i+1,)+indices[n+1:]
+                    if following not in seen:
+                        seen.add(following);heappush(heap,entry(following))
+        return None
 
 
 def disjoint_ancestor_paths(parents, first, second, ancestor):

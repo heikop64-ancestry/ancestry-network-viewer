@@ -130,11 +130,17 @@ class AncestryTask(QObject):
                     with (directory / 'result.pickle').open('rb') as stream:
                         result = pickle.load(stream)
                 elif (directory / 'error.json').exists():
-                    self._error = json.loads((directory / 'error.json').read_text(encoding='utf-8'))['message']
+                    try:
+                        detail = json.loads((directory / 'error.json').read_text(encoding='utf-8'))
+                        self._error = detail.get('message') or tr('Analyseprozess wurde unerwartet beendet (Code {0}).', code)
+                    except (ValueError, OSError, AttributeError):
+                        self._error = tr('Analyseprozess wurde unerwartet beendet (Code {0}).', code)
+                    if self._error == 'MemoryError':
+                        self._error = tr('Für die Verbindungssuche war nicht genügend Arbeitsspeicher verfügbar. Bitte die vollständige Verbindungsmatrix ausschalten.')
                 else:
                     self._error = tr('Analyseprozess wurde unerwartet beendet (Code {0}).', code)
             except Exception as exc:
-                self._error = str(exc)
+                self._error = str(exc) or type(exc).__name__
         self._complete(result)
 
     def _complete(self, result=None):

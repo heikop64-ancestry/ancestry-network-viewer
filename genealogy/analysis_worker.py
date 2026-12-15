@@ -7,6 +7,15 @@ import sys
 import traceback
 
 
+def relationship_catalog(doc, starts, representatives_only=False):
+    from .kinship import KinshipIndex
+    from i18n import tr
+    index = KinshipIndex(doc)
+    if not representatives_only and index.estimate_catalog_work(starts, 500001) > 500000:
+        raise ValueError(tr('Der Suchraum der vollständigen Verbindungsmatrix ist zu groß. Bitte „Vollständige Verbindungsmatrix“ ausschalten; die reduzierte Ansicht ermittelt die kürzesten unabhängigen Verbindungen direkt.'))
+    return index.connection_catalog(starts, representatives_only=representatives_only)
+
+
 def main():
     directory = Path(sys.argv[1])
     if os.name != 'nt':
@@ -26,7 +35,7 @@ def main():
         set_language(language)
         functions = {'summary': analyze_ancestry, 'circles': analyze_circles,
                      'paths': ancestor_paths,
-                     'relationships': lambda doc, starts: KinshipIndex(doc).connection_catalog(starts),
+                     'relationships': relationship_catalog,
                      'relative_paths': search_relationship_paths,
                      'relatives': search_relatives,
                      'person_groups': find_person_groups,
@@ -38,9 +47,15 @@ def main():
         pending.replace(directory / 'result.pickle')
         return 0
     except Exception as exc:
-        (directory / 'error.json').write_text(json.dumps({
-            'message': str(exc), 'traceback': traceback.format_exc(),
-        }, ensure_ascii=False), encoding='utf-8')
+        # Publish only a complete error record, including low-memory failures.
+        try:
+            message = str(exc) or type(exc).__name__
+            data = json.dumps({'message': message, 'traceback': traceback.format_exc()}, ensure_ascii=False)
+        except MemoryError:
+            data = '{"message":"MemoryError"}'
+        pending = directory / 'error.pending'
+        pending.write_text(data, encoding='utf-8')
+        pending.replace(directory / 'error.json')
         return 1
 
 

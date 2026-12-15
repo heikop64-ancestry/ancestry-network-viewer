@@ -867,3 +867,11 @@ double-clicking a member opens the existing person details.</p>
 _COPY_HELP = "\n<h2>Copying analysis results to the clipboard</h2>\n<p>Every tab under <b>Highlighted starting person – Relationships</b> has <b>Copy contents</b>.\nIt copies the complete result text, not just selected or visible rows, omitting diagram links.\nRelationships and Relative search export their current calculated view and filters. Pedigree collapse\nincludes repeated ancestors and the generation table; Related partnerships includes the entire pair list.\nMarriage loops includes every pair's child entries, even if never expanded. Missing entries are computed\nin a cancellable background process; cancellation or failure preserves the previous clipboard.\nThe selected ancestor depth still applies. No new diagrams are generated.</p>\n"
 EASY_EN += _COPY_HELP
 COMPLEX_EN += _COPY_HELP
+
+_LARGE_SEARCH_HELP = '<h2>Many starting people and limited screen height</h2>\n<p>For large search spaces the reduced relationship view finds the shortest independent connections directly,\nwithout storing every combination of individual ancestry paths first. Degree and path filters still apply.\nCommon upper parent continuations do not create extra connections.</p>\n<p>The complete connection matrix can grow extremely large for many starting people. Search spaces exceeding\n500,000 theoretically possible path combinations are rejected with an explanatory message; the reduced view\nremains available. A partial matrix is never presented as complete. Turning the matrix off restarts the reduced\nsearch. Background searches remain cancellable.</p>\n<p>If the left search and relationship area does not fit the window, scrollbars make it accessible.\nSplitters and search collapse/enlarge controls remain available.</p>'
+EASY_EN += _LARGE_SEARCH_HELP
+COMPLEX_EN += _LARGE_SEARCH_HELP
+
+_RELATIONSHIP_MAX_HELP = '<p>The maximize button at the top right of the highlighted starting person’s relationship panel directly uses the full height on the left. Person search is temporarily hidden. Clicking again restores the previous split and search state; results and rules are retained.</p>'
+EASY_EN += _RELATIONSHIP_MAX_HELP
+COMPLEX_EN += _RELATIONSHIP_MAX_HELP

@@ -1695,8 +1695,9 @@ class _StartPersonInfo(QTextBrowser):
 class _SearchPanel(QGroupBox):
     """Title-bar controls keep the filters, results and person actions together."""
 
-    def __init__(self):
-        super().__init__(tr('Personensuche'))
+    def __init__(self, relationship=False):
+        super().__init__(tr('Markierte Startperson – Beziehungen') if relationship else tr('Personensuche'))
+        self._relationship_panel = relationship
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         self.content = QWidget()
@@ -1724,6 +1725,8 @@ class _SearchPanel(QGroupBox):
         self.maximize_button.setFixedSize(28, 24)
         self.maximize_button.setStyleSheet(self.collapse_button.styleSheet())
         self.retranslate_toggle()
+        if relationship:
+            self.collapse_button.hide()
 
     def retranslate_toggle(self):
         collapsed = self.collapse_button.isChecked()
@@ -1736,6 +1739,9 @@ class _SearchPanel(QGroupBox):
         maximized = self.maximize_button.isChecked()
         caption = (tr('Vorherige Größe der Personensuche wiederherstellen') if maximized else
                    tr('Personensuche und Trefferliste auf die ganze Höhe des linken Bereichs vergrößern'))
+        if self._relationship_panel:
+            caption = (tr('Vorherige Größe der Beziehungsansicht wiederherstellen') if maximized else
+                       tr('Beziehungsansicht auf die ganze Höhe des linken Bereichs vergrößern'))
         self.maximize_button.setToolTip(caption)
         self.maximize_button.setAccessibleName(caption)
         icon = QStyle.SP_TitleBarNormalButton if maximized else QStyle.SP_TitleBarMaxButton
@@ -1793,6 +1799,7 @@ class MainWindow(QMainWindow):
         self._kinship_scope = None
         self._kinship_index = None
         self._kinship_catalog_cache = {}
+        self._kinship_catalog_modes = {}
         self._kinship_display_cache = {}
         self._kinship_catalog_errors = {}
         self._kinship_catalog_pending = set()
@@ -1990,6 +1997,7 @@ class MainWindow(QMainWindow):
             getattr(obj, setter)(*args)
             del blocker
         self.search_panel.retranslate_toggle()
+        self.relationship_group.retranslate_toggle()
         if self.doc is None:
             self.file_label.setText(tr('Keine GEDCOM-Datei geladen'))
             self.summary_label.setText(tr('Lade eine GEDCOM-Datei, um die Personen anzuzeigen.'))
@@ -2072,6 +2080,7 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout(central)
         top = QHBoxLayout()
         self.file_label = QLabel(tr('Keine GEDCOM-Datei geladen'))
+        self.file_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.open_button = QPushButton(tr('GEDCOM-Datei öffnen…'))
         self.open_button.clicked.connect(self.open_gedcom)
@@ -2080,6 +2089,7 @@ class MainWindow(QMainWindow):
         root.addLayout(top)
         self.summary_label = QLabel(tr('Lade eine GEDCOM-Datei, um die Personen anzuzeigen.'))
         self.summary_label.setWordWrap(False)
+        self.summary_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         root.addWidget(self.summary_label)
         splitter = QSplitter(Qt.Horizontal)
         self.workspace_splitter = splitter
@@ -2163,9 +2173,11 @@ class MainWindow(QMainWindow):
             self.search_tabs)
         self.search_tabs.addTab(self.person_group_panel, tr('Gruppensuche'))
         _highlight_primary_button(self.person_group_panel.calculate_button)
-        person_group = QGroupBox(tr('Markierte Startperson – Beziehungen'))
+        person_group = _SearchPanel(relationship=True)
         self.relationship_group = person_group
-        relationship_root = QVBoxLayout(person_group)
+        person_group.maximize_button.toggled.connect(self._maximize_relationship_panel)
+        relationship_root = QVBoxLayout(person_group.content)
+        relationship_root.setContentsMargins(0, 0, 0, 0)
         self.relationship_tabs = QTabWidget()
         relationship_root.addWidget(self.relationship_tabs)
         relationship_page = QWidget()
@@ -2330,7 +2342,14 @@ class MainWindow(QMainWindow):
         left.addWidget(person_group)
         left.setStretchFactor(0, 1)
         left.setSizes([500, 220])
-        splitter.addWidget(left)
+        # Keep the splitters and controls accessible on short screens or at
+        # larger font scaling without propagating their combined minimum size
+        # into the native maximized window geometry.
+        self.relationship_scroll = QScrollArea()
+        self.relationship_scroll.setWidgetResizable(True)
+        self.relationship_scroll.setFrameShape(QScrollArea.NoFrame)
+        self.relationship_scroll.setWidget(left)
+        splitter.addWidget(self.relationship_scroll)
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
@@ -2607,6 +2626,8 @@ class MainWindow(QMainWindow):
     def _maximize_search_panel(self, maximized):
         splitter = self.search_relationship_splitter
         if maximized:
+            if self.relationship_group.maximize_button.isChecked():
+                self.relationship_group.maximize_button.setChecked(False)
             if self.search_panel.collapse_button.isChecked():
                 self.search_panel.collapse_button.setChecked(False)
             self._normal_search_sizes = splitter.sizes()
@@ -2615,6 +2636,24 @@ class MainWindow(QMainWindow):
             self.relationship_group.show()
             splitter.setSizes(getattr(self, '_normal_search_sizes', [500, 220]))
         self.search_panel.retranslate_toggle()
+
+    def _maximize_relationship_panel(self, maximized):
+        splitter = self.search_relationship_splitter
+        if maximized:
+            if self.search_panel.maximize_button.isChecked():
+                self.search_panel.maximize_button.setChecked(False)
+            self._normal_relationship_sizes = splitter.sizes()
+            self.search_panel.hide()
+        else:
+            self.search_panel.show()
+            sizes = list(getattr(self, '_normal_relationship_sizes', [500, 220]))
+            splitter.setSizes(sizes)
+            # The outer scroll area first restores the splitter's full height.
+            # Apply the saved division again after that layout pass.
+            QTimer.singleShot(0, lambda: splitter.setSizes(sizes)
+                              if not self.relationship_group.maximize_button.isChecked()
+                              and not self.search_panel.maximize_button.isChecked() else None)
+        self.relationship_group.retranslate_toggle()
 
     def _notes_filter_changed(self, checked):
         self.proxy.notes_only = checked
@@ -2708,6 +2747,15 @@ class MainWindow(QMainWindow):
 
     def _get_kinship_catalog(self, starts):
         key = tuple(sorted(set(starts)))
+        work = self._kinship_index.estimate_catalog_work(key, 100001)
+        reduced = work > 100000 and not self.kinship_matrix_checkbox.isChecked()
+        previous = self._kinship_catalog_modes.get(key, False)
+        if ((previous and not reduced) or
+                (not previous and reduced and key in self._kinship_catalog_errors)):
+            self._kinship_catalog_cache.pop(key, None)
+            self._kinship_catalog_errors.pop(key, None)
+            self._kinship_display_cache.clear()
+        self._kinship_catalog_modes[key] = reduced
         if key in self._kinship_catalog_cache:
             return self._kinship_catalog_cache[key]
         if key in self._kinship_catalog_errors or key in self._kinship_catalog_pending:
@@ -2730,7 +2778,8 @@ class MainWindow(QMainWindow):
             return
         key = self._kinship_catalog_queue.pop(0)
         epoch = self._kinship_catalog_epoch
-        task = AncestryTask({'kind': 'relationships', 'args': (self.doc, key)}, self)
+        reduced = self._kinship_catalog_modes.get(key, False)
+        task = AncestryTask({'kind': 'relationships', 'args': (self.doc, key, reduced)}, self)
         self._kinship_catalog_task = task
         self._kinship_catalog_tasks.add(task)
 
@@ -2741,6 +2790,7 @@ class MainWindow(QMainWindow):
                 return
             self._kinship_catalog_task = None
             self._kinship_catalog_pending.discard(key)
+            self._kinship_catalog_modes[key] = reduced
             if error is None:
                 self._kinship_catalog_cache[key] = tuple(result)
             else:
@@ -3149,8 +3199,8 @@ class MainWindow(QMainWindow):
         index = self._kinship_index
         # Always calculate from the entire selection; visible only filters branches below.
         entries = self._selected_kinship_connections(self.selected_ids)
-        lines = [tr('MRCA aller Startpersonen'),
-                 tr('Ermittelt für {0} Startpersonen · angezeigte Wege: {1}', len(self.selected_ids), len(visible))]
+        heading = '<p><b>' + html.escape(tr('MRCA aller Startpersonen')) + '</b></p>'
+        lines = [tr('Ermittelt für {0} Startpersonen · angezeigte Wege: {1}', len(self.selected_ids), len(visible))]
         if not entries:
             lines.append(self._kinship_search_message(self.selected_ids) or tr('Keine weitere Verbindung aller Startpersonen an dieser Position.')
                          if index.nearest_all(self.selected_ids) else
@@ -3190,7 +3240,7 @@ class MainWindow(QMainWindow):
                 else:
                     lines.append(tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'))
                 lines.append('')
-        return self._kinship_lines_html(lines) + self._kinship_pair_rule()
+        return heading + self._kinship_lines_html(lines) + self._kinship_pair_rule()
 
     def _mrca_settings_changed(self, *_):
         self.mrca_enabled = self.mrca_enabled_checkbox.isChecked()
@@ -3469,6 +3519,7 @@ class MainWindow(QMainWindow):
         self._calculation_in_progress = False
         self._cancel_kinship_catalogs()
         self._kinship_catalog_cache.clear()
+        self._kinship_catalog_modes.clear()
         self._kinship_display_cache.clear()
         self._kinship_catalog_errors.clear()
         self._clear_kinship_graphs()

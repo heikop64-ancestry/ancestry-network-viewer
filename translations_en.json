@@ -888,5 +888,9 @@
   "Inhalte in die Zwischenablage kopiert.": "Contents copied to the clipboard.",
   "Kopiert die vollständige Ergebnisliste als Text, unabhängig von Auswahl, Scrollposition oder aufgeklappten Zeilen. Bei Heiratskreisen werden fehlende Untereinträge im Hintergrund ermittelt; Abbrechen ist möglich.": "Copies the complete result list as text regardless of selection, scroll position or expanded rows. For marriage loops, missing child entries are calculated in the background; you can cancel.",
   "Kopiert den vollständigen Text der aktuellen Beziehungsansicht ohne Grafiklinks. Die Auswahl der Vergleichspersonen und Ansichtsgrenzen bleibt berücksichtigt.": "Copies the complete text of the current relationship view without diagram links. Comparison-person selection and view limits still apply.",
-  "Kopiert die vollständige berechnete Trefferliste ohne Grafiklinks.": "Copies the complete calculated results list without diagram links."
+  "Kopiert die vollständige berechnete Trefferliste ohne Grafiklinks.": "Copies the complete calculated results list without diagram links.",
+  "Der Suchraum der vollständigen Verbindungsmatrix ist zu groß. Bitte „Vollständige Verbindungsmatrix“ ausschalten; die reduzierte Ansicht ermittelt die kürzesten unabhängigen Verbindungen direkt.": "The search space for the complete connection matrix is too large. Please disable “Complete connection matrix”; the reduced view finds the shortest independent connections directly.",
+  "Für die Verbindungssuche war nicht genügend Arbeitsspeicher verfügbar. Bitte die vollständige Verbindungsmatrix ausschalten.": "Not enough memory was available for the connection search. Please disable the complete connection matrix.",
+  "Vorherige Größe der Beziehungsansicht wiederherstellen": "Restore the previous size of the relationship view",
+  "Beziehungsansicht auf die ganze Höhe des linken Bereichs vergrößern": "Enlarge the relationship view to the full height of the left area"
 }

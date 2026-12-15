@@ -362,7 +362,7 @@ class KinshipIndex:
             history['layers'].append(history['last'] if candidates else ())
         return history['layers'][offset]
 
-    def connection_catalog(self, starts):
+    def connection_catalog(self, starts, *, representatives_only=False):
         """All distinct valid path combinations, grouped only for common parents.
 
         Pairwise paths share no person below the common ancestor. With several
@@ -370,17 +370,22 @@ class KinshipIndex:
         branches would make the candidate an upper continuation.
         """
         starts = tuple(sorted(set(starts)))
-        if starts in self.catalogs:
-            return self.catalogs[starts]
+        cache_key = (starts, 'representatives') if representatives_only else starts
+        if cache_key in self.catalogs:
+            return self.catalogs[cache_key]
         nearest = self.nearest_all(starts)
         if not nearest:
-            self.catalogs[starts] = ()
+            self.catalogs[cache_key] = ()
             return ()
         baseline = max(self._ancestors(pid)[0][nearest[0]] for pid in starts)
         finder = AncestralPathFinder(self.parents, starts)
         branches = defaultdict(set)
-        for ancestor in sorted(self.common_all(starts)):
-            for paths in finder.combinations(ancestor):
+        common = self.common_all(starts)
+        for ancestor in sorted(common):
+            co_parents = sorted(self.partner_people.get(ancestor, frozenset()) & common)
+            combinations = (finder.best_combinations(ancestor,co_parents) if representatives_only
+                            else finder.combinations(ancestor))
+            for paths in combinations:
                 branches[tuple(path[:-1] for path in paths)].add(ancestor)
         rows = []
         for lower, ancestors in branches.items():
@@ -404,13 +409,14 @@ class KinshipIndex:
             for position, (roots, paths) in enumerate(groups):
                 entries.append(KinshipConnection(offset, position, len(groups),
                     len(entries) + 1, roots, starts, paths))
-        self.catalogs[starts] = tuple(entries)
-        return self.catalogs[starts]
+        self.catalogs[cache_key] = tuple(entries)
+        return self.catalogs[cache_key]
 
     def estimate_catalog_work(self, starts, ceiling=1001):
         """Saturated path-product bound for deciding when to use a subprocess."""
         starts = tuple(sorted(set(starts)))
-        if starts not in self.catalog_work:
+        cache_key = starts, ceiling
+        if cache_key not in self.catalog_work:
             common = self.common_all(starts)
             totals = []
             for start in starts:
@@ -428,8 +434,8 @@ class KinshipIndex:
                 estimate = min(ceiling, estimate + count)
                 if estimate >= ceiling:
                     break
-            self.catalog_work[starts] = estimate
-        return self.catalog_work[starts]
+            self.catalog_work[cache_key] = estimate
+        return self.catalog_work[cache_key]
 
     def path_for_connection(self, start, connection):
         if connection.paths:

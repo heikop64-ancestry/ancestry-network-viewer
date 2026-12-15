@@ -1,5 +1,6 @@
 from copy import deepcopy
 from dataclasses import replace
+import re
 
 import pytest
 from PySide6.QtCore import QTimer, QUrl, Qt
@@ -68,6 +69,7 @@ def test_native_link_click_builds_embedded_graph_and_return_preserves_list(windo
     assert not w._kinship_graph_cache and w._kinship_graph_viewer is None
     browser = w.start_person_info
     text = browser.toPlainText()
+    template = browser._template
     cursor = browser.document().find('Grafik dieser Verbindung anzeigen')
     assert not cursor.isNull()
     cursor.setPosition(cursor.selectionStart() + 5)
@@ -94,7 +96,11 @@ def test_native_link_click_builds_embedded_graph_and_return_preserves_list(windo
     zoom = viewer.view.transform().m11()
     w.kinship_graph_back.click()
     assert w.kinship_content_stack.currentIndex() == 0
-    assert browser.toPlainText() == text
+    # Scrollbars may change the viewport width; the decorative star rule
+    # intentionally refills that width. The stored list and meaningful text
+    # must remain identical when returning from the embedded diagram.
+    assert browser._template == template
+    assert re.sub(r'\*+', '*', browser.toPlainText()) == re.sub(r'\*+', '*', text)
     def unexpected(*args, **kwargs):
         raise AssertionError('Cached graph must not start another layout process')
     monkeypatch.setattr(main, 'LayoutCalculationDialog', unexpected)

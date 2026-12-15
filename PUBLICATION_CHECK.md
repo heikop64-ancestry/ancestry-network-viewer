@@ -91,3 +91,29 @@ and startup now use available Windows short path names, or display guidance to e
 to a shorter folder such as C:\AhnenNetz. The installer, Qt check and Graphviz check
 passed in the affected existing installation. This was not a fresh-machine installation.
 Application logic is unchanged; the preceding application suite passed348 tests.
+
+## Korrektur großer MRCA-Gruppen / Large MRCA group correction
+
+Reduzierte Ansichten ermitteln bei großen Suchräumen die kürzesten unabhängigen Wege
+direkt, einschließlich unterschiedlicher gemeinsamer Elternpaare, ohne zuerst die
+vollständige Matrix aufzubauen. Die vollständige Matrix wird oberhalb von500.000
+rechnerisch möglichen Kombinationen mit einer klaren Meldung abgelehnt; Ausschalten
+startet die reduzierte Suche. Keine stillschweigende Kürzung einer vollständigen Matrix.
+Fehlerdateien werden atomar veröffentlicht; beschädigte Fehlerprotokolle verdecken
+den Prozess-Exitcode nicht mehr. Die linke Ansicht ist bei Platzmangel scrollbar.
+Beziehungen hat einen eigenen Maximieren-/Wiederherstellen-Button. Die Überschrift
+MRCA aller Startpersonen erscheint fett. Tooltips/Hilfe sind zweisprachig angepasst.
+Der konkrete Elf-Personen-Fall aus dem großen Beispiel wurde separat erfolgreich
+nachgestellt; der vollständige Hintergrundablauf dauerte rund8–10 Sekunden.
+
+Reduced large-group searches find shortest independent paths directly, preserving
+distinct co-parent groups. Oversized complete matrices are explicitly rejected rather
+than silently truncated. Worker errors are published atomically and invalid error files
+retain the exit code. The left area scrolls when necessary. The relationship panel has
+its own maximize/restore button and the all-starting-people MRCA heading is bold.
+Help and tooltips are bilingual. The reported eleven-person example passed an
+independent end-to-end background check in approximately8–10 seconds.
+
+Final application suite for this update: **359 passed**, no
+failures or skips. This update continues the public GitHub history after51533dd.
+Only the explicitly selected public source files and approved examples are included.

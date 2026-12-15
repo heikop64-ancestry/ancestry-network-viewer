@@ -1,0 +1,205 @@
+"""Bounded, exact biological relationship search with one witness per person/degree.
+
+No complete relationship matrix is enumerated. Shared upper continuations do
+not qualify: both branches must be disjoint below their common ancestor.
+"""
+from collections import defaultdict
+from dataclasses import dataclass
+from functools import cache
+from graphlib import CycleError, TopologicalSorter
+
+from i18n import tr
+from .exclusions import excluded_person_xrefs
+from .kinship import KinshipConnection
+from .relationships import biological_parent_edges
+
+MAX_DEGREE = 30
+MAX_GENERATION = 15
+MAX_STEPS = MAX_DEGREE + MAX_GENERATION + 2
+RELATIONS = (
+    ('grandfather', 'Opa', 'M'), ('grandmother', 'Oma', 'F'),
+    ('father', 'Vater', 'M'), ('mother', 'Mutter', 'F'),
+    ('son', 'Sohn', 'M'), ('daughter', 'Tochter', 'F'),
+    ('uncle', 'Onkel', 'M'), ('aunt', 'Tante', 'F'),
+    ('niece', 'Nichte', 'F'), ('nephew', 'Neffe', 'M'),
+    ('cousin_m', 'Cousin', 'M'), ('cousin_f', 'Cousine', 'F'),
+)
+DIRECT = frozenset(('grandfather','grandmother','father','mother','son','daughter'))
+COUSINS = frozenset(('cousin_m','cousin_f'))
+
+
+def relationship_steps(kind, degree, generation):
+    if kind in {'grandfather','grandmother'}: return generation+2, 0
+    if kind in {'father','mother'}: return generation+1, 0
+    if kind in {'son','daughter'}: return 0, generation+1
+    if kind in {'uncle','aunt'}: return degree+generation+1, degree
+    if kind in {'nephew','niece'}: return degree, degree+generation+1
+    if kind in COUSINS: return degree+1, degree+1
+    raise ValueError(tr('Ungültige Verwandtschaftsart.'))
+
+
+@dataclass(frozen=True)
+class RelativeSearchSettings:
+    kind: str = 'grandfather'
+    first_degree: int = 1
+    last_degree: int = 1
+    generation: int = 0
+    both: bool = False
+
+    def __post_init__(self):
+        if self.kind not in {r[0] for r in RELATIONS}:
+            raise ValueError(tr('Ungültige Verwandtschaftsart.'))
+        if not (1 <= self.first_degree <= self.last_degree <= MAX_DEGREE
+                and 0 <= self.generation <= MAX_GENERATION):
+            raise ValueError(tr('Ungültiger Gradbereich für die Verwandtensuche.'))
+
+
+def search_relatives(doc, start, settings):
+    sex = next(r[2] for r in RELATIONS if r[0] == settings.kind)
+    degrees = (1,) if settings.kind in DIRECT else range(settings.first_degree,settings.last_degree+1)
+    generation = 0 if settings.kind in COUSINS else settings.generation
+    targets = tuple((degree,*relationship_steps(settings.kind,degree,generation)) for degree in degrees)
+    return search_relationship_paths(doc,start,targets,('M','F') if settings.both else (sex,))
+
+
+@dataclass(frozen=True)
+class RelativeSearchHit:
+    person_xref: str
+    degree: int
+    up: int
+    down: int
+    connection: KinshipConnection
+
+
+class _Witnesses:
+    def __init__(self, parents, bits, ancestor):
+        self.parents, self.bits, self.ancestor = parents, bits, ancestor
+        self.mandatory = cache(self._mandatory)
+        self.count = cache(self._count)
+
+    def _mandatory(self, pid, remaining):
+        if remaining == 0:
+            return self.bits[pid] if pid == self.ancestor else None
+        values = [self.mandatory(p, remaining-1) for p in self.parents.get(pid, ())]
+        values = [v for v in values if v is not None]
+        if not values:
+            return None
+        mask = values[0]
+        for value in values[1:]:
+            mask &= value
+        return mask | self.bits[pid]
+
+    def _count(self, pid, remaining):
+        if remaining == 0:
+            return int(pid == self.ancestor)
+        return min(1000000, sum(self.count(p, remaining-1)
+                               for p in self.parents.get(pid, ())))
+
+    def paths(self, start, depth):
+        stack = [(start,)]
+        while stack:
+            path = stack.pop()
+            remaining = depth-len(path)+1
+            if remaining == 0:
+                if path[-1] == self.ancestor:
+                    yield path
+                continue
+            for parent in reversed(self.parents.get(path[-1], ())):
+                if self.mandatory(parent, remaining-1) is not None:
+                    stack.append(path+(parent,))
+
+    def avoiding(self, start, depth, blocked):
+        @cache
+        def find(pid, remaining):
+            if pid in blocked:
+                return None
+            if remaining == 0:
+                return (pid,) if pid == self.ancestor else None
+            for parent in self.parents.get(pid, ()):
+                if self.mandatory(parent, remaining-1) is not None:
+                    tail = find(parent, remaining-1)
+                    if tail is not None:
+                        return (pid,)+tail
+            return None
+        return find(start, depth)
+
+    def pair(self, first, up, second, down):
+        left, right = self.mandatory(first, up), self.mandatory(second, down)
+        if left is None or right is None:
+            return None
+        if left & right & ~self.bits[self.ancestor]:
+            return None
+        reverse = self.count(first, up) > self.count(second, down)
+        a, da, b, db = (second, down, first, up) if reverse else (first, up, second, down)
+        for path in self.paths(a, da):
+            other = self.avoiding(b, db, frozenset(path[:-1]))
+            if other is not None:
+                return (other, path) if reverse else (path, other)
+        return None
+
+
+def search_relationship_paths(doc, start, targets, sexes):
+    """targets contains (display degree, steps up, steps down) triples.
+
+    One valid exact-length witness is enough to include a person in a degree;
+    additional, genuinely independent relationships at other requested degrees
+    are retained. The document and normal network selection are never changed.
+    """
+    if start not in doc.people or start in excluded_person_xrefs(doc):
+        raise ValueError(tr('Bitte eine gültige Startperson markieren.'))
+    targets = tuple(targets)
+    if any(not (1 <= degree <= MAX_DEGREE and 0 <= up <= MAX_STEPS
+                and 0 <= down <= MAX_STEPS and up+down > 0)
+           for degree, up, down in targets):
+        raise ValueError(tr('Ungültiger Gradbereich für die Verwandtensuche.'))
+    parents = defaultdict(set)
+    children = defaultdict(set)
+    for edge in biological_parent_edges(doc):
+        if edge.child_xref in doc.people and edge.parent_xref in doc.people:
+            parents[edge.child_xref].add(edge.parent_xref)
+            children[edge.parent_xref].add(edge.child_xref)
+    parents = {p: tuple(sorted(values)) for p, values in parents.items()}
+    try:
+        tuple(TopologicalSorter(parents).static_order())
+    except CycleError as exc:
+        raise ValueError(tr('Die GEDCOM-Datei enthält einen biologischen Abstammungskreis. Bitte die Elternverbindungen prüfen.')) from exc
+    bits = {p: 1 << i for i,p in enumerate(sorted(doc.people))}
+    partners = {frozenset((f.husband_xref, f.wife_xref)) for f in doc.families.values()
+                if f.husband_xref and f.wife_xref}
+
+    @cache
+    def ancestors(pid, depth):
+        if depth == 0:
+            return frozenset((pid,))
+        return frozenset(a for p in parents.get(pid, ()) for a in ancestors(p, depth-1))
+
+    @cache
+    def descendants(pid, depth):
+        if depth == 0:
+            return frozenset((pid,))
+        return frozenset(a for c in children.get(pid, ()) for a in descendants(c, depth-1))
+
+    witnesses = {}
+    found = {}
+    for degree, up, down in targets:
+        for ancestor in sorted(ancestors(start, up)):
+            witness = witnesses.setdefault(ancestor, _Witnesses(parents, bits, ancestor))
+            for target in sorted(descendants(ancestor, down)):
+                if target == start or doc.people[target].sex.upper() not in sexes or (target,degree) in found:
+                    continue
+                paths = witness.pair(start, up, target, down)
+                if paths is None:
+                    continue
+                ancestor_group = (ancestor,)
+                if up and down:
+                    co = (set(parents.get(paths[0][-2], ()))
+                          & set(parents.get(paths[1][-2], ()))) - {ancestor}
+                    lower = set(paths[0][:-1]) | set(paths[1][:-1])
+                    mate = next((p for p in sorted(co) if p not in lower
+                                 and frozenset((ancestor,p)) in partners), None)
+                    if mate is not None:
+                        ancestor_group += (mate,)
+                connection = KinshipConnection(0,0,1,1,ancestor_group,(start,target),paths)
+                found[target,degree] = RelativeSearchHit(target,degree,up,down,connection)
+    return tuple(sorted(found.values(), key=lambda h:(
+        h.degree, doc.people[h.person_xref].name.casefold(), h.person_xref)))

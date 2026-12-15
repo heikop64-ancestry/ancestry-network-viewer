@@ -1,5 +1,5 @@
 Ahnen-Netz-Betrachter / Ancestry-Network-Viewer
-Source snapshot 2026-12-13 - Windows 10/11 x64
+Source snapshot 2026-12-15 - Windows 10/11 x64
 
 DE: ZIP vollstaendig entpacken. install_windows.bat einmal mit Internet ausfuehren.
 Danach start_windows.bat. Zum Einstieg examples/demo.ged verwenden (vollstaendig fiktiv).

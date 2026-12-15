@@ -25,8 +25,9 @@ veroeffentlichung/
 *.dot
 *.log
 *debug*.txt
-# The one explicitly fictional demo is intentionally public.
+# Only these explicitly approved example files are intentionally public.
 !/examples/demo.ged
+!/examples/source_testdaten.ged
 # Credentials and local settings
 .env
 .env.*

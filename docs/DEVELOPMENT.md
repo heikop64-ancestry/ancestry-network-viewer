@@ -26,3 +26,11 @@ been changed for this publication.
 Run `python -m pytest -q` after installing `requirements-dev.txt` in the virtual environment.
 Set `QT_QPA_PLATFORM=offscreen` for headless runs. Graphviz must remain on PATH.
 The installer retains third-party license files within its separately installed dependencies.
+
+## Suchansichten / Search views (2026-12-15)
+
+`person_group_panel.py` embeds cohort-group search in Person search;
+`relative_search_panel.py` provides start-person-relative searches. Their biological
+queries live in `genealogy/person_groups.py` and `genealogy/relative_search.py` and
+run through `genealogy/analysis_worker.py`. Batch starting rules are handled in
+main.py; the MRCA algorithm is unchanged. The new tests use synthetic documents only.

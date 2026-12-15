@@ -34,6 +34,8 @@ from genealogy.analysis_graph import build_connection_layout
 from genealogy.layout_adapter import build_layout_input, _birth_year_for_layout, _year
 from layout_process import LayoutCalculationDialog
 from ancestry_panel import AncestryAnalysisPanel
+from relative_search_panel import RelativeSearchPanel
+from person_group_panel import PersonGroupPanel
 from ancestry_task import AncestryTask
 from genealogy.route_rendering import (mrca_route_edge_ids,
                                        mrca_secondary_route_edge_ids,
@@ -76,7 +78,7 @@ def _highlight_primary_button(button):
 
 
 _START_RULE_DEFAULTS = {
-    "ancestors": "all", "descendants": "none", "ancestor_depth": "all",
+    "ancestors": "none", "descendants": "none", "ancestor_depth": "all",
 }
 _START_RULE_OPTIONS = (
     ('Alle', "all"),
@@ -287,9 +289,40 @@ class PersonDetailDialog(QDialog):
         layout.addWidget(tabs, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        self.add_start_button = buttons.addButton(
+            tr('Zu Startpersonen hinzufügen'), QDialogButtonBox.ActionRole)
+        self.add_start_button.clicked.connect(self._add_as_start_person)
+        self._refresh_add_start_button()
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
+
+    def _start_person_owner(self):
+        owner = self.parentWidget()
+        while owner is not None:
+            if (getattr(owner, 'doc', None) is self.doc
+                    and callable(getattr(owner, 'add_start_person', None))):
+                return owner
+            owner = owner.parentWidget()
+        return None
+
+    def _refresh_add_start_button(self):
+        owner = self._start_person_owner()
+        available = owner is not None and self.person.xref in owner.doc.people
+        selected = available and self.person.xref in owner.selected_ids
+        self.add_start_button.setVisible(owner is not None)
+        self.add_start_button.setEnabled(available and not selected)
+        self.add_start_button.setText(tr('Bereits als Startperson ausgewählt') if selected
+                                      else tr('Zu Startpersonen hinzufügen'))
+        self.add_start_button.setToolTip(tr(
+            'Übernimmt diese Person mit den Standardregeln in die Startpersonenliste. '
+            'Die Grafik wird erst nach Ahnen-Netzwerk Berechnen neu erstellt.'))
+
+    def _add_as_start_person(self):
+        owner = self._start_person_owner()
+        if owner is not None:
+            owner.add_start_person(self.person.xref, preserve_graph=True)
+        self._refresh_add_start_button()
 
     def _browser(self, content):
         browser = QTextBrowser()
@@ -514,10 +547,17 @@ class CalculationResultsDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, tr('Layout konnte nicht erstellt werden'), str(exc))
             return
-        LayoutPreviewDialog(
+        preview = LayoutPreviewDialog(
             layout_input, geometry, self,
             calculation_report=self.calculation_report,
-        ).exec()
+        )
+        preview.view.person_clicked.connect(self._preview_person_details)
+        preview.exec()
+
+    def _preview_person_details(self, xref):
+        person = self.doc.people.get(xref)
+        if person is not None:
+            PersonDetailDialog(self.doc, person, self).exec()
 
     @staticmethod
     def _build_rows(doc, calculation, siblings, side_lines, mrca=None, spouses=None):
@@ -1649,7 +1689,7 @@ class _StartPersonInfo(QTextBrowser):
 
 
 class _SearchPanel(QGroupBox):
-    """One title-bar button for the filters, results and person actions together."""
+    """Title-bar controls keep the filters, results and person actions together."""
 
     def __init__(self):
         super().__init__(tr('Personensuche'))
@@ -1673,6 +1713,12 @@ class _SearchPanel(QGroupBox):
             QToolButton:pressed { background-color: #94a7bd; }
             QToolButton:focus { border: 2px solid #2563eb; }
         """)
+        self.maximize_button = QToolButton(self)
+        self.maximize_button.setCheckable(True)
+        self.maximize_button.setAutoRaise(False)
+        self.maximize_button.setFocusPolicy(Qt.StrongFocus)
+        self.maximize_button.setFixedSize(28, 24)
+        self.maximize_button.setStyleSheet(self.collapse_button.styleSheet())
         self.retranslate_toggle()
 
     def retranslate_toggle(self):
@@ -1683,6 +1729,13 @@ class _SearchPanel(QGroupBox):
         self.collapse_button.setAccessibleName(caption)
         icon = QStyle.SP_TitleBarNormalButton if collapsed else QStyle.SP_TitleBarMinButton
         self.collapse_button.setIcon(self.style().standardIcon(icon))
+        maximized = self.maximize_button.isChecked()
+        caption = (tr('Vorherige Größe der Personensuche wiederherstellen') if maximized else
+                   tr('Personensuche und Trefferliste auf die ganze Höhe des linken Bereichs vergrößern'))
+        self.maximize_button.setToolTip(caption)
+        self.maximize_button.setAccessibleName(caption)
+        icon = QStyle.SP_TitleBarNormalButton if maximized else QStyle.SP_TitleBarMaxButton
+        self.maximize_button.setIcon(self.style().standardIcon(icon))
 
     def _toggle_button_top(self):
         option = QStyleOptionGroupBox()
@@ -1696,9 +1749,12 @@ class _SearchPanel(QGroupBox):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.collapse_button.move(self.width() - self.collapse_button.width() - 8,
+        self.collapse_button.move(self.width() - self.collapse_button.width() - 40,
                                   self._toggle_button_top())
+        self.maximize_button.move(self.width() - self.maximize_button.width() - 8,
+                                 self._toggle_button_top())
         self.collapse_button.raise_()
+        self.maximize_button.raise_()
 
 
 class MainWindow(QMainWindow):
@@ -1882,11 +1938,14 @@ class MainWindow(QMainWindow):
     def _capture_ui_translations(self):
         """Record only source-owned static text, before any GEDCOM values appear."""
         bindings = []
+        group_search_owned = set(self.person_group_panel.findChildren(QObject)) | {self.person_group_panel}
         dynamic = {self.file_label, self.summary_label, self.search_count,
                    self.kinship_generation_label, self.kinship_connection_counter,
                    self.kinship_search_button, self.kinship_graph_title,
                    self.mrca_adoption_label}
         for obj in [self, *self.findChildren(QObject)]:
+            if obj in group_search_owned:
+                continue
             for getter, setter in (('text', 'setText'), ('title', 'setTitle'),
                                    ('windowTitle', 'setWindowTitle'), ('toolTip', 'setToolTip'),
                                    ('placeholderText', 'setPlaceholderText')):
@@ -1940,6 +1999,12 @@ class MainWindow(QMainWindow):
         self._kinship_index = None
         self._refresh_start_person_info()
         self.ancestry_panel.retranslate()
+        self.relative_search_panel.retranslate()
+        self.search_tabs.setTabText(0, tr('Einzelpersonen'))
+        self.search_tabs.setTabText(1, tr('Gruppensuche'))
+        self.search_tabs.setTabToolTip(0, tr('Sucht einzelne Personen mit den kombinierten Namens-, Jahres- und Notizfiltern.'))
+        self.search_tabs.setTabToolTip(1, tr('Sucht Personengruppen nach Geburtszeitraum und Verwandtschaft im gesamten GEDCOM, unabhängig von Startpersonen und Namensfiltern.'))
+        self.person_group_panel.retranslate()
         self._update_search_count()
         self._update_project_actions()
         if self.help_dialog is not None:
@@ -2024,8 +2089,15 @@ class MainWindow(QMainWindow):
         search_panel = _SearchPanel()
         self.search_panel = search_panel
         search_panel.collapse_button.toggled.connect(self._toggle_search_panel)
+        search_panel.maximize_button.toggled.connect(self._maximize_search_panel)
         left.addWidget(search_panel)
-        left_layout = QVBoxLayout(search_panel.content)
+        search_layout = QVBoxLayout(search_panel.content)
+        search_layout.setContentsMargins(0, 0, 0, 0)
+        self.search_tabs = QTabWidget()
+        search_layout.addWidget(self.search_tabs)
+        individual_search = QWidget()
+        self.search_tabs.addTab(individual_search, tr('Einzelpersonen'))
+        left_layout = QVBoxLayout(individual_search)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.addWidget(QLabel(tr('Personen im GEDCOM')))
         filters = QWidget()
@@ -2080,6 +2152,13 @@ class MainWindow(QMainWindow):
         self.details_button = QPushButton(tr('Personendetails öffnen'))
         self.details_button.clicked.connect(self.open_current_person_details)
         left_layout.addWidget(self.details_button)
+        self.person_group_panel = PersonGroupPanel(
+            None,
+            lambda pid, parent: PersonDetailDialog(self.doc, self.doc.people[pid], parent).exec(),
+            lambda members: self.add_start_people(members, preserve_graph=True),
+            self.search_tabs)
+        self.search_tabs.addTab(self.person_group_panel, tr('Gruppensuche'))
+        _highlight_primary_button(self.person_group_panel.calculate_button)
         person_group = QGroupBox(tr('Markierte Startperson – Beziehungen'))
         self.relationship_group = person_group
         relationship_root = QVBoxLayout(person_group)
@@ -2225,6 +2304,14 @@ class MainWindow(QMainWindow):
         self.kinship_graph_layout.addWidget(self.kinship_graph_title)
         self.kinship_content_stack.addWidget(self.kinship_graph_page)
         person_form.addWidget(self.kinship_content_stack, 1)
+        self.relative_search_panel = RelativeSearchPanel(
+            self.relationship_tabs, lambda: self.layout_options,
+            lambda layout, result, parent, embedded: LayoutPreviewDialog(
+                layout, result, parent, embedded=embedded),
+            lambda pid, parent: PersonDetailDialog(self.doc, self.doc.people[pid], parent).exec(),
+            self,
+        )
+        _highlight_primary_button(self.relative_search_panel.calculate_button)
         self.ancestry_panel = AncestryAnalysisPanel(
             self.relationship_tabs, lambda: self.layout_options,
             lambda layout, result, parent, embedded: LayoutPreviewDialog(
@@ -2304,6 +2391,8 @@ class MainWindow(QMainWindow):
         for label, value in _START_RULE_OPTIONS:
             self.ancestor_rule_combo.addItem(tr(label), value)
             self.descendant_rule_combo.addItem(tr(label), value)
+        self.ancestor_rule_combo.setCurrentIndex(self.ancestor_rule_combo.findData(_START_RULE_DEFAULTS['ancestors']))
+        self.descendant_rule_combo.setCurrentIndex(self.descendant_rule_combo.findData(_START_RULE_DEFAULTS['descendants']))
         self.ancestor_rule_combo.setToolTip(
             tr('X wählt zuerst die Mutter, Y zuerst den Vater; danach wird die Linie bis zur eingestellten Vorfahrentiefe verfolgt.'))
         self.descendant_rule_combo.setToolTip(
@@ -2316,6 +2405,14 @@ class MainWindow(QMainWindow):
         self.ancestor_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.ancestor_depth_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.descendant_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
+        self.apply_all_start_rules_button = QPushButton(tr('Für alle Startpersonen übernehmen'))
+        self.apply_all_start_rules_button.setToolTip(tr('Überträgt Vorfahren, Vorfahrentiefe und Nachfahren der markierten Startperson auf alle Startpersonen. MRCA und andere Zusatzregeln bleiben unverändert. Die Netzwerkberechnung startet nicht automatisch.'))
+        self.apply_all_start_rules_button.clicked.connect(self._apply_start_rules_to_all)
+        rule_form.addRow(self.apply_all_start_rules_button)
+        self.reset_all_start_rules_button = QPushButton(tr('Alle auf Standard zurücksetzen'))
+        self.reset_all_start_rules_button.setToolTip(tr('Setzt bei allen Startpersonen Vorfahren und Nachfahren auf Keine und Vorfahrentiefe auf Alle. MRCA und andere Zusatzregeln bleiben unverändert.'))
+        self.reset_all_start_rules_button.clicked.connect(self._reset_all_start_rules)
+        rule_form.addRow(self.reset_all_start_rules_button)
         self.start_person_splitter.addWidget(rule_group)
         self.start_person_splitter.setSizes([280, 280])
 
@@ -2483,6 +2580,8 @@ class MainWindow(QMainWindow):
 
     def _toggle_search_panel(self, collapsed):
         splitter = self.search_relationship_splitter
+        if collapsed and self.search_panel.maximize_button.isChecked():
+            self.search_panel.maximize_button.setChecked(False)
         if collapsed:
             self._expanded_search_sizes = splitter.sizes()
         self.search_panel.content.setVisible(not collapsed)
@@ -2496,6 +2595,18 @@ class MainWindow(QMainWindow):
             self.search_panel.layout().activate()
             splitter.setSizes(getattr(self, '_expanded_search_sizes', [500, 220]))
         self.search_panel.updateGeometry()
+
+    def _maximize_search_panel(self, maximized):
+        splitter = self.search_relationship_splitter
+        if maximized:
+            if self.search_panel.collapse_button.isChecked():
+                self.search_panel.collapse_button.setChecked(False)
+            self._normal_search_sizes = splitter.sizes()
+            self.relationship_group.hide()
+        else:
+            self.relationship_group.show()
+            splitter.setSizes(getattr(self, '_normal_search_sizes', [500, 220]))
+        self.search_panel.retranslate_toggle()
 
     def _notes_filter_changed(self, checked):
         self.proxy.notes_only = checked
@@ -2537,6 +2648,8 @@ class MainWindow(QMainWindow):
             has_start and self.ancestor_rule_combo.currentData() != "none"
         )
         self.descendant_rule_combo.setEnabled(has_start)
+        self.apply_all_start_rules_button.setEnabled(loaded and has_start)
+        self.reset_all_start_rules_button.setEnabled(loaded and bool(self.selected_ids))
         has_mrca_pair = loaded and len(self.selected_ids) >= 2
         self.mrca_enabled_checkbox.setEnabled(has_mrca_pair)
         self.mrca_mode_combo.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
@@ -2553,6 +2666,9 @@ class MainWindow(QMainWindow):
 
     def _current_start_person_changed(self, *_):
         self._refresh_start_person_info()
+        self._sync_start_rule_controls()
+
+    def _sync_start_rule_controls(self):
         row = self.selected_list.currentRow()
         has_start = 0 <= row < len(self.selected_ids)
         if has_start:
@@ -2911,6 +3027,8 @@ class MainWindow(QMainWindow):
         self._kinship_graph_links.clear()
         self._update_kinship_navigation()
         row = self.selected_list.currentRow()
+        self.relative_search_panel.set_context(self.doc,
+            self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None)
         self.ancestry_panel.set_context(self.doc,
             self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None)
         if self.doc is None or not 0 <= row < len(self.selected_ids):
@@ -3286,6 +3404,35 @@ class MainWindow(QMainWindow):
         self._mark_project_dirty()
         self._update_enabled()
 
+    def _set_start_rules_for_all(self, rules):
+        if self.doc is None or not self.selected_ids:
+            return
+        changed = False
+        for pid in self.selected_ids:
+            values = dict(self.start_rules.get(pid, _START_RULE_DEFAULTS), **rules)
+            if self.start_rules.get(pid) != values:
+                self.start_rules[pid] = values
+                changed = True
+        if changed:
+            self._mark_project_dirty()
+        self._sync_start_rule_controls()
+
+    def _apply_start_rules_to_all(self, *_):
+        if self.doc is None or not 0 <= self.selected_list.currentRow() < len(self.selected_ids):
+            return
+        self._set_start_rules_for_all({
+            'ancestors': self.ancestor_rule_combo.currentData(),
+            'ancestor_depth': self.ancestor_depth_combo.currentData(),
+            'descendants': self.descendant_rule_combo.currentData(),
+        })
+        self.statusBar().showMessage(tr('Regeln für {0} Startpersonen übernommen.', len(self.selected_ids)), 5000)
+
+    def _reset_all_start_rules(self, *_):
+        if self.doc is None or not self.selected_ids:
+            return
+        self._set_start_rules_for_all(_START_RULE_DEFAULTS)
+        self.statusBar().showMessage(tr('Alle Startpersonen: Vorfahren und Nachfahren auf „Keine“ zurückgesetzt.'), 5000)
+
     def _sibling_settings_changed(self, *_):
         if not hasattr(self, "sibling_boundary_combo"):
             return
@@ -3304,6 +3451,7 @@ class MainWindow(QMainWindow):
     def _apply_document(self, doc, display_path, selected_ids=None, selected_rules=None,
                         global_settings=None):
         # Invalidate any calculation still running for the previous document.
+        self.relative_search_panel.cancel(silent=True)
         self.mrca_selected_connection = None
         self._mrca_before_adoption = None
         self._mrca_adoption_notice = ''
@@ -3316,6 +3464,7 @@ class MainWindow(QMainWindow):
         self._kinship_catalog_errors.clear()
         self._clear_kinship_graphs()
         self.doc = doc
+        self.person_group_panel.set_document(doc)
         self._kinship_index = None
         self.kinship_generation_offset = 0
         self._kinship_navigation_positions.clear()
@@ -4104,6 +4253,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.ancestry_panel.shutdown()
+        self.relative_search_panel.shutdown()
+        self.person_group_panel.shutdown()
         self._cancel_kinship_catalogs(wait=True)
         event.accept()
 
@@ -4129,19 +4280,46 @@ class MainWindow(QMainWindow):
         if not proxy_index.isValid(): return
         source_index = self.proxy.mapToSource(proxy_index)
         person = self.model.person_at(source_index.row())
-        if person.xref in self.selected_ids:
-            self.statusBar().showMessage(tr('{0} ist bereits ausgewählt.', f'{person.xref}'), 3000)
-            return
-        self.selected_ids.append(person.xref)
-        self.start_rules[person.xref] = dict(_START_RULE_DEFAULTS)
-        self._mark_project_dirty()
-        self.selected_list.addItem(f"{person.xref}  |  {person.name or tr('(ohne Namen)')}")
+        self.add_start_person(person.xref)
+
+    def add_start_person(self, xref, *, preserve_graph=False):
+        """Shared insertion for search results and nested person detail dialogs."""
+        if self.doc is None or xref not in self.doc.people:
+            return False
+        if xref in self.selected_ids:
+            self.statusBar().showMessage(tr('{0} ist bereits ausgewählt.', f'{xref}'), 3000)
+            return False
+        return bool(self.add_start_people((xref,), preserve_graph=preserve_graph))
+
+    def add_start_people(self, xrefs, *, preserve_graph=False):
+        """Insert a whole group, preserving rules and refreshing the UI once."""
+        if self.doc is None:
+            return 0
+        existing = set(self.selected_ids)
+        additions = [pid for pid in dict.fromkeys(xrefs)
+                     if pid in self.doc.people and pid not in existing]
+        if not additions:
+            return 0
+        keep_graph = (preserve_graph
+                      and self.kinship_content_stack.currentIndex() == 1
+                      and self._kinship_graph_viewer is not None)
+        blocker = QSignalBlocker(self.selected_list)
+        for pid in additions:
+            person = self.doc.people[pid]
+            self.selected_ids.append(pid)
+            self.start_rules[pid] = dict(_START_RULE_DEFAULTS)
+            self.selected_list.addItem(f"{pid}  |  {person.name or tr('(ohne Namen)')}")
         if self.selected_list.currentRow() < 0:
             self.selected_list.setCurrentRow(0)
-        self._refresh_start_person_info()
+        del blocker
+        self._mark_project_dirty()
+        self._current_start_person_changed()
+        if keep_graph and self._kinship_graph_viewer is not None:
+            self.kinship_content_stack.setCurrentIndex(1)
         self._update_selected_list_height()
         self._update_import_summary()
         self._update_enabled()
+        return len(additions)
 
     def remove_selected_person(self):
         row = self.selected_list.currentRow()

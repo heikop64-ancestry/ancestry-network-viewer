@@ -3,7 +3,7 @@
 **Deutsch** · [English below](#english)
 
 Eine lokale Windows-Anwendung zur Analyse und Darstellung komplexer genealogischer
-Netzwerke aus GEDCOM-Dateien. Veröffentlichungsstand: **13.12.2026**.
+Netzwerke aus GEDCOM-Dateien. Veröffentlichungsstand: **15.12.2026**.
 
 ## Funktionen
 
@@ -19,6 +19,23 @@ Netzwerke aus GEDCOM-Dateien. Veröffentlichungsstand: **13.12.2026**.
 - Lokale Projektverwaltung, Datensicherung und Operationsprotokoll.
 - Oberfläche und integrierte Hilfe in Deutsch/Englisch, jeweils Easy und Complex.
 
+## Neu im Stand vom 15.12.2026
+
+- **Personensuche** mit Reitern **Einzelpersonen** und **Gruppensuche**. Gruppensuche
+  nach Geburtszeitraum, Cousin-/Onkel-Neffen-Grad und Gradbereich, wahlweise mit
+  **Alle untereinander verwandt**, **Nur Blutsverwandte** und **Geschwister als Gruppe**.
+  Jede gefundene Gruppe lässt sich gesammelt als Startpersonen übernehmen.
+- Neuer Reiter **Verwandtensuche** für die markierte Startperson: Verwandtschaftsart,
+  getrennte Generationsstufe und Gradbereich, Treffer mit einzeln aufrufbaren Grafiken.
+- Suchbereich vergrößern/wiederherstellen; Personen auch aus Grafikdetails hinzufügen.
+- Neue Startpersonen beginnen mit **Vorfahren: Keine / Nachfahren: Keine**.
+  **Für alle Startpersonen übernehmen** kopiert die sichtbaren drei Einzelregeln,
+  **Alle auf Standard zurücksetzen** stellt Keine/Alle/Keine wieder her.
+  Gespeicherte Einzelregeln bleiben beim Laden erhalten. Die unabhängige MRCA-Suche
+  benötigt keine aktivierten normalen Vorfahren und bleibt unverändert.
+- Suche und Ergebnisse bleiben beim Reiterwechsel erhalten. Suchen sind abbrechbar;
+  Tooltips und Easy-/Complex-Hilfe sind in beiden Sprachen aktualisiert.
+
 ## Start unter Windows 10/11 (64 Bit)
 
 1. Repository als ZIP herunterladen und vollständig in einen beschreibbaren Ordner entpacken.
@@ -29,6 +46,12 @@ Netzwerke aus GEDCOM-Dateien. Veröffentlichungsstand: **13.12.2026**.
 5. Für einen MRCA-Test Robin Beispiel und Alex Muster als Startpersonen wählen.
    Vorfahren/Nachfahren jeweils auf Keine stellen, MRCA aktivieren und Nur jüngsten MRCA wählen.
    Anschließend **Ahnen-Netzwerk Berechnen** und die Layoutvorschau öffnen.
+
+Zusätzlich enthält [examples/source_testdaten.ged](examples/source_testdaten.ged)
+einen größeren, bereinigten Teststammbaum mit **2122 Personen und 976 Familien**.
+Diese Datei ist pseudonymisiert und reduziert; Ereignisdaten und Familienstruktur
+bleiben erhalten. Sie ist vom Herausgeber als öffentliches Testbeispiel freigegeben.
+Einzelheiten und die Anleitung zum Öffnen stehen unter [Beispieldaten](examples/README.md).
 
 Die GEDCOM-Verarbeitung findet lokal statt. Installation und angeklickte externe
 Informationslinks können eine Internetverbindung verwenden. Eigene GEDCOM-Dateien,
@@ -84,7 +107,7 @@ weitere Anbieterpflichten mit sich bringen und ist gesondert zu prüfen.
 ## English
 
 **Ancestry-Network-Viewer** is a local Windows application for exploring complex family
-networks imported from GEDCOM. Source release snapshot: **2026-12-13**.
+networks imported from GEDCOM. Source release snapshot: **2026-12-15**.
 
 Features include individual ancestor/descendant rules for multiple starting people,
 sibling and partner inclusion, pairwise and group MRCA searches, relationship paths,
@@ -92,12 +115,33 @@ pedigree collapse and related partnerships. The cancellable family-junction layo
 supports shared preview/SVG/PDF geometry, a single-page PDF export, customizable graphics,
 and an optional fast attempt. The application and Easy/Complex help are bilingual.
 
+### New in the 2026-12-15 snapshot
+
+- **Individuals / Group search** tabs in Person search. Find birth-cohort groups using
+  relationship degrees or ranges, mutual-relatedness and blood-only criteria, and
+  optional sibling grouping. Add every member of a found group to the starting list
+  in one operation without duplicates.
+- **Relative search** for the highlighted starting person, with separate generation
+  and degree controls and on-demand connection diagrams.
+- Enlarge/restore the search area and add starting people from diagram person details.
+- New starting people default to **Ancestors: None / Descendants: None**. **Apply to all
+  starting people** copies the three displayed rules; **Reset all to defaults** restores
+  None/All/None. Explicitly saved rules remain intact on load. Independent MRCA search
+  works with the normal ancestor rule disabled and is unchanged.
+- Tab changes retain search state. Searches are cancellable, with bilingual tooltips
+  and Easy/Complex documentation.
+
 ### Install and run
 
 On 64-bit Windows 10/11, extract the complete source download into a writable folder.
 Run `install_windows.bat` once with Internet access, then `start_windows.bat`.
 The installer sets up Python, PySide6 and Graphviz where needed. Start with the entirely
 fictional `examples/demo.ged`; Robin Beispiel and Alex Muster are a simple cousin/MRCA example.
+
+For a larger example, open [examples/source_testdaten.ged](examples/source_testdaten.ged),
+containing **2,122 people and 976 families**. The publisher explicitly provided this
+pseudonymized and reduced test dataset; retained dates and family structures remain.
+See [example data](examples/README.md) for its scope and opening instructions.
 GEDCOM processing is local. Installation and explicitly clicked information links may use
 the Internet. Personal GEDCOM files, projects and exports must not be uploaded here.
 

@@ -35,7 +35,7 @@ def test_tabs_are_lazy_and_share_summary_without_changing_network_rules(window):
     w = window
     w._apply_document(collapsed_document(), None, ['s', 'a'])
     panel = w.ancestry_panel
-    assert w.relationship_tabs.count() == 4
+    assert w.relationship_tabs.count() == 5
     assert panel._task is None and not panel.summary_cache and not panel.graph_cache
     before = deepcopy(w.start_rules), list(w.selected_ids), w.layout_options, w._project_dirty
     panel, ctx = activate(w, 'implex')
@@ -118,8 +118,8 @@ def test_language_switch_preserves_selection_and_translates_new_tabs(window):
     chosen = root.child(1).data(0, Qt.UserRole)
     ctx['tree'].setCurrentItem(root.child(1))
     w._set_language('en', persist=False)
-    assert [w.relationship_tabs.tabText(i) for i in range(4)] == [
-        'Relationships', 'Pedigree collapse', 'Related partnerships', 'Marriage loops']
+    assert [w.relationship_tabs.tabText(i) for i in range(5)] == [
+        'Relationships', 'Relative search', 'Pedigree collapse', 'Related partnerships', 'Marriage loops']
     assert ctx['tree'].currentItem().data(0, Qt.UserRole) == chosen
     assert ctx['tree'].headerItem().text(1) == 'Relationship'
     assert panel.pages['circles']['run'].text() == 'Analyze'
@@ -228,8 +228,8 @@ def test_native_hover_and_page_content_have_distinct_view_specific_tooltips(wind
     QTest.qWait(20)
     panel = w.ancestry_panel
     tabs, bar = w.relationship_tabs, w.relationship_tabs.tabBar()
-    for code, starts in [('de', ('Beziehungen:', 'Ahnenimplex:', 'Verwandtenpartnerschaften:', 'Heiratskreise:')),
-                         ('en', ('Relationships:', 'Pedigree collapse:', 'Related partnerships:', 'Marriage loops:'))]:
+    for code, starts in [('de', ('Beziehungen:', 'Verwandtensuche:', 'Ahnenimplex:', 'Verwandtenpartnerschaften:', 'Heiratskreise:')),
+                         ('en', ('Relationships:', 'Relative search:', 'Pedigree collapse:', 'Related partnerships:', 'Marriage loops:'))]:
         w._set_language(code, persist=False)
         shown = []
         for index, prefix in enumerate(starts):
@@ -239,7 +239,7 @@ def test_native_hover_and_page_content_have_distinct_view_specific_tooltips(wind
             assert QToolTip.text() == tabs.tabToolTip(index)
             shown.append(QToolTip.text())
             QToolTip.hideText()
-        assert len(set(shown)) == 4
+        assert len(set(shown)) == 5
         for field in ('widget', 'name', 'run', 'depth'):
             assert len({page[field].toolTip() for page in panel.pages.values()}) == 3
         status_tips = []

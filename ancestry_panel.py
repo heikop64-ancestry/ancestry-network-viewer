@@ -19,7 +19,7 @@ from layout_process import LayoutCalculationDialog
 class AncestryAnalysisPanel(QObject):
     TITLES = {'implex': 'Ahnenimplex', 'partners': 'Verwandtenpartnerschaften',
               'circles': 'Heiratskreise'}
-    RELATIONSHIP_DESCRIPTION = 'Beziehungen: Vergleicht die markierte Startperson mit anderen ausgewählten Startpersonen.\nHier stehen die Verwandtschaftsgrade und die durchblätterbaren Wege über gemeinsame Vorfahren.\nDie anderen Reiter untersuchen dagegen die Abstammung einer einzelnen Startperson.'
+    RELATIONSHIP_DESCRIPTION = 'Beziehungen: Vergleicht die markierte Startperson mit anderen ausgewählten Startpersonen.\nHier stehen die Verwandtschaftsgrade und die durchblätterbaren Wege über gemeinsame Vorfahren.\nVerwandtensuche sucht gezielt im gesamten GEDCOM; die Analyse-Reiter untersuchen die Abstammung einer einzelnen Startperson.'
     DESCRIPTIONS = {
         'implex': 'Ahnenimplex: Dieselbe Person kommt über mehrere Abstammungswege als Vorfahr vor.\nEine Person kann mehrere Ahnenpositionen belegen, bleibt aber eine GEDCOM-Person.\nHier findest du Mehrfachvorfahren und die Zählung je Generation. Fehlende Ahnen sind Forschungslücken und keine Wiederholungen.',
         'partners': 'Verwandtenpartnerschaften: Zwei als Partner eingetragene Personen haben gemeinsame biologische Vorfahren.\nHier werden die betreffenden Paare in der Abstammung der Startperson sowie eigene verwandte Partner aufgelistet, auch ohne Heiratseintrag.\nDie Paarzeile nennt die nächste Verwandtschaft; die jüngsten Paare stehen oben.',

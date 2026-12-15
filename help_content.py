@@ -39,6 +39,9 @@ stelle bei beiden Vorfahren und Nachfahren auf <b>Keine</b> und aktiviere MRCA m
 mit Suchfeldern, Trefferliste und Personenbuttons ein. Die Titelleiste bleibt zum
 Wiederaufklappen sichtbar. Filter, Tabellenauswahl und Spaltenbreiten bleiben erhalten;
 der freie Platz steht der Beziehungsansicht zur Verfügung.</p>
+<p>Daneben vergrößert der zweite Knopf die Personensuche einschließlich Trefferliste
+auf die ganze Höhe des linken Bereichs. Erneutes Klicken stellt die vorherige
+Aufteilung wieder her. Filter, Auswahl und Spaltenbreiten bleiben erhalten.</p>
 <p>Unter dem GEDCOM-Dateinamen stehen die Importinformationen in einer Zeile,
 einschließlich GEDCOM-Version und aktueller Anzahl ausgewählter Startpersonen.</p>
 <p>Vorname, Nachname, Geburtsjahr und GEDCOM-ID lassen sich gemeinsam suchen.
@@ -47,6 +50,10 @@ findet eindeutige Geburtsjahre von 1900 bis 1999. <b>Nur Personen mit Notiz</b>
 schränkt die Treffer zusätzlich ein. <b>Suchfelder zurücksetzen</b> hebt diese Filter auf.</p>
 <p>Die Spalte <b>Notizen</b> zeigt vorhandene Texte. Ziehe zwischen zwei Spaltenköpfen,
 um ihre Breite zu ändern. Ein Doppelklick auf eine Person öffnet ihre Details.</p>
+<p>In den Personendetails übernimmt <b>Zu Startpersonen hinzufügen</b> die Person
+in die Startpersonenliste. Das funktioniert auch aus einer Grafik heraus. Bereits
+ausgewählte Personen werden nicht doppelt hinzugefügt. Anschließend bei Bedarf
+<b>Ahnen-Netzwerk Berechnen</b> drücken; die geöffnete Grafik bleibt zunächst erhalten.</p>
 <p>Die Box <b>Markierte Startperson – Beziehungen</b> zeigt Informationen zur rechts angeklickten
 Startperson und ihre nächste Beziehung zu den anderen Startpersonen.
 <b>Verbindung anzeigen</b> zeigt den Weg über die jüngsten gemeinsamen Vorfahren.
@@ -134,6 +141,14 @@ Verbindung existiert. Bereits abgeschlossene Ergebnisse bleiben erhalten. Die Su
 vergrößern die Informationsbereiche in Breite und Höhe.</p>
 
 <h2 id="rules">3. Regeln der markierten Startperson</h2>
+<p>Neue Startpersonen beginnen mit <b>Vorfahren: Keine</b> und <b>Nachfahren: Keine</b>.
+Damit werden nicht automatisch große Ahnen- oder Nachfahrenbäume ergänzt. Die MRCA-Suche
+ermittelt ihre Verbindungen trotzdem unabhängig davon.</p>
+<p><b>Für alle Startpersonen übernehmen</b> überträgt die drei angezeigten Einstellungen
+für Vorfahren, Vorfahrentiefe und Nachfahren auf alle Startpersonen.
+<b>Alle auf Standard zurücksetzen</b> setzt bei allen Vorfahren und Nachfahren auf
+<b>Keine</b> und die Vorfahrentiefe auf <b>Alle</b>. Sie ist dann ausgegraut.
+MRCA und andere Zusatzregeln bleiben unverändert. Die Berechnung startet erst auf Klick.</p>
 <p>Diese Einstellungen gelten jeweils für die angeklickte Startperson.
 <b>Alle</b> nimmt sämtliche erreichbaren biologischen Vorfahren oder Nachfahren auf,
 <b>Keine</b> die jeweilige Richtung aus.</p>
@@ -266,6 +281,11 @@ blendet Suchfelder, Trefferliste und Personenaktionen gemeinsam aus oder ein.
 Aktive Suchfilter wirken im eingeklappten Zustand weiter. Die Daten und die aktuelle
 Auswahl werden nicht neu geladen. Beim Aufklappen wird die vorherige Aufteilung
 zwischen Suchbereich und Beziehungsansicht wiederhergestellt.</p>
+<p>Der benachbarte Vergrößern-/Wiederherstellen-Knopf blendet die Beziehungsansicht
+vorübergehend aus, sodass die Suche und die Trefferliste die gesamte linke Höhe
+erhalten. Er speichert die vorherige Höhenaufteilung. Auch beim Wechsel zwischen
+Vergrößern und Einklappen bleiben alle Suchdaten erhalten; die rechte Startpersonen-
+und Regelauswahl bleibt verfügbar.</p>
 <p>Die Suche verknüpft Vorname, Nachname, Geburtsjahr und GEDCOM-ID mit UND.
 Namen und IDs werden ohne Beachtung der Großschreibung auf Teilstrings geprüft.
 Das Geburtsjahr ist eine Präfixsuche auf ein eindeutig aus dem Datum erkennbares Jahr.
@@ -278,8 +298,25 @@ aufgelöst. Fehlende Verweise werden gekennzeichnet. Die Anzeige bearbeitet die 
 zugehörigen Zeilenhöhen werden nach Daten- oder Breitenänderungen angepasst.
 Suchfelder zurücksetzen hebt auch den Notizfilter auf. Ein Doppelklick öffnet Details,
 der Hinzufügen-Button übernimmt die ausgewählte Person in die Startpersonenliste.</p>
+<p>Auch der Personendialog besitzt <b>Zu Startpersonen hinzufügen</b>, sowohl in
+der Suche als auch bei Personen aus Vorschau, Beziehungs- oder Analysegraphiken.
+Die Person erhält die Standardregeln wie beim Hinzufügen aus der Suche. Vorhandene
+Startpersonen und deren Regeln bleiben unverändert; doppelte Einträge werden
+verhindert. Der Dialog bleibt offen. Netzwerkberechnung und Grafik werden erst
+auf ausdrücklichen Klick auf <b>Ahnen-Netzwerk Berechnen</b> neu erstellt.</p>
 
 <h2 id="start">3. Individuelle Vorfahren- und Nachfahrenregeln</h2>
+<p>Der Standard für neue Startpersonen ist Vorfahren=Keine, Nachfahren=Keine
+und Vorfahrentiefe=Alle. Explizit gespeicherte Regeln bestehender Projekte werden
+unverändert geladen; die neuen Standards ersetzen diese nicht.</p>
+<p><b>Für alle Startpersonen übernehmen</b> kopiert ausschließlich Vorfahren,
+Vorfahrentiefe und Nachfahren aus den sichtbaren Feldern auf alle Startpersonen.
+Die Markierung bleibt eine Einzelauswahl; nach dem Übernehmen dürfen einzelne Personen
+wieder individuell geändert werden. <b>Alle auf Standard zurücksetzen</b> überschreibt
+diese drei Felder bei allen mit Keine/Alle/Keine. Andere Regeln und eine fest übernommene
+MRCA-Verbindung bleiben erhalten. Beide Aktionen sind explizite Sammeländerungen und
+starten weder Netzwerkberechnung noch Layout. Die geänderten Regeln werden im Projekt
+gespeichert. Die unabhängige MRCA-Berechnung und ihre Ergebnisse ändern sich dadurch nicht.</p>
 <p>Im oberen rechten Fensterbereich stehen die Startpersonenliste und die
 Regeln der markierten Startperson nebeneinander, zunächst mit je etwa halber Breite.
 Die senkrechte Trennlinie passt ihre Breiten an. Die waagerechte Trennlinie darunter
@@ -812,3 +849,155 @@ der Lizenzteil ist unabhängig davon nutzbar. Es werden keine Adressen aus dem S
 """
 EASY += _LEGAL_HELP
 COMPLEX += _LEGAL_HELP
+
+_RELATIVE_SEARCH_EASY = """
+<h2>Verwandtensuche</h2>
+<p>Markiere rechts eine Startperson und öffne links den Reiter <b>Verwandtensuche</b>.
+Wähle die Verwandtschaft und drücke <b>Berechnen</b>. Gesucht wird im gesamten
+geladenen GEDCOM, unabhängig von den Regeln für das Ahnen-Netzwerk.</p>
+<p><b>Generationsstufe</b> und <b>Grad</b> sind getrennt: Bei Opa wählst du Opa,
+Uropa, Urur-Opa usw.; bei Onkel Onkel, Großonkel, Urgroßonkel usw. Der Grad bestimmt
+dagegen die seitliche Verwandtschaft. Ein Onkel 2. Grades ist ein Cousin eines
+Elternteils. Bei Eltern, Großeltern und Kindern ist das Gradfeld ausgegraut.</p>
+<p><b>Beide anzeigen</b> ergänzt etwa Oma zu Opa oder Tante zu Onkel. Für
+<b>Cousin/Cousine</b> wird dieselbe Generation gesucht. Mit <b>Bereich</b> kannst du
+z. B. <b>von Grad 4 bis Grad 6</b> suchen. Die Grenzen zählen mit.</p>
+<p>Jede gefundene Person steht einmal in der Liste, mit Namen, Geburts-/Tauf- und
+Sterbejahr, soweit bekannt. <b>Grafik anzeigen</b> zeichnet den passenden Weg erst
+auf Klick. Bei mehreren passenden Graden gibt es mehrere Grafiklinks. Zurück zur
+Trefferliste erhält die Liste. Große Ansicht bietet SVG/PDF-Export. Die Suche ist
+abbrechbar und verändert weder Startpersonen noch Netzwerkregeln.</p>
+"""
+_RELATIVE_SEARCH_COMPLEX = """
+<h2>Verwandtensuche: Suchraum, Generationen und Grade</h2>
+<p>Der Reiter verwendet ausschließlich die rechts markierte Startperson als Bezug
+und sucht biologische Verwandte im gesamten importierten GEDCOM. Andere ausgewählte
+Startpersonen, MRCA-Optionen und Netzwerkregeln begrenzen diese Suche nicht. Ein
+Wechsel der Bezugsperson oder der Suchparameter verwirft veraltete Treffer; eine
+neue Berechnung erfolgt erst auf Klick. Die Suchauswahl ist eine eigenständige Ansicht.</p>
+<p><b>Verwandtschaft</b>: Opa, Oma, Vater, Mutter, Sohn, Tochter, Onkel, Tante,
+Nichte, Neffe, Cousin und Cousine. <b>Beide anzeigen</b> berücksichtigt das jeweils
+männliche und weibliche Gegenstück. Unbekanntes Geschlecht wird keiner Kategorie
+zugeordnet. Angeheiratete, Adoptiv- und Pflegeverbindungen erzeugen keine biologischen
+Treffer. Halbverwandte können über einen gemeinsamen biologischen Elternteil passen.</p>
+<p><b>Generationsstufe</b> verändert den Generationenabstand, nicht den Cousin-Grad:
+Opa → Uropa → Urur-Opa → 3×Ur-Opa; Onkel → Großonkel → Urgroßonkel usw.
+Bei Sohn/Tochter folgen Enkel und Urenkel. Bis zu 15 zusätzliche Stufen sind
+auswählbar. Bei Cousin/Cousine ist das Feld deaktiviert: Diese Auswahl meint hier
+dieselbe Generation. Verbindungen mit Generationenversatz werden über Onkel/Tante
+beziehungsweise Neffe/Nichte gesucht.</p>
+<p><b>Grad</b> ist der Cousin- beziehungsweise deutsche Onkel-/Neffen-Grad und kein
+juristischer Verwandtschaftsgrad nach Zahl aller Verbindungsschritte. Cousin 1. Grades
+teilt Großeltern; Onkel 1. Grades ist ein Geschwister eines Elternteils; Onkel 2. Grades
+ist ein Cousin 1. Grades eines Elternteils. Grad und Generationsstufe lassen sich bei
+Onkel/Tante und Neffe/Nichte unabhängig kombinieren. Bei direkter Vorfahren- und
+Nachfahrenlinie sind Grad und Bereich deaktiviert. Grade 1 bis 30 sind wählbar.</p>
+<p><b>Bereich</b> aktiviert <b>bis Grad</b> und benennt <b>Grad</b> in <b>von Grad</b>
+um. Beide Grenzen sind eingeschlossen. Die Generationsstufe bleibt gleich. Die obere
+Grenze kann nicht unter der unteren liegen. Ohne Bereich gilt genau der gewählte Grad.</p>
+<p>Die Suche verlangt passende tatsächliche biologische Pfade mit den vorgegebenen
+Abständen. Beide Zweige dürfen unterhalb des gemeinsamen Vorfahren keine Person
+gemeinsam haben. Dadurch zählen bloße ältere Fortsetzungen eines bereits gemeinsamen
+Zweigs nicht zusätzlich. Andere unabhängige Wege können dieselbe Person bei weiteren
+Graden qualifizieren, auch wenn eine nähere Beziehung existiert. Pro Person und Grad
+wird ein passender Beispielweg gespeichert; es wird keine vollständige Pfadmatrix erzeugt.</p>
+<p>Die Treffer sind nach Person zusammengefasst. Namen und Lebensjahre bleiben
+GEDCOM-Inhalte; bei fehlendem Geburtsjahr wird ein bekanntes Taufjahr mit ~ angezeigt.
+Jede passende Beziehung ist unterstrichen und hat einen eigenen Grafiklink. Das Diagramm
+verwendet exakt den gespeicherten Weg, gruppiert geeignete gemeinsame Elternpaare und
+ergänzt keine weiteren Ahnen. Es entsteht erst auf Klick; Layout-Abbruch, große Ansicht,
+Personendetails und SVG-/einseitiger PDF-Export funktionieren wie in den anderen Ansichten.</p>
+<p>Die Berechnung läuft in einem getrennten, abbrechbaren Prozess. Abbruch wird
+gespeichert; verspätete Ergebnisse einer alten Anfrage werden ignoriert. Keine Treffer
+ist ein reguläres Ergebnis. Ein biologischer Abstammungskreis wird als Datenfehler
+gemeldet. Netzwerkregeln, GEDCOM-Daten und die Startpersonenliste bleiben unverändert.</p>
+"""
+EASY += _RELATIVE_SEARCH_EASY
+COMPLEX += _RELATIVE_SEARCH_COMPLEX
+
+EASY += """
+<h2>Globale Gruppensuche</h2>
+<p>In <b>Personensuche</b> wechselst du zwischen den Reitern <b>Einzelpersonen</b> und
+<b>Gruppensuche</b>. Im zweiten Reiter suchst du unabhängig von Startpersonen
+nach Personengruppen. Wähle den Geburtszeitraum und <b>Alle</b>, <b>Cousins / Cousinen</b>
+oder <b>Onkel / Neffe</b>. Letzteres schließt Tante und Nichte ein.</p>
+<p>Bei Cousins und Onkel/Neffe kannst du einen Grad oder mit <b>Bereich</b> beispielsweise
+Grad 3 bis 5 gleichzeitig suchen. Beide Grenzen sind eingeschlossen. Onkel/Neffe meint
+eine Generation Versatz; Grad 2 entspricht einem Cousin eines Elternteils.</p>
+<p><b>Alle untereinander verwandt</b>: Jedes Paar innerhalb einer Gruppe muss zur Auswahl
+passen. Ohne Häkchen genügen Verbindungsketten. Bei <b>Alle</b> erzeugt
+<b>Nur Blutsverwandte</b> biologisch verbundene Gruppen; ohne dieses Häkchen werden alle
+Personen des Zeitraums gemeinsam aufgelistet, auch ohne Verwandtschaft.</p>
+<p><b>Geschwister als Gruppe</b> fasst gleich angebundene Geschwister zusammen.
+Vier Geschwister auf jeder Cousin-Seite ergeben dann eine Cousin-Gruppe mit acht Personen
+statt vieler Zweiergruppen. Die Geschwister einer Seite müssen untereinander keine Cousins
+sein. Geburtszeitraum und gewünschter Grad zwischen den Seiten gelten weiterhin.</p>
+<p><b>Berechnen</b> startet die abbrechbare Suche. Klappe Gruppen auf und doppelklicke
+auf Personen für ihre Details. Personen ohne passende Verbindung stehen separat.
+Der Zeitraum betrifft nur die Mitglieder, nicht die älteren Verbindungsahnen.
+Namensfilter, Startpersonen und Hauptnetzwerkregeln bleiben davon unabhängig.</p>
+<p>Hinter jeder gefundenen Gruppe steht <b>Als Startpersonen übernehmen</b>.
+Ein Klick ergänzt alle Mitglieder dieser Gruppe. Bereits ausgewählte Personen werden
+nicht doppelt eingefügt und behalten ihre Regeln. Anschließend kannst du die Regeln
+rechts einstellen und <b>Ahnen-Netzwerk Berechnen</b> drücken.
+Beim Wechsel zwischen den Suchreitern bleiben Suchfelder und Ergebnisse erhalten.</p>
+"""
+COMPLEX += """
+<h2>Globale Gruppensuche: Zeitfenster und Gruppenbildung</h2>
+<p><b>Personensuche</b> enthält die Reiter <b>Einzelpersonen</b> und <b>Gruppensuche</b>.
+Die Suche benötigt keine Startpersonen und übernimmt keine Namens-, Notiz- oder sonstigen
+Suchfilter des Einzelpersonen-Reiters. Die Kriterien und Ergebnisse bleiben bei einem
+Reiterwechsel erhalten. Die Kriterien gelten bis zum Schließen der Anwendung, werden jedoch
+nicht als Netzwerkregeln oder Projektzustand gespeichert.</p>
+<p>Nur Personen mit einem eingetragenen eindeutigen Geburtsjahr innerhalb der einschließlich
+geltenden Grenzen werden Gruppenmitglieder. Taufdaten, fehlende Jahre, Datumsintervalle,
+offene Grenzen wie BEF/AFT und doppelte Jahre werden ausgelassen. Ein eingetragenes ABT-,
+CAL- oder EST-Jahr wird als Jahreswert verwendet; die Suche schätzt selbst keine Jahre.
+Für Verbindungen dürfen biologische Vorfahren außerhalb des Zeitfensters benutzt werden.
+Ausgeschlossene Personen und nicht biologische Eltern-Kind-Beziehungen werden nicht verwendet.</p>
+<p>Bei <b>Alle</b> mit <b>Nur Blutsverwandte</b> passt ein Paar bei direkter biologischer
+Abstammung oder mindestens einem gemeinsamen biologischen Vorfahren. Partner allein sind
+keine Blutsverwandten. Ohne dieses Häkchen entsteht eine gemeinsame Liste sämtlicher Personen
+des Zeitraums. In den beiden speziellen Modi ist die biologische Prüfung immer aktiv.</p>
+<p><b>Cousins / Cousinen</b> Grad d verlangt zwei Zweige mit je d+1 Elternschritten.
+<b>Onkel / Neffe</b> verlangt d beziehungsweise d+1 Schritte, unabhängig von Geschlecht
+und Richtung. Es geht um genau eine Generation Versatz, nicht um Großonkel-Stufen.
+Die beiden Zweige dürfen unterhalb des gemeinsamen Vorfahren keine Person teilen:
+Bloße ältere Fortsetzungen derselben Verbindung erzeugen keine höheren Grade.
+Unabhängige weitere Wege können einen anderen Grad erfüllen. Bei <b>Bereich</b> gilt
+mindestens einer der Grade einschließlich der beiden Grenzen, maximal Grad 30.
+Jedes passende Personenpaar zählt nur einmal, unabhängig von der Anzahl seiner Wege.</p>
+<p>Ohne <b>Alle untereinander verwandt</b> werden zusammenhängende Gruppen gebildet:
+A–B und B–C können eine Gruppe ergeben, auch wenn A–C nicht passt. Mit Häkchen wird jede
+maximale Gruppe ausgegeben, in der <em>jedes</em> Paar passt. Solche Gruppen können sich
+überschneiden; ein einzelner gemeinsamer MRCA aller Mitglieder wird nicht verlangt.
+Einzelpersonen ohne passende Verbindung stehen separat. Die Gruppensuche ist weder
+eine vollständige Verbindungsmatrix noch eine automatische Änderung der Startpersonenliste.</p>
+<p><b>Als Startpersonen übernehmen</b> steht direkt hinter jeder gefundenen Gruppe.
+Die Übernahme ergänzt alle Mitglieder in einem Schritt und lässt andere Startpersonen
+sowie ihre individuellen Regeln unverändert. Duplikate – auch aus überschneidenden
+Gruppen – werden übersprungen. Neue Mitglieder erhalten die normalen Standardregeln
+(keine Vorfahren und keine Nachfahren). Die Anzahl neu hinzugefügter und bereits vorhandener
+Mitglieder wird angezeigt. Die Hauptnetzwerkberechnung startet nicht automatisch;
+dafür gilt weiterhin <b>Ahnen-Netzwerk Berechnen</b>. Eine reine Auswahl einer
+Ergebniszeile oder ein Doppelklick für Personendetails übernimmt keine ganze Gruppe.</p>
+<p><b>Geschwister als Gruppe</b> ist standardmäßig ausgeschaltet. Aktiv werden
+Geschwister mit derselben belegten biologischen Elternzuordnung und denselben passenden
+Verbindungen außerhalb ihres Geschwisterzweigs vor der Gruppenbildung als Einheit
+behandelt. Dadurch entsteht bei vier Geschwistern auf jeder Cousin-Seite eine Gruppe
+mit acht Personen statt 16 Zweierkombinationen. Mit <b>Alle untereinander verwandt</b>
+müssen die Beziehungen zwischen den Einheiten zum gewählten Grad passen; innerhalb
+einer Geschwistereinheit ist diese Bedingung aufgehoben. Eine nur für einen Geschwisterteil
+passende Verbindung wird nicht auf alle anderen übertragen. Halbgeschwister mit abweichender
+Elternzuordnung und Personen ohne belegte Eltern werden nicht pauschal zusammengelegt.
+Es werden keine zusätzlichen Personen außerhalb des Geburtszeitraums ergänzt. Bei der
+reinen Gesamtliste (Alle ohne Nur Blutsverwandte) ist die Checkbox deaktiviert.</p>
+<p>Die Berechnung läuft in einem getrennten, abbrechbaren Prozess. Ändern der Kriterien,
+Wechsel der GEDCOM-Datei und Schließen der Anwendung brechen laufende Anfragen ab;
+ein bloßer Reiterwechsel erhält die laufende Suche und vorhandene Ergebnisse.
+verspätete Ergebnisse werden verworfen. Ein Abstammungskreis ist ein expliziter Datenfehler.
+Bei mehr als 10.000 vollständig passenden Gruppen wird eine Eingrenzung verlangt und
+kein unvollständiges Ergebnis ausgegeben. Bei großen Trefferlisten werden Mitglieder
+erst beim Aufklappen einer Gruppe geladen. Spaltenbreiten sind verstellbar; Doppelklick
+auf ein Mitglied öffnet die bestehenden Personendetails.</p>
+"""

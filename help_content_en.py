@@ -29,6 +29,9 @@ The choice is remembered on this computer. Names and other GEDCOM content stay u
 including filters, results and person actions. Its title bar stays visible for restoring
 the area. Filters, table selection and column widths are retained; the freed space
 is available to the relationship view.</p>
+<p>The second button enlarges Person search, including its results, to use the full
+height of the left area. Click it again to restore the previous division. Filters,
+selection and column widths are retained.</p>
 <p>The single line below the GEDCOM filename shows import information, including the GEDCOM
 version and the current number of selected starting people.</p>
 <p>Given name, surname, birth year and GEDCOM ID can be combined. Every completed field must
@@ -36,6 +39,10 @@ match. A year prefix such as <b>19</b> finds unambiguous birth years from 1900 t
 <b>Only people with a note</b> restricts results further. <b>Reset search fields</b> clears all filters.</p>
 <p>The <b>Notes</b> column displays available text. Drag between column headings to change widths.
 Double-click a person to open their details.</p>
+<p>In person details, <b>Add to starting people</b> adds the person to the starting
+list, including when opened from a diagram. Existing starting people are not added
+twice. Afterwards, click <b>Calculate Ancestry Network</b> when needed; the currently
+open diagram is retained until you calculate again.</p>
 <p><b>Highlighted starting person – Relationships</b> shows the person selected on the right and their nearest
 relationship to the other starting people. <b>Show connection</b> displays a path through their
 nearest common ancestors, with one person per line. Common parents are grouped as a couple.
@@ -113,6 +120,14 @@ person selection for the diagram.</p>
 <p>A known baptism year may appear if a birth year is missing. Drag the interface dividers to
 change the information area's width and height.</p>
 <h2 id="rules">3. Rules for each starting person</h2>
+<p>New starting people default to <b>Ancestors: None</b> and <b>Descendants: None</b>,
+so large ancestral or descendant trees are not added automatically. MRCA search still
+finds its connecting paths independently.</p>
+<p><b>Apply to all starting people</b> copies the displayed ancestor, ancestor-depth
+and descendant settings to every starting person. <b>Reset all to defaults</b> sets
+ancestors and descendants to <b>None</b> and ancestor depth to <b>All</b>, then disables
+the depth field. MRCA and other additional rules remain unchanged. Calculation starts
+only when you click its button.</p>
 <p>These settings apply to the currently highlighted starting person. <b>All</b> includes all
 reachable biological ancestors or descendants; <b>None</b> excludes that direction.</p>
 <p><b>Mother / daughter (X)</b> starts with the mother for ancestors or daughters for descendants,
@@ -212,6 +227,10 @@ as family context. A visible edge's source can therefore differ from the origina
 results and person actions together. Active filters continue to apply while collapsed.
 Data and the current selection are not reloaded. Restoring the area returns the previous
 division of space between search and relationship information.</p>
+<p>The adjacent maximise/restore button temporarily hides the relationship view,
+giving the search filters and results the full height of the left area. The previous
+height division is saved. Search state survives switching between enlargement and
+collapse; starting-person selection and rules on the right remain available.</p>
 <p>Given name, surname, birth year and GEDCOM ID are combined with AND. Names and IDs use
 case-insensitive substring matching. Birth-year search is a prefix search on an unambiguous year
 recognised in the birth date. Ambiguous date ranges do not supply a unique search year.</p>
@@ -221,10 +240,26 @@ missing references are marked. The source is not edited.</p>
 <p>Column widths can be changed at heading boundaries. Notes wrap; row heights adapt after
 data or width changes. Reset search fields also resets the note filter. Double-click opens
 details; Add selected person includes the person in the starting list.</p>
+<p>The person dialog also offers <b>Add to starting people</b>, whether opened from
+search, layout preview, relationship diagrams or analysis diagrams. New entries
+receive the same default rules as when added from search. Existing starting people
+and their rules remain unchanged, and duplicates are prevented. The dialog stays
+open. The network and diagram are only recalculated when explicitly clicking
+<b>Calculate Ancestry Network</b>.</p>
 <p>The import line under the filename shows GEDCOM version, selected-person count, imported
 and usable person counts, ignored helper people, families, notes, media, character set and
 import-message count. The selected-person count updates when people are added or removed.</p>
 <h2 id="start">3. Individual ancestor and descendant rules</h2>
+<p>New starting people default to Ancestors=None, Descendants=None and Ancestor depth=All.
+Explicitly saved rules in existing projects are loaded unchanged; these defaults do not
+replace stored settings.</p>
+<p><b>Apply to all starting people</b> copies only the displayed ancestor, ancestor-depth
+and descendant settings to all starting people. Selection remains individual, and each
+person can be changed separately afterwards. <b>Reset all to defaults</b> overwrites
+these three settings with None/All/None for everyone. Other rules and any pinned MRCA
+connection remain intact. These explicit bulk actions do not start network calculation
+or layout. Modified rules are saved with the project. The independent MRCA computation
+and its results are unaffected.</p>
 <p>Starting people and individual rules share the upper-right row, initially about half each.
 Their vertical divider changes widths; the horizontal divider changes the row height.
 Calculate Ancestry Network stays visible below while general sibling, MRCA and partner rules scroll.</p>
@@ -660,3 +695,146 @@ independently. Addresses are never taken from genealogy data.</p>
 """
 EASY_EN += _LEGAL_HELP_EN
 COMPLEX_EN += _LEGAL_HELP_EN
+
+_RELATIVE_SEARCH_EASY_EN = """
+<h2>Relative search</h2>
+<p>Highlight a starting person on the right, then open <b>Relative search</b> on
+the left. Select a relationship and click <b>Calculate</b>. The search covers the
+entire loaded GEDCOM, independently of ancestry-network rules.</p>
+<p><b>Generation level</b> and <b>Degree</b> are separate: grandfather →
+great-grandfather → great-great-grandfather; uncle → great-uncle → great-great-uncle.
+Degree selects the collateral relationship. For uncle/aunt searches, degree 2 means
+a parent's first cousin, called a first cousin once removed in English. Degree
+is disabled for direct ancestors and descendants.</p>
+<p><b>Show both</b> includes both sexes, for example grandfather and grandmother.
+<b>Male/Female cousin</b> searches the same generation. Enable <b>Range</b> to
+search, for example, <b>from degree 4 to degree 6</b>, including both limits.</p>
+<p>Each person is listed once with available birth/baptism and death years.
+<b>Show diagram</b> draws a matching path only on click. Multiple matching degrees
+have separate diagram links. Back to results retains the list; Large view offers
+SVG/PDF export. Search can be cancelled and changes no starting people or network rules.</p>
+"""
+_RELATIVE_SEARCH_COMPLEX_EN = """
+<h2>Relative search: scope, generations and degrees</h2>
+<p>The highlighted starting person is the sole reference person. The search covers
+biological relationships throughout the loaded GEDCOM, regardless of other starting
+people, MRCA controls or network rules. Changing the reference or search controls
+invalidates old results; calculation starts only on click. Search controls belong
+to this independent view.</p>
+<p><b>Relationship</b> offers grandfather, grandmother, father, mother, son,
+daughter, uncle, aunt, niece, nephew, male cousin and female cousin. <b>Show both</b>
+includes both sexes. Unknown sex is not assigned to a category. Marital, adoptive
+and foster links do not create biological matches. Half-relatives can qualify
+through a shared biological parent.</p>
+<p><b>Generation level</b> changes generational removal independently of degree:
+grandfather → great-grandfather → great-great-grandfather, or uncle → great-uncle →
+great-great-uncle. Son/daughter extend to grandchildren and great-grandchildren.
+Up to 15 additional levels are available. For cousins this control is disabled:
+that selection means the same generation. Removed relationships can instead be
+searched using the uncle/aunt or nephew/niece categories.</p>
+<p><b>Degree</b> follows cousin degree and the German avuncular convention,
+not civil-law distance. Cousin degree 1 means first cousin. Uncle/aunt degree 1
+means a parent's sibling; degree 2 means a parent's first cousin (first cousin
+once removed). Generation level independently increases the removal. Results use
+normal English terms such as first cousin once removed. Degree and range are
+disabled for direct ancestors and descendants. Degrees 1 through 30 are available.</p>
+<p><b>Range</b> enables <b>To degree</b> and changes the lower caption to
+<b>From degree</b>. Both endpoints are included; generation level stays fixed.
+The upper endpoint cannot be below the lower one. Without Range, exactly one
+degree is searched.</p>
+<p>The algorithm requires actual biological paths of the specified lengths.
+The two branches may share no person below the common ancestor. Mere older
+continuations of an already shared branch therefore do not create additional
+matches. Other independent paths can qualify the same person at additional
+degrees even when a closer relationship exists. One witness per person and
+degree is retained; no full path matrix is generated.</p>
+<p>Results are grouped by person. Names and life years remain GEDCOM data; ~ denotes
+a known baptism year when no birth year exists. Each underlined matching relationship
+has its own diagram link. The diagram uses that stored witness, groups suitable common
+parent pairs and adds no extra ancestors. It is generated only on click, with layout
+cancellation, large view, person details, SVG and single-page PDF export.</p>
+<p>The search uses a separate cancellable process. Cancellation is latched and late
+results from obsolete requests are ignored. No matches is a normal result. Biological
+ancestry cycles are reported as data errors. GEDCOM data, network rules and the starting
+list remain unchanged.</p>
+"""
+EASY_EN += _RELATIVE_SEARCH_EASY_EN
+COMPLEX_EN += _RELATIVE_SEARCH_COMPLEX_EN
+
+EASY_EN += """
+<h2>Global Group search</h2>
+<p>In <b>Person search</b>, switch between the <b>Individuals</b> and <b>Group search</b>
+tabs. Group search works independently of starting people. Choose a birth-year range
+and <b>All</b>, <b>Cousins</b> or <b>Uncle / nephew</b>.
+The latter includes aunts and nieces.</p>
+<p>For cousins and uncle/nephew, select one degree or use <b>Range</b> to include,
+for example, degrees 3 through 5. Both endpoints are included. Uncle/nephew means
+one generation removed; German degree 2 means a parent's first cousin.</p>
+<p><b>All members mutually related</b> requires every pair in a group to match the criteria.
+Without it, connection chains are sufficient. In <b>All</b>, <b>Blood relatives only</b>
+forms biologically connected groups. Turn it off to list everyone in the range together,
+even when unrelated.</p>
+<p><b>Group siblings together</b> combines siblings with equivalent connections.
+Four siblings on each cousin side then form one cousin group of eight people instead
+of many pairs. Siblings on one side need not be cousins of each other. The birth-year
+range and requested degree between sides still apply.</p>
+<p><b>Calculate</b> starts the cancellable search. Expand groups and double-click members
+for details. People without matching relationships are listed separately. The year range
+limits members, not older connecting ancestors. Name filters, starting people and main
+network rules remain independent.</p>
+<p><b>Use as starting people</b> appears next to every found group. One click adds
+all members of that group. Existing starting people are not duplicated and retain
+their rules. You can then adjust rules on the right and press <b>Calculate Ancestry
+Network</b>. Switching between search tabs preserves filters and results.</p>
+"""
+COMPLEX_EN += """
+<h2>Global Group search: birth cohorts and grouping</h2>
+<p><b>Person search</b> contains <b>Individuals</b> and <b>Group search</b> tabs.
+No starting people are required; name, note and other Individuals filters do not apply
+to Group search. Switching tabs preserves criteria and results. Group criteria are
+retained for this application session, not stored as network rules or project state.</p>
+<p>Only recorded, unambiguous birth years within the inclusive range qualify people as
+members. Baptism dates, missing years, date intervals, open bounds such as BEF/AFT and
+dual years are omitted. A recorded ABT, CAL or EST year is used as a year value; the search
+does not infer dates. Biological connecting ancestors outside the range remain available.
+Excluded people and nonbiological parent-child relationships are not used.</p>
+<p>In <b>All</b> with <b>Blood relatives only</b>, a pair matches if one biologically
+descends from the other or they share a biological ancestor. A partnership alone does not
+qualify. Without this checkbox everyone in the range is listed together. The two specific
+relationship modes always use biological relationships.</p>
+<p><b>Cousins</b> of degree d require two branches of d+1 parent steps each.
+<b>Uncle / nephew</b> requires d versus d+1 steps, regardless of sex and direction:
+exactly one generation removed, not great-uncle levels. Degrees follow the German convention;
+degree 2 means first cousin once removed. The branches must share no person below the common
+ancestor. Mere older continuations of the same connection therefore do not create higher
+degrees; independent additional paths may qualify at another degree. <b>Range</b> accepts
+any degree between the inclusive endpoints, up to 30. A matching pair counts only once,
+regardless of the number of paths.</p>
+<p>Without <b>All members mutually related</b>, connected components are returned: A–B and B–C
+may form a group even when A–C does not match. With it, every maximal group in which every
+pair matches is returned. Groups can overlap; a single MRCA shared by everyone is not
+required. Unmatched people are listed separately. Group search is neither a complete
+connection matrix nor an automatic change to the starting list.</p>
+<p><b>Use as starting people</b> appears directly next to each found group. It adds
+all group members in one operation while preserving other starting people and their
+individual rules. Duplicates, including members of overlapping groups, are skipped.
+New members receive the usual defaults (no ancestors and no descendants). The number
+of newly added and already present members is displayed. The main network calculation
+does not start automatically; use <b>Calculate Ancestry Network</b> afterwards.
+Simply selecting a result row or opening person details does not adopt the entire group.</p>
+<p><b>Group siblings together</b> is off by default. When enabled, siblings with the
+same recorded biological parents and the same matching connections outside their sibling
+branch are treated as one unit before group enumeration. Four siblings on each cousin side
+thus form one group of eight people instead of 16 pair combinations. With <b>All members mutually related</b>, relationships between units must match the requested degree; this rule
+does not apply within a sibling unit. A connection unique to one sibling is never attributed
+to the others. Half-siblings with different recorded parents and people with no recorded
+parents are not indiscriminately combined. No extra people outside the birth-year range
+are added. In the unrestricted list (All without Blood relatives only), this option is disabled.</p>
+<p>The search uses a separate cancellable process. Criteria changes, GEDCOM replacement
+and closing the application cancel pending requests and discard obsolete replies.
+Simply switching tabs preserves the running search and its results. Biological
+ancestry cycles are explicit data errors. More than 10,000 pairwise matching groups requires
+a narrower search, with no incomplete result returned. Large results load group members
+only when a group is expanded. Column widths are adjustable;
+double-clicking a member opens the existing person details.</p>
+"""

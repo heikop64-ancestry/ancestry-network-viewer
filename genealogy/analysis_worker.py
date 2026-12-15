@@ -18,12 +18,17 @@ def main():
         from i18n import set_language
         from .ancestry_analysis import analyze_ancestry, analyze_circles, ancestor_paths
         from .kinship import KinshipIndex
+        from .relative_search import search_relationship_paths, search_relatives
+        from .person_groups import find_person_groups
         with (directory / 'input.pickle').open('rb') as stream:
             request, language = pickle.load(stream)
         set_language(language)
         functions = {'summary': analyze_ancestry, 'circles': analyze_circles,
                      'paths': ancestor_paths,
-                     'relationships': lambda doc, starts: KinshipIndex(doc).connection_catalog(starts)}
+                     'relationships': lambda doc, starts: KinshipIndex(doc).connection_catalog(starts),
+                     'relative_paths': search_relationship_paths,
+                     'relatives': search_relatives,
+                     'person_groups': find_person_groups}
         result = functions[request['kind']](*request['args'])
         pending = directory / 'result.pending'
         with pending.open('wb') as stream:

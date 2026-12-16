@@ -875,3 +875,7 @@ COMPLEX_EN += _LARGE_SEARCH_HELP
 _RELATIONSHIP_MAX_HELP = '<p>The maximize button at the top right of the highlighted starting person’s relationship panel directly uses the full height on the left. Person search is temporarily hidden. Clicking again restores the previous split and search state; results and rules are retained.</p>'
 EASY_EN += _RELATIONSHIP_MAX_HELP
 COMPLEX_EN += _RELATIONSHIP_MAX_HELP
+
+_NOTE_PLACE_SEARCH_HELP = '<h2>Search notes and places</h2><p>In Person search, <b>Notes</b> searches personal note text, including linked GEDCOM notes. <b>Place</b> searches birth and death places and other personal event places, including baptism, burial and residence. A text fragment is sufficient; matching is case-insensitive. Both fields are AND-combined with all other populated search fields. “Only people with notes” remains available as an additional filter. Resetting search fields clears these fields too. Changing the interface language preserves search terms.</p>'
+EASY_EN += _NOTE_PLACE_SEARCH_HELP
+COMPLEX_EN += _NOTE_PLACE_SEARCH_HELP

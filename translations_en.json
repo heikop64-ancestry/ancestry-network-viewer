@@ -892,5 +892,12 @@
   "Der Suchraum der vollständigen Verbindungsmatrix ist zu groß. Bitte „Vollständige Verbindungsmatrix“ ausschalten; die reduzierte Ansicht ermittelt die kürzesten unabhängigen Verbindungen direkt.": "The search space for the complete connection matrix is too large. Please disable “Complete connection matrix”; the reduced view finds the shortest independent connections directly.",
   "Für die Verbindungssuche war nicht genügend Arbeitsspeicher verfügbar. Bitte die vollständige Verbindungsmatrix ausschalten.": "Not enough memory was available for the connection search. Please disable the complete connection matrix.",
   "Vorherige Größe der Beziehungsansicht wiederherstellen": "Restore the previous size of the relationship view",
-  "Beziehungsansicht auf die ganze Höhe des linken Bereichs vergrößern": "Enlarge the relationship view to the full height of the left area"
+  "Beziehungsansicht auf die ganze Höhe des linken Bereichs vergrößern": "Enlarge the relationship view to the full height of the left area",
+  "Ort": "Place",
+  "Ort:": "Place:",
+  "Notizen:": "Notes:",
+  "Text in Notizen suchen": "Search note text",
+  "Geburts-, Tauf-, Sterbeort …": "Birth, baptism, death place …",
+  "Sucht einen Textteil in den Notizen der Person, einschließlich verknüpfter GEDCOM-Notizen. Groß-/Kleinschreibung wird ignoriert.": "Finds text within the person’s notes, including linked GEDCOM notes. The search is case-insensitive.",
+  "Sucht einen Textteil in Geburts-, Sterbe- und weiteren persönlichen Ereignisorten, etwa Taufe, Bestattung oder Wohnort. Groß-/Kleinschreibung wird ignoriert.": "Finds text in birth, death and other personal event places, including baptism, burial or residence. The search is case-insensitive."
 }

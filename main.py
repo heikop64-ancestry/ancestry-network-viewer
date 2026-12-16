@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, 
 from PySide6.QtWidgets import QCheckBox, QTableWidget, QTableWidgetItem, QColorDialog
 from gedcom import import_gedcom
 from gedcom.importer import _joined_text
-from search_filters import matches_person
+from search_filters import matches_person, person_places
 from genealogy.exclusions import excluded_person_xrefs
 from genealogy.start_rules import StartPersonRules, calculate_multiple_start_persons
 from genealogy.siblings import SiblingSettings, calculate_siblings
@@ -176,11 +176,13 @@ class PeopleTableModel(QAbstractTableModel):
         super().__init__()
         self.people = list(people or [])
         self.note_texts = {}
+        self.place_texts = {}
         self.note_records = ()
     def set_people(self, people, note_records=()):
         self.beginResetModel()
         self.people = sorted(people, key=lambda p: (p.name.casefold(), p.xref))
         self.note_records = tuple(note_records)
+        self.place_texts = {p.xref: person_places(p) for p in self.people}
         self.refresh_note_texts()
         self.endResetModel()
     def refresh_note_texts(self):
@@ -1430,7 +1432,7 @@ class PersonFilterProxy(QSortFilterProxyModel):
     """All nonempty criteria are AND-combined."""
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.criteria = {"given": "", "surname": "", "year": "", "xref": ""}
+        self.criteria = {"given": "", "surname": "", "year": "", "xref": "", "notes": "", "place": ""}
         self.notes_only = False
 
     def set_criterion(self, field, value):
@@ -1441,7 +1443,8 @@ class PersonFilterProxy(QSortFilterProxyModel):
         model = self.sourceModel()
         person = model.person_at(source_row)
         return ((not self.notes_only or bool(model.notes_for(person).strip()))
-                and matches_person(person, **self.criteria))
+                and matches_person(person, **self.criteria, note_text=model.notes_for(person),
+                                   place_text=model.place_texts.get(person.xref)))
 
 
 class CalculationWorkerSignals(QObject):
@@ -2129,10 +2132,16 @@ class MainWindow(QMainWindow):
             ("surname", tr('Nachname'), tr('z. B. Muster')),
             ("year", tr('Geburtsjahr'), tr('z. B. 19 für 1900–1999')),
             ("xref", "GEDCOM-ID", tr('z. B. I123')),
+            ("notes", tr('Notizen'), tr('Text in Notizen suchen')),
+            ("place", tr('Ort'), tr('Geburts-, Tauf-, Sterbeort …')),
         ):
             edit = QLineEdit()
             edit.setMinimumWidth(50)
             edit.setPlaceholderText(placeholder)
+            if field == 'notes':
+                edit.setToolTip(tr('Sucht einen Textteil in den Notizen der Person, einschließlich verknüpfter GEDCOM-Notizen. Groß-/Kleinschreibung wird ignoriert.'))
+            elif field == 'place':
+                edit.setToolTip(tr('Sucht einen Textteil in Geburts-, Sterbe- und weiteren persönlichen Ereignisorten, etwa Taufe, Bestattung oder Wohnort. Groß-/Kleinschreibung wird ignoriert.'))
             edit.textChanged.connect(lambda value, key=field: self._change_filter(key, value))
             filter_layout.addRow(label + ":", edit)
             self.search_fields[field] = edit
@@ -2620,7 +2629,20 @@ class MainWindow(QMainWindow):
         else:
             self.search_panel.setMaximumHeight(16777215)
             self.search_panel.layout().activate()
-            splitter.setSizes(getattr(self, '_expanded_search_sizes', [500, 220]))
+            sizes = list(getattr(self, '_expanded_search_sizes', [500, 220]))
+            splitter.setSizes(sizes)
+            def restore_search_height():
+                if (not self.search_panel.collapse_button.isChecked()
+                        and not self.search_panel.maximize_button.isChecked()
+                        and not self.relationship_group.maximize_button.isChecked()):
+                    # The scroll area's viewport may still have the collapsed
+                    # pane's height. Restore the splitter's content minimum
+                    # before applying the saved division.
+                    splitter.resize(splitter.width(), max(
+                        self.relationship_scroll.viewport().height(),
+                        splitter.minimumSizeHint().height()))
+                    splitter.setSizes(sizes)
+            QTimer.singleShot(0, restore_search_height)
         self.search_panel.updateGeometry()
 
     def _maximize_search_panel(self, maximized):
@@ -2667,7 +2689,7 @@ class MainWindow(QMainWindow):
             edit.blockSignals(True)
             edit.clear()
             edit.blockSignals(False)
-        self.proxy.criteria = {"given": "", "surname": "", "year": "", "xref": ""}
+        self.proxy.criteria = {field: "" for field in self.search_fields}
         self.notes_only_checkbox.blockSignals(True)
         self.notes_only_checkbox.setChecked(False)
         self.notes_only_checkbox.blockSignals(False)

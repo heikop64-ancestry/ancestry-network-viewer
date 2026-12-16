@@ -9,3 +9,4 @@ Update: focused MRCA branch guidance and simplified window title.
 Update: clipboard exports in five relationship tabs; 348 tests passed.
 Update: robust short Windows paths for Qt startup; affected installation retested.
 Local correction test: large MRCA groups and relationship panel; 359 tests passed.
+Update: notes and place search, bilingual help; 362 tests passed.

@@ -1042,3 +1042,7 @@ COMPLEX += _LARGE_SEARCH_HELP
 _RELATIONSHIP_MAX_HELP = '<p>Das Vergrößern-Symbol oben rechts im Rahmen „Markierte Startperson – Beziehungen“ nutzt direkt die ganze Höhe links. Die Personensuche wird vorübergehend ausgeblendet. Erneutes Klicken stellt die vorherige Aufteilung und den Zustand der Suche wieder her; Ergebnisse und Regeln bleiben erhalten.</p>'
 EASY += _RELATIONSHIP_MAX_HELP
 COMPLEX += _RELATIONSHIP_MAX_HELP
+
+_NOTE_PLACE_SEARCH_HELP = '<h2>Nach Notizen und Orten suchen</h2><p>In der Personensuche durchsucht <b>Notizen</b> die Notiztexte der Person, auch verknüpfte GEDCOM-Notizen. <b>Ort</b> durchsucht Geburts- und Sterbeorte sowie weitere persönliche Ereignisorte, etwa Taufe, Bestattung und Wohnort. Ein Teil des Textes genügt; Groß-/Kleinschreibung wird ignoriert. Beide Felder werden mit allen anderen ausgefüllten Suchfeldern UND-verknüpft. „Nur Personen mit Notiz“ bleibt als zusätzlicher Filter nutzbar. „Suchfelder zurücksetzen“ leert auch die beiden neuen Felder. Ein Sprachwechsel behält die Suchbegriffe bei.</p>'
+EASY += _NOTE_PLACE_SEARCH_HELP
+COMPLEX += _NOTE_PLACE_SEARCH_HELP

@@ -117,3 +117,23 @@ independent end-to-end background check in approximately8–10 seconds.
 Final application suite for this update: **359 passed**, no
 failures or skips. This update continues the public GitHub history after51533dd.
 Only the explicitly selected public source files and approved examples are included.
+
+## Neue Suchfelder / New search fields
+
+Personensuche enthält jetzt Notizen und Ort. Teiltextsuche ohne Groß-/Kleinschreibung,
+UND-verknüpft mit den bestehenden Filtern. Verknüpfte GEDCOM-Notizen werden aufgelöst;
+Orte umfassen Geburt, Tod und weitere persönliche Ereignisse wie Taufe, Bestattung und
+Wohnort. Reset leert alle Felder; Sprachwechsel bewahrt die Suchbegriffe. Ortsangaben
+werden beim Import indexiert. Suchbegriffe verändern keine GEDCOM-Daten.
+Tooltips sowie Easy-/Complex-Hilfe sind auf Deutsch und Englisch angepasst.
+
+Person search now includes Notes and Place, with case-insensitive substring matching
+AND-combined with existing filters. Linked GEDCOM notes are resolved. Places include
+birth, death and other personal events such as baptism, burial and residence. Reset
+clears every field; language changes preserve search terms. Place text is indexed on
+import. GEDCOM data is not changed. Tooltips and both help variants are bilingual.
+
+Final source-release validation: **362 tests passed**, no failures or skips,
+using the existing Windows/Python3.12 environment. The full suite includes regression
+coverage for shared notes, personal event places, combined filters, reset, translation
+and unchanged source data. No fresh-machine installation was repeated.

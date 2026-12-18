@@ -879,3 +879,7 @@ COMPLEX_EN += _RELATIONSHIP_MAX_HELP
 _NOTE_PLACE_SEARCH_HELP = '<h2>Search notes and places</h2><p>In Person search, <b>Notes</b> searches personal note text, including linked GEDCOM notes. <b>Place</b> searches birth and death places and other personal event places, including baptism, burial and residence. A text fragment is sufficient; matching is case-insensitive. Both fields are AND-combined with all other populated search fields. “Only people with notes” remains available as an additional filter. Resetting search fields clears these fields too. Changing the interface language preserves search terms.</p>'
 EASY_EN += _NOTE_PLACE_SEARCH_HELP
 COMPLEX_EN += _NOTE_PLACE_SEARCH_HELP
+
+_LARGE_PDF_HELP = '<h2>Very large PDF drawings</h2><p>PDF export remains on one page. Very large drawings are uniformly reduced so that neither page dimension exceeds 14,400 PDF points, allowing common PDF viewers to display the entire page. Text, lines and boxes remain vector graphics and can be zoomed. Routes, dots and boxes outside the reported canvas are included in the page bounds. Small drawings retain their scale. Preview geometry and the actual layout are unchanged.</p>'
+EASY_EN += _LARGE_PDF_HELP
+COMPLEX_EN += _LARGE_PDF_HELP

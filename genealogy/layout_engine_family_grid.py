@@ -10,6 +10,7 @@ from i18n import tr
 
 from collections import defaultdict
 from dataclasses import replace
+from itertools import groupby
 import heapq
 import json
 import subprocess
@@ -1346,9 +1347,73 @@ def _place_adjacent_extra_partners(layout, rects, paths, gap, canvas_right):
             break
 
 
+def _compact_leaf_siblings(layout, rects, ranks, family_meta, hub_points, gap):
+    """Close wide gaps in a row of terminal siblings before routing."""
+    incident = defaultdict(list)
+    for edge in layout.edges:
+        incident[edge.source_xref].append(edge)
+        incident[edge.target_xref].append(edge)
+    child_hubs = {child: hub for hub, _, _, children in family_meta
+                  if hub in hub_points for child in children}
+    families = {}
+    for child in child_hubs:
+        edges = incident[child]
+        if not edges or any(edge.target_xref != child or not edge.family_xref
+                            or edge.relationship_type != "biological_parent_child"
+                            for edge in edges):
+            continue
+        family_ids = {edge.family_xref for edge in edges}
+        if len(family_ids) == 1:
+            parents = tuple(sorted({edge.source_xref for edge in edges}))
+            families[child] = (edges[0].family_xref, parents, child_hubs[child])
+
+    def center(xref):
+        rect = rects[xref]
+        return rect.x + rect.width / 2.0
+
+    def move_toward(child, neighbor, hub_x, direction):
+        rect, other = rects[child], rects[neighbor]
+        if direction == 1:
+            candidate = min(other.x - gap - rect.width, hub_x - rect.width / 2.0)
+        else:
+            candidate = max(other.x + other.width + gap, hub_x - rect.width / 2.0)
+        # Skip normal spacing and keep each child on its side of the hub.
+        if direction * (candidate - rect.x) < gap:
+            return False
+        left, right = min(candidate, rect.x), max(candidate, rect.x) + rect.width
+        if any(pid != child
+               and max(rect.y, obstacle.y) < min(rect.y + rect.height, obstacle.y + obstacle.height)
+               and left - gap + 0.01 < obstacle.x + obstacle.width
+               and obstacle.x < right + gap - 0.01
+               for pid, obstacle in rects.items()):
+            return False
+        rects[child] = replace(rect, x=candidate)
+        return True
+
+    rows = defaultdict(list)
+    for xref in rects:
+        rows[ranks.get(xref, 0)].append(xref)
+    moved = False
+    for row in rows.values():
+        row.sort(key=lambda pid: (rects[pid].x, pid))
+        for family, members in groupby(row, key=families.get):
+            if family is None:
+                continue
+            siblings = list(members)
+            if len(siblings) < 2:
+                continue
+            hub_x = hub_points[family[2]].x
+            anchor = min(range(len(siblings)), key=lambda i: abs(center(siblings[i]) - hub_x))
+            for i in range(anchor - 1, -1, -1):
+                moved |= move_toward(siblings[i], siblings[i + 1], hub_x, 1)
+            for i in range(anchor + 1, len(siblings)):
+                moved |= move_toward(siblings[i], siblings[i - 1], hub_x, -1)
+    return moved
+
+
 def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                              _gap_y_override=None, _placement_pass=0,
-                             _fast_attempt=False) -> LayoutResult:
+                             _fast_attempt=False, _compact_siblings=True) -> LayoutResult:
     if not layout.nodes:
         return LayoutResult((), (), 0.0, 0.0)
 
@@ -1597,6 +1662,10 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
             rects[xref] = LayoutRect(center_x - min_x - width / 2.0,
                                      max_y - center_y - height / 2.0,
                                      width, height)
+
+    compacted = _compact_siblings and _compact_leaf_siblings(
+        layout, rects, ranks, family_meta, hub_points, gap_x,
+    )
 
     # Keep the single graphviz family connector as the canonical marriage /
     # partnership junction. Moving it after layout would detach child routes
@@ -2121,6 +2190,13 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
             tr('{0} vorläufige Graphviz-Kinderwege wurden durch regelgeprüfte Familienknoten-Routen ersetzt.', f'{graphviz_detour_count}')
         )
     if graphviz_fallback_count or partner_route_fallback_count:
+        if compacted:
+            # The original placement keeps the exact same routing budget.
+            return layout_graph_family_grid(
+                layout, _gap_x_override=_gap_x_override, _gap_y_override=_gap_y_override,
+                _placement_pass=_placement_pass, _fast_attempt=_fast_attempt,
+                _compact_siblings=False,
+            )
         # Provisional Graphviz routes are never returned. Retry the complete
         # placement with both wider cohort rows and more vertical lane space.
         # A child-route failure is often caused by a saturated generation
@@ -2145,6 +2221,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                 else gap_y
             ),
             _placement_pass=_placement_pass + 1,
+            _compact_siblings=_compact_siblings,
         )
     return LayoutResult(
         tuple(sorted(rects.items())), routes, canvas_width, canvas_height,

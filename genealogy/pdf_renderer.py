@@ -4,8 +4,8 @@ from i18n import tr
 
 from pathlib import Path
 
-from PySide6.QtCore import QSizeF, Qt
-from PySide6.QtGui import QColor, QFont, QPageSize, QPainter, QPdfWriter, QPen, QBrush
+from PySide6.QtCore import QSizeF, QMarginsF, Qt
+from PySide6.QtGui import QColor, QFont, QPageSize, QPageLayout, QPainter, QPdfWriter, QPen, QBrush
 
 from .layout_model import LayoutInput, LayoutResult
 from .route_rendering import (mrca_partner_segment_styles, mrca_route_edge_ids,
@@ -30,21 +30,37 @@ def write_pdf(path: str | Path, layout: LayoutInput, geometry: LayoutResult,
         layout, geometry
     )
     partner_segments = partnership_route_segment_keys(layout, geometry)
-    routed_height = max(geometry.canvas_height,
-                        max((max(first.y, second.y) for _c, _d, first, second, _ids
-                             in segments), default=0.0))
+    points = visible_connection_points(layout, geometry, segments=segments)
+    padding = max(layout.options.child_edge_width, layout.options.partner_edge_width,
+                  3.0, layout.options.junction_point_diameter) / 2.0
+    xs = [0.0, geometry.canvas_width]
+    ys = [0.0, geometry.canvas_height]
+    for _xref, rect in geometry.node_rects:
+        xs.extend((rect.x - padding, rect.x + rect.width + padding))
+        ys.extend((rect.y - padding, rect.y + rect.height + padding))
+    for _color, _dashed, first, second, _ids in segments:
+        xs.extend((first.x - padding, first.x + padding, second.x - padding, second.x + padding))
+        ys.extend((first.y - padding, first.y + padding, second.y - padding, second.y + padding))
+    for point in points:
+        xs.extend((point.x - padding, point.x + padding))
+        ys.extend((point.y - padding, point.y + padding))
+    left, top = min(xs), min(ys)
     # The genealogy is one continuous drawing, so export it to one custom
-    # page rather than splitting it into tiles. Keep the layout's point scale.
-    page_width = max(100.0, geometry.canvas_width + 40.0)
-    page_height = max(100.0, routed_height + 40.0)
-    writer.setPageSize(QPageSize(QSizeF(page_width, page_height), QPageSize.Point))
+    # page rather than splitting it into tiles. PDF 1.4 viewers commonly cap
+    # page coordinates at 14,400 pt. Uniformly scale larger vector drawings.
+    page_width = max(100.0, max(xs) - left + 40.0)
+    page_height = max(100.0, max(ys) - top + 40.0)
+    scale = min(1.0, 14400.0 / max(page_width, page_height))
+    writer.setPageSize(QPageSize(QSizeF(page_width * scale, page_height * scale), QPageSize.Point))
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout.Point)
     painter = QPainter(writer)
     painter.setRenderHint(QPainter.Antialiasing)
     nodes = {node.xref: node for node in layout.nodes}
     rects = dict(geometry.node_rects)
     margin = 20.0
     painter.save()
-    painter.translate(margin, margin)
+    painter.scale(scale, scale)
+    painter.translate(margin - left, margin - top)
     for color, dashed, first, second, edge_ids in segments:
         segment_key = tuple(sorted((
             (round(first.x, 3), round(first.y, 3)),
@@ -82,8 +98,7 @@ def write_pdf(path: str | Path, layout: LayoutInput, geometry: LayoutResult,
     painter.setPen(Qt.NoPen)
     painter.setBrush(QBrush(QColor("#000000")))
     point_diameter = layout.options.junction_point_diameter
-    for point in visible_connection_points(layout, geometry,
-                                          segments=segments):
+    for point in points:
         radius = point_diameter / 2.0
         painter.drawEllipse(point.x - radius, point.y - radius,
                             point_diameter, point_diameter)

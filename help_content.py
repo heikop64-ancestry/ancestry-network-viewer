@@ -1046,3 +1046,7 @@ COMPLEX += _RELATIONSHIP_MAX_HELP
 _NOTE_PLACE_SEARCH_HELP = '<h2>Nach Notizen und Orten suchen</h2><p>In der Personensuche durchsucht <b>Notizen</b> die Notiztexte der Person, auch verknüpfte GEDCOM-Notizen. <b>Ort</b> durchsucht Geburts- und Sterbeorte sowie weitere persönliche Ereignisorte, etwa Taufe, Bestattung und Wohnort. Ein Teil des Textes genügt; Groß-/Kleinschreibung wird ignoriert. Beide Felder werden mit allen anderen ausgefüllten Suchfeldern UND-verknüpft. „Nur Personen mit Notiz“ bleibt als zusätzlicher Filter nutzbar. „Suchfelder zurücksetzen“ leert auch die beiden neuen Felder. Ein Sprachwechsel behält die Suchbegriffe bei.</p>'
 EASY += _NOTE_PLACE_SEARCH_HELP
 COMPLEX += _NOTE_PLACE_SEARCH_HELP
+
+_LARGE_PDF_HELP = '<h2>Sehr große PDF-Grafiken</h2><p>Der PDF-Export bleibt einseitig. Sehr große Zeichnungen werden proportional so verkleinert, dass keine Seitenkante mehr als 14.400 PDF-Punkte beträgt. Dadurch können übliche PDF-Anzeigeprogramme die ganze Seite anzeigen. Texte, Linien und Boxen bleiben Vektorgrafik und lassen sich weiter vergrößern. Auch außerhalb der gemeldeten Zeichenfläche liegende Routen, Punkte und Boxen werden für die Seitengrenzen berücksichtigt. Kleine Zeichnungen behalten ihren Maßstab. Die Vorschau und das eigentliche Layout werden dabei nicht verändert.</p>'
+EASY += _LARGE_PDF_HELP
+COMPLEX += _LARGE_PDF_HELP

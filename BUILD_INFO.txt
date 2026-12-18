@@ -10,3 +10,4 @@ Update: clipboard exports in five relationship tabs; 348 tests passed.
 Update: robust short Windows paths for Qt startup; affected installation retested.
 Local correction test: large MRCA groups and relationship panel; 359 tests passed.
 Update: notes and place search, bilingual help; 362 tests passed.
+Update 2026.12.18.6: sibling placement and large single-page PDF export.

@@ -137,3 +137,20 @@ Final source-release validation: **362 tests passed**, no failures or skips,
 using the existing Windows/Python3.12 environment. The full suite includes regression
 coverage for shared notes, personal event places, combined filters, reset, translation
 and unchanged source data. No fresh-machine installation was repeated.
+
+## Kompaktere Geschwister und große PDFs / Sibling spacing and large PDFs
+
+Geschwister ohne weitere sichtbare Verbindungen rücken auf derselben Ebene bei
+großen freien Lücken zusammen. Die bestehenden Kollisionsprüfungen prüfen alle
+Routen. Schlägt eine Prüfung fehl, wird die ursprüngliche Platzierung erneut
+verwendet. Der PDF-Export passt große Zeichnungen proportional auf eine Vektorseite
+mit höchstens 14.400 Punkten pro Seitenkante ein.
+
+Siblings without other visible connections are moved closer together on the same
+row when a wide gap is clear. The existing collision checks cover every route.
+If routing fails, the original placement is retried. Large drawings are scaled
+proportionally onto one vector PDF page with a maximum side of 14,400 points.
+
+The focused layout, routing and PDF suite passed 29 tests. The broader suite
+passed 369 of 370 tests. The intermittent relationship-pane size restoration
+test also failed when rerun against the unchanged baseline.

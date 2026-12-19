@@ -98,6 +98,12 @@ class LayoutOptions:
     junction_point_diameter: float = 4.4
     adjacent_extra_partners: bool = False
     mrca_node_fill: str = "#fff2cc"
+    indexed_routing: bool = False
+    font_ratio: float = 1.0
+
+    @property
+    def font_size_pt(self) -> float:
+        return 9.0 * self.node_scale * self.font_ratio
 
     def __post_init__(self) -> None:
         if self.engine not in {
@@ -123,6 +129,8 @@ class LayoutOptions:
             raise ValueError(tr('Minimaler Generationenabstand darf den maximalen nicht überschreiten'))
         if not 0.5 <= self.node_scale <= 3.0:
             raise ValueError(tr('Knotengröße muss zwischen 0,5 und 3,0 liegen'))
+        if not math.isfinite(self.font_ratio) or not 0.5 <= self.font_ratio <= 2.0:
+            raise ValueError(tr('Schriftfaktor muss zwischen 0,5 und 2,0 liegen'))
         if not 1.0 <= self.junction_point_diameter <= 20.0:
             raise ValueError(tr('Knotenpunktgröße muss zwischen 1 und 20 pt liegen'))
         for name in ("child_edge_color", "partner_edge_color", "mrca_edge_color",
@@ -202,4 +210,7 @@ class LayoutResult:
     visible_segments: tuple[tuple[str, bool, LayoutPoint, LayoutPoint,
                                   tuple[str, ...]], ...] = ()
     junction_points: tuple[LayoutPoint, ...] = ()
+    # Wall-clock time of each routing pass, excluding person placement.
+    # Runtime measurements are metadata, not part of geometry equality.
+    routing_attempt_seconds: tuple[float, ...] = field(default=(), compare=False)
 

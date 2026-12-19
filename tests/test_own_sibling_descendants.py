@@ -112,6 +112,39 @@ def test_worker_uses_each_individual_scope_without_extra_gui_parameters(window):
     assert 'Nachfahren eigener Geschwister: je Startperson' in result[0][-1]
 
 
+def test_sibling_limit_controls_and_project_restore(window):
+    from types import SimpleNamespace
+    doc = sibling_family()
+    window._apply_document(doc, None, ['a'])
+    combo = window.sibling_boundary_combo
+    assert [combo.itemData(i) for i in range(combo.count())] == [*range(-1, -11, -1), 'all']
+    window.sibling_before_combo.setCurrentIndex(window.sibling_before_combo.findData('partnered'))
+    window.sibling_after_combo.setCurrentIndex(window.sibling_after_combo.findData('all'))
+    combo.setCurrentIndex(combo.findData('all'))
+    assert not window.sibling_before_combo.isEnabled()
+    assert not window.sibling_before_label.isEnabled()
+    assert window.sibling_after_combo.isEnabled()
+    assert window.sibling_settings.before_mode == 'partnered'
+    assert window.sibling_settings.after_mode == 'all'
+    saved = {}
+    window.project_manager = SimpleNamespace(project_name='Test', manifest={},
+                                            update_state=lambda **state: saved.update(state))
+    window.save_project(show_message=False, check_daily_backup=False)
+    window._apply_document(doc, None, ['a'], saved['start_person_rules'], saved['global_settings'])
+    assert combo.currentData() == 'all'
+    assert not window.sibling_before_combo.isEnabled()
+    combo.setCurrentIndex(combo.findData(-10))
+    assert window.sibling_before_combo.isEnabled()
+    assert window.sibling_before_combo.currentData() == 'partnered'
+    assert window.sibling_settings.generation_boundary == -10
+    window.save_project(show_message=False, check_daily_backup=False)
+    window._apply_document(doc, None, ['a'], saved['start_person_rules'], saved['global_settings'])
+    assert combo.currentData() == -10
+    assert window.sibling_before_combo.isEnabled()
+    window.project_manager = None
+    window._project_dirty = False
+
+
 def test_explanations_and_live_translation_cover_the_inherited_rule(window):
     from help_content import EASY, COMPLEX
     from help_content_en import EASY_EN, COMPLEX_EN
@@ -129,3 +162,66 @@ def test_explanations_and_live_translation_cover_the_inherited_rule(window):
         plain = ' '.join(text.split())
         assert 'descendant rule' in plain and 'own siblings' in plain
         assert 'no children' in plain and 'daughters' in plain and 'sons' in plain
+
+
+@pytest.mark.parametrize('scope, expected', [('X',{'daughter_partner'}),('Y',{'son_partner'}),(True,{'daughter_partner','son_partner'}),(False,set())])
+def test_own_sibling_descendant_partners_respect_individual_scope(scope, expected):
+    doc = sibling_family()
+    for child in ('daughter','son'):
+        partner = child + '_partner'
+        doc.people[partner] = Person(partner, name=partner)
+        doc.families[partner] = Family(partner, husband_xref=child,wife_xref=partner)
+    base = calculate_multiple_start_persons(doc,[StartPersonRules('a',descendants=scope)])
+    off = calculate_siblings(doc,base,SiblingSettings(include_own_siblings=True))
+    on = calculate_siblings(doc,base,SiblingSettings(include_own_siblings=True,include_descendant_partners=True))
+    assert on.people - off.people == expected
+    assert on.parent_edges == off.parent_edges
+
+
+def test_descendant_partner_option_roundtrips_and_old_projects_default_off(window):
+    from types import SimpleNamespace
+    doc = sibling_family()
+    window._apply_document(doc,None,['a'])
+    toggle = window.sibling_descendant_partners_checkbox
+    assert not toggle.isChecked()
+    toggle.setChecked(True)
+    assert window.sibling_settings.include_descendant_partners
+    saved = {}
+    window.project_manager = SimpleNamespace(project_name='Test',manifest={},update_state=lambda **state: saved.update(state))
+    window.save_project(show_message=False,check_daily_backup=False)
+    assert saved['global_settings']['siblings']['include_descendant_partners'] is True
+    window._apply_document(doc,None,['a'],saved['start_person_rules'],saved['global_settings'])
+    assert toggle.isChecked()
+    del saved['global_settings']['siblings']['include_descendant_partners']
+    window._apply_document(doc,None,['a'],saved['start_person_rules'],saved['global_settings'])
+    assert not toggle.isChecked() and not window.sibling_settings.include_descendant_partners
+    window.project_manager = None
+    window._project_dirty = False
+
+
+def test_always_children_own_siblings_and_project_roundtrip(window):
+    from types import SimpleNamespace
+    doc = sibling_family()
+    doc.people['sib'].birth_date = '1950'
+    base = calculate_multiple_start_persons(doc,[StartPersonRules('a',descendants=False)])
+    result = calculate_siblings(doc,base,SiblingSettings(include_own_siblings=True,
+                                always_children_from_year=1950))
+    assert {'daughter','son'} <= result.people
+    window._apply_document(doc,None,['a'])
+    combo = window.sibling_always_children_combo
+    assert combo.currentIndex() >= 0 and combo.currentData() is None
+    assert [combo.itemData(index) for index in range(combo.count())] == [*range(1800,2026,25),None]
+    combo.setCurrentIndex(combo.findData(1975))
+    assert window.sibling_settings.always_children_from_year == 1975
+    saved = {}
+    window.project_manager = SimpleNamespace(project_name='Test',manifest={},update_state=lambda **state: saved.update(state))
+    window.save_project(show_message=False,check_daily_backup=False)
+    assert saved['global_settings']['siblings']['always_children_from_year'] == 1975
+    window._apply_document(doc,None,['a'],saved['start_person_rules'],saved['global_settings'])
+    assert combo.currentData() == 1975
+    del saved['global_settings']['siblings']['always_children_from_year']
+    window._apply_document(doc,None,['a'],saved['start_person_rules'],saved['global_settings'])
+    assert combo.currentIndex() >= 0 and combo.currentData() is None
+    assert window.sibling_settings.always_children_from_year is None
+    window.project_manager = None
+    window._project_dirty = False

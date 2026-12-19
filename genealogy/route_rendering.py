@@ -9,6 +9,11 @@ from .layout_model import (
 )
 
 
+PDF_BOX_BORDER_PT = 0.8
+PDF_START_BORDER_PT = 1.5
+SVG_BOX_BORDER_PT = 1.0
+SVG_START_BORDER_PT = 2.0
+
 def mrca_route_edge_ids(layout: LayoutInput) -> frozenset[str]:
     """Return edges on selected-start-to-MRCA paths when highlighting is on."""
     if not layout.options.highlight_mrca_connections:

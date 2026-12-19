@@ -165,15 +165,17 @@ Bei Vorfahren = Keine ist das Feld ausgegraut.</p>
 <li><b>Eigene Geschwister einbeziehen</b> ergänzt die biologischen Geschwister der Startpersonen.</li>
 <li><b>Nur für Personen mit aktivierten Vorfahren</b> bindet die Suche an die Vorfahrenauswahl
 der jeweiligen Startperson. Bei Vorfahren = Keine liefert sie keine Geschwister von Vorfahren.</li>
-<li><b>Gen.-limit</b> teilt die Ahnenreihe für die beiden Geschwisterfilter auf.</li>
+<li><b>Gen.-limit</b> (-1 bis -10 oder Alle) teilt die Ahnenreihe für die beiden Geschwisterfilter auf.</li>
 <li><b>Vor Grenze</b> bedeutet zeitlich älter. Bei −3 sind das Generation −4 und weiter zurück.</li>
 <li><b>Nach Grenze</b> umfasst bei −3 die Generationen −1 bis einschließlich −3.</li>
+<li>Bei <b>Alle</b> gilt Nach Grenze für sämtliche Vorfahrengenerationen; Vor Grenze ist deaktiviert.</li>
 </ul>
 <p>Die Filter wählen keine, alle oder nur Geschwister mit Partnern, biologischen Kindern
 oder biologischen Nachfahren. Beim letzten Modus werden auch die weiteren
 biologischen Nachfahrengenerationen ergänzt.</p>
 <p>Gemeinsame Eltern werden aufgenommen, damit Geschwister im Baum verbunden sind.
-Auch die unmittelbare Familie eines aufgenommenen Geschwisters kann hinzukommen.</p>
+Auch die unmittelbare Familie eines aufgenommenen Geschwisters kann hinzukommen. Bei <b>Mit biologischen Kindern</b> wird die gesamte biologische Nachfahrenlinie verfolgt; Personen werden nur aufgenommen, wenn sie selbst biologische Kinder haben. Die Kinder-Jahresregel kann auch kinderlose Kinder aufnehmen. Mit <b>Ehepartner der Geschwisternachfahren anzeigen</b> werden dokumentierte Ehe- und Partnerschaftspartner aller bereits ausgewählten biologischen Geschwisternachfahren ergänzt (auch eigene Geschwister). Die Option ist standardmäßig ausgeschaltet und erweitert keine weiteren Familienzweige dieser Partner.</p>
+<p><b>Kinder immer darstellen ab</b> ergänzt biologische Kinder aller bereits dargestellten Personen, auch direkter Vorfahren und zusätzlicher Partner, wenn das Geburtsjahr des Elternteils mindestens der gewählten Jahresgrenze entspricht. Die Regel gilt auch für neu ergänzte Kinder als Eltern und eigene Geschwister. Fehlende Geburtsjahre werden aus dem letzten bekannten Geburtsjahr in der biologischen Familienlinie mit 30 Jahren je Generation geschätzt. Ohne bekannten Anhaltspunkt erfolgt keine Erweiterung. Nie (Standard) deaktiviert die Regel.</p>
 <p>Für <b>eigene Geschwister</b> bestimmt die <b>Nachfahrenregel der jeweiligen Startperson</b>,
 welche Nachfahren ergänzt werden: Keine nimmt keine Kinder auf, Alle sämtliche biologischen
 Nachfahren. X beginnt bei den Töchtern des Geschwisters, Y bei dessen Söhnen; danach werden
@@ -240,8 +242,18 @@ Abstände ein. Für dichte Bereiche kann die Engine zusätzlichen Platz schaffen
 <p><b>Layout → Schnellversuch</b> probiert zuerst eine begrenzte Routensuche und wechselt
 bei Bedarf zur vollständigen Berechnung. <b>Zusatzpartner möglichst direkt daneben
 platzieren</b> versucht freie Nachbarplätze für zusätzlich eingeblendete Partner.</p>
+<p><b>Layout → Kollisionsprüfung beschleunigen</b> wählt für die Kollisionsprüfung
+Boxen und Kanten in der Nähe der jeweiligen Route aus. Die eingestellten Mindestabstände
+gelten weiterhin. Alle vier Optionen im Layout-Menü sind standardmäßig aktiviert;
+gespeicherte Projekteinstellungen bleiben erhalten.</p>
 <p>In der Vorschau kannst du zoomen, alles einpassen sowie SVG und PDF speichern.
 Das PDF enthält die ganze Zeichnung auf einer Seite.
+Mit <b>Druckformat</b> kannst du maximale Breite und Höhe in Millimetern angeben.
+Standard für große Plots: 5000 × 1050 mm (je nach Ausrichtung). Der Druckrand beträgt standardmäßig 25 mm auf jeder Seite, kann aber auch je Seite einzeln eingestellt werden. Er liegt innerhalb des Druckformats und gilt für PDF und SVG.
+Die Vorschau zeigt das resultierende PDF-Format und die effektive Schriftgröße in pt und mm. Im Druckformatdialog werden zusätzlich die effektiven Standard-Linienbreiten, Boxrahmen und Durchmesser der Verbindungspunkte in mm angezeigt. Mit <b>Feste Linienstärken und Punktgrößen im Druck (mm)</b> lassen sich diese direkt vorgeben, unabhängig von der Formatskalierung. Die Standardvorschläge sind 0,25 mm für Kind- und Partnerkanten, 0,18 mm für Boxrahmen, 0,30 mm für Startpersonenrahmen und 0,80 mm für Punktdurchmesser. Die Option gilt nur für den Export; bei zu großen Linien oder Punkten gegenüber dem Linienabstand wird gewarnt. MRCA-Hervorhebungen bleiben stärker. Mit <b>Farben für Plot auf S/W</b> werden beim PDF- und SVG-Export alle Linien, Rahmen und Texte schwarz und die Personenboxen weiß; das Layout und die ursprünglichen Grafikfarben bleiben erhalten.
+Mit <b>Titelzeile drucken</b> kann ein eigener mehrzeiliger Titel in eine freie Stelle der Druckfläche gesetzt werden. Mit <b>::</b> werden Zeilenumbrüche eingegeben (z. B. Stammbaum::Familie Plaas). Die Zeilen können zentriert oder linksbündig ausgerichtet werden. Schriftart, Größe in Druckpunkten, Fettdruck und X/Y-Position sind einstellbar. 0 % entspricht links/oben, 100 % rechts/unten innerhalb der Druckränder. Der Titel benötigt keinen zusätzlichen Platz und löst kein neues Routing aus. Bei möglichen Überschneidungen wird gewarnt.
+Unter <b>Grafik → Darstellung</b> lässt sich der Schriftfaktor relativ zur Personenboxgröße
+einstellen; nur zu kleine Boxen werden vor dem Routing vergrößert.
 <b>Debuginfo / Operationsprotokoll</b> hilft bei Rückfragen.
 Ein Klick auf eine gezeichnete Kante öffnet ihr Segment- und Beziehungsprotokoll.</p>
 <p>Während der Layoutberechnung zeigt ein eigenes Fortschrittsfenster die Laufzeit.
@@ -366,21 +378,21 @@ und Vorfahrentiefe.</p>
 <tr><td>Nach Grenze</td><td>−1 bis einschließlich −3</td></tr>
 <tr><td>Vor Grenze</td><td>−4 und weiter zurück, begrenzt durch die individuelle Vorfahrentiefe</td></tr>
 </table>
-<p>Bei Gen.-limit Alle gilt Vor Grenze für den gesamten durch die Vorfahrentiefe
-zugelassenen Ahnenbereich. Nach Grenze hat dann keinen getrennten Teilbereich.
+<p>Bei Gen.-limit Alle gilt Nach Grenze für sämtliche Vorfahrengenerationen ohne zusätzliche
+Begrenzung durch die individuelle Vorfahrentiefe. Vor Grenze ist dann deaktiviert.
+Die Option Nur für Personen mit aktivierten Vorfahren begrenzt weiterhin die Vorfahrenauswahl.
 Wenn dieselbe Person über verschiedene Ahnenwege auf beiden Seiten der Grenze liegt,
 können beide Geschwisterfilter zu ihrer Aufnahme beitragen.</p>
 <ul>
 <li>Keine Geschwister wählt in diesem Bereich keine Geschwister aus.</li>
 <li>Alle Geschwister wählt alle gefundenen biologischen Geschwister aus.</li>
 <li>Mit Ehe/Partnerschaft setzt eine dokumentierte Partnerschaft voraus.</li>
-<li>Mit biologischen Kindern setzt mindestens ein biologisches Kind voraus.</li>
+<li>Mit biologischen Kindern setzt mindestens ein biologisches Kind voraus. Die gesamte Nebenlinie wird verfolgt, aber jede aufgenommene Person muss selbst biologische Kinder haben. Ausnahme: Kinder immer darstellen ab.</li>
 <li>Mit biologischen Nachfahren setzt biologische Kinder voraus und nimmt deren
 biologische Nachfahren über weitere Generationen auf.</li>
 </ul>
 <p>Für Geschwister von Vorfahren werden weiterhin dokumentierte Partner und unmittelbare
-biologische Kinder als Familieneinheit ergänzt; der Modus Mit biologischen Nachfahren
-verfolgt auch weitere Generationen. Eigene Geschwister einbeziehen ist separat: Es wählt
+biologische Kinder als Familieneinheit ergänzt. Mit biologischen Kindern verfolgt alle Generationen der Nebenlinie, sofern die Personen selbst biologische Kinder haben; Mit biologischen Nachfahren verfolgt auch kinderlose Endpersonen. Eigene Geschwister einbeziehen ist separat: Es wählt
 Geschwister der Startpersonen unabhängig von Vor-/Nach-Grenze und dem Häkchen zur aktivierten
 Vorfahrenregel. Deren dokumentierte Partner bleiben enthalten. Für die Nachfahren dieser
 eigenen Geschwister wird dagegen die individuelle Nachfahrenregel der zugehörigen Startperson
@@ -705,6 +717,10 @@ Darstellung bestätigen, übernimmt die vollständige Engine dieselbe Personenau
 Zusatzpartner möglichst direkt daneben platzieren prüft freie Nachbarplätze für
 zusätzlich eingeblendete Partner ohne weitere sichtbare Verbindungen. Nur die
 geeignete Partnerbox wird bei zulässigem Platz verschoben.</p>
+<p><b>Layout → Kollisionsprüfung beschleunigen</b> nutzt die Positionen der Personenboxen
+und bereits belegten Linien, um je Abschnitt nur Hindernisse innerhalb des relevanten
+Abstands zu prüfen. Die Routensuche verwendet dieselben Kollisionsregeln. Das Projekt
+speichert die Option. Bei neuen Projekten sind alle vier Optionen im Layout-Menü aktiviert.</p>
 <p>Grafik → Darstellung… enthält Knotendurchmesser, Farben und Dicken von Kinder-
 und Partnerkanten, die MRCA-Farbe, Boxfüllfarben und die Personenskalierung.
 Unter <b>Boxfüllung der MRCA-Personen</b> wird die Füllung der ausgewählten gemeinsamen
@@ -723,6 +739,7 @@ Für Papierausdruck kann eine Skalierung im Druckprogramm nötig sein.</p>
 <p>Layout → Debuginfo / Operationsprotokoll öffnet nach der Berechnung die aktiven
 Regeln, Personenzahlen pro Berechnungsschritt und die Herkunft jeder Person.
 Die Layoutvorschau ergänzt Boxen, geometrische Routen, sichtbare Segmente und Hinweise.
+Die Routingdauer zeigt die Summe und die Einzelzeiten aller Routingversuche ohne Personenplatzierung.
 Interne Suchkontexte können viel größer als die tatsächliche Auswahl sein.</p>
 <p>Ein Klick auf ein Routensegment nennt Kanten-IDs, Personen, Familie, Elternrolle,
 Provenienz, Boxkoordinaten, die vollständige Kantenroute und zugehörige Familienknoten.
@@ -1047,6 +1064,20 @@ _NOTE_PLACE_SEARCH_HELP = '<h2>Nach Notizen und Orten suchen</h2><p>In der Perso
 EASY += _NOTE_PLACE_SEARCH_HELP
 COMPLEX += _NOTE_PLACE_SEARCH_HELP
 
-_LARGE_PDF_HELP = '<h2>Sehr große PDF-Grafiken</h2><p>Der PDF-Export bleibt einseitig. Sehr große Zeichnungen werden proportional so verkleinert, dass keine Seitenkante mehr als 14.400 PDF-Punkte beträgt. Dadurch können übliche PDF-Anzeigeprogramme die ganze Seite anzeigen. Texte, Linien und Boxen bleiben Vektorgrafik und lassen sich weiter vergrößern. Auch außerhalb der gemeldeten Zeichenfläche liegende Routen, Punkte und Boxen werden für die Seitengrenzen berücksichtigt. Kleine Zeichnungen behalten ihren Maßstab. Die Vorschau und das eigentliche Layout werden dabei nicht verändert.</p>'
+_LARGE_PDF_HELP = '<h2>Sehr große PDF-Grafiken</h2><p>Der PDF-Export bleibt einseitig. Sehr große Zeichnungen werden proportional so verkleinert, dass keine Seitenkante mehr als14.400 PDF-Punkte beträgt. Dadurch können übliche PDF-Anzeigeprogramme die ganze Seite anzeigen. Texte, Linien und Boxen bleiben Vektorgrafik und lassen sich weiter vergrößern. Auch außerhalb der gemeldeten Zeichenfläche liegende Routen, Punkte und Boxen werden für die Seitengrenzen berücksichtigt. Kleine Zeichnungen behalten ihren Maßstab. Die Vorschau und das eigentliche Layout werden dabei nicht verändert.</p>'
 EASY += _LARGE_PDF_HELP
 COMPLEX += _LARGE_PDF_HELP
+
+_LAYOUT_PROGRESS_HELP = '''
+<h2>Fortschritt und Zeitlimit für das Layout</h2>
+<p>Das Fortschrittsfenster zeigt den Platzierungsversuch und den aktuellen Schritt.
+Beim Routing von Partnerverbindungen und Kinderzweigen zeigt die Anzeige, welche
+Verbindung gerade bearbeitet wird. Bei einem neuen Versuch beginnt diese Zählung erneut.</p>
+<p>Das Gesamtzeitlimit beträgt anfangs 10 Minuten und ist von 1 bis 120 Minuten einstellbar.
+Änderungen gelten sofort, gemessen ab Beginn des Laufs, und werden für spätere Läufe
+gespeichert. Alle Versuche teilen sich dieses Zeitlimit. Ist es erreicht, endet die
+Layoutberechnung und die Meldung nennt den letzten gemeldeten Schritt. Die Personenauswahl
+und die Netzwerkberechnung bleiben dabei erhalten.</p>
+'''
+EASY += _LAYOUT_PROGRESS_HELP
+COMPLEX += _LAYOUT_PROGRESS_HELP

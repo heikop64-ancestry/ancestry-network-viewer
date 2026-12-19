@@ -140,11 +140,19 @@ def _ranks(layout: LayoutInput) -> tuple[dict[str, int], tuple[str, ...]]:
     return ranks, diagnostics
 
 
-def _node_size(label: str, scale: float = 1.0) -> tuple[float, float]:
+def _node_size(label: str, scale: float = 1.0, font_ratio: float = 1.0) -> tuple[float, float]:
     """Conservative deterministic text estimate, independent of a renderer."""
     lines = (label or "").splitlines() or [""]
-    return (max(80.0, max(map(len, lines)) * 7.0 + 24.0) * scale,
-            max(36.0, len(lines) * 18.0 + 16.0) * scale)
+    width = max(80.0, max(map(len, lines)) * 7.0 + 24.0) * scale
+    height = max(36.0, len(lines) * 18.0 + 16.0) * scale
+    if font_ratio > 1.0:
+        from .person_typography import label_extent
+        text_width, text_height = label_extent(label or '')
+        font_size = 9.0 * scale * font_ratio
+        # Keep the existing minimum box size; only grow crowded labels.
+        width = max(width, text_width * font_size + 12.0 * scale)
+        height = max(height, text_height * font_size + 8.0 * scale)
+    return width, height
 
 
 def _orthogonalize(points: tuple[LayoutPoint, ...] | list[LayoutPoint]) -> tuple[LayoutPoint, ...]:
@@ -1448,7 +1456,7 @@ def _graphviz_layout(layout: LayoutInput, ranks: dict[str, int],
         return json.dumps(value, ensure_ascii=False)
 
     # Estimate the same visible boxes that the Qt/SVG/PDF renderers will draw.
-    size_by_id = {xref: _node_size(node.label, layout.options.node_scale)
+    size_by_id = {xref: _node_size(node.label, layout.options.node_scale, layout.options.font_ratio)
                   for xref, node in nodes.items()}
     lines = [
         "digraph Ahnentafel {",
@@ -1870,16 +1878,16 @@ def _expand_rows_until_routes_fit(layout: LayoutInput,
     )
 
 
-def layout_graph(layout: LayoutInput) -> LayoutResult:
+def layout_graph(layout: LayoutInput, *, progress=None) -> LayoutResult:
     """Dispatch to the supported family-grid layout variants."""
     if not layout.nodes:
         return LayoutResult((), (), 0.0, 0.0)
 
     if layout.options.engine == "family_grid":
         from .layout_engine_family_grid import layout_graph_family_grid
-        return layout_graph_family_grid(layout)
+        return layout_graph_family_grid(layout, progress=progress)
     if layout.options.engine == "family_grid_fast":
         from .layout_engine_family_grid import layout_graph_family_grid_fast
-        return layout_graph_family_grid_fast(layout)
+        return layout_graph_family_grid_fast(layout, progress=progress)
     raise ValueError(tr('Nicht unterstützte Layout-Engine: {0}', f'{layout.options.engine}'))
 

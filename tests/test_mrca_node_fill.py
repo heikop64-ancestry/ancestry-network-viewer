@@ -104,3 +104,30 @@ def test_graphics_edit_save_load_and_legacy_default(window,monkeypatch):
 @pytest.mark.parametrize('bad',['red','#12345z',None])
 def test_invalid_mrca_fill_is_rejected(bad):
     with pytest.raises(ValueError):LayoutOptions(mrca_node_fill=bad)
+
+
+def test_layout_menu_options_save_with_project_and_default_to_on(window):
+    doc = document()
+    actions = (window.fast_layout_action, window.indexed_routing_action,
+               window.adjacent_partners_action, window.debug_info_action)
+    assert all(action.isChecked() for action in actions)
+    window._apply_document(doc, None, ['s'])
+    assert all(action.isChecked() for action in actions)
+    assert window.layout_options.engine == 'family_grid_fast'
+    assert window.layout_options.indexed_routing
+    assert window.layout_options.adjacent_extra_partners
+    assert window.layout_options.debug_info
+    for action in actions:
+        action.setChecked(False)
+    saved = {}
+    window.project_manager = SimpleNamespace(
+        project_name='Test', manifest={}, update_state=lambda **state: saved.update(state))
+    window.save_project(show_message=False, check_daily_backup=False)
+    global_settings = saved['global_settings']
+    assert global_settings['layout']['indexed_routing'] is False
+    window._apply_document(doc, None, ['s'], saved['start_person_rules'], global_settings)
+    assert not any(action.isChecked() for action in actions)
+    for field in ('engine', 'indexed_routing', 'adjacent_extra_partners', 'debug_info'):
+        del global_settings['layout'][field]
+    window._apply_document(doc, None, ['s'], saved['start_person_rules'], global_settings)
+    assert all(action.isChecked() for action in actions)

@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import replace
 
 import pytest
@@ -8,6 +9,7 @@ from genealogy.layout_engine import layout_graph
 from genealogy.layout_model import (LayoutEdge, LayoutInput, LayoutNode,
                                     LayoutOptions, LayoutPoint, LayoutRect)
 from genealogy.route_rendering import visible_connection_points, visible_route_segments
+from genealogy.routing_index import IndexedBoxes, IndexedLines
 
 
 def _family_layout(**options):
@@ -99,6 +101,45 @@ def test_family_grid_preserves_requested_parallel_clearance_by_expanding_rows():
     assert not any("nicht vollständig" in message for message in result.diagnostics)
 
 
+@pytest.mark.parametrize("engine", ["family_grid", "family_grid_fast"])
+def test_indexed_routing_preserves_geometry_and_junctions(engine):
+    layout = _family_layout(parallel_line_spacing=28.0, vertical_object_clearance=16.0)
+    layout = replace(
+        layout,
+        nodes=(*layout.nodes, LayoutNode("@C3@", "Grandchild"), LayoutNode("@C4@", "Other Grandchild")),
+        edges=(*layout.edges,
+               LayoutEdge("c1-c3", "@C1@", "@C3@", "biological_parent_child", "@F2@", "father"),
+               LayoutEdge("c2-c4", "@C2@", "@C4@", "biological_parent_child", "@F3@", "mother")),
+        options=replace(layout.options, engine=engine),
+    )
+    ordinary = layout_graph(layout)
+    indexed = replace(layout, options=replace(layout.options, indexed_routing=True))
+    result = layout_graph(indexed)
+    assert replace(result, diagnostics=()) == replace(ordinary, diagnostics=())
+    assert tuple(re.sub(r"\d+\.\d+ s", "TIME", message) for message in result.diagnostics) == tuple(
+        re.sub(r"\d+\.\d+ s", "TIME", message) for message in ordinary.diagnostics
+    )
+
+
+def test_spatial_lookup_preserves_clearance_near_cell_boundary_and_on_long_tracks():
+    # The route lies just outside the box and track cells, inside their clearances.
+    points = (LayoutPoint(-129, 128), LayoutPoint(-129, 400))
+    box = LayoutRect(-127, 150, 40, 40)
+    track = ("other", LayoutPoint(-128, -40000), LayoutPoint(-128, 40000))
+    for boxes, tracks, expected in (
+        ({"person": box}, [], False),
+        ({}, [track], False),
+        ({"person": replace(box, x=-110)}, [], True),
+    ):
+        args = (set(), 8.0)
+        assert family_grid._valid_family_path(points, boxes, *args, tracks, 8.0, "family") is expected
+        indexed_tracks = IndexedLines()
+        indexed_tracks.extend(tracks)
+        assert family_grid._valid_family_path(
+            points, IndexedBoxes(boxes), *args, indexed_tracks, 8.0, "family"
+        ) is expected
+
+
 @pytest.fixture
 def wide_sibling_placement(monkeypatch):
     """Simulate a wide Graphviz placement while keeping the real router."""
@@ -170,6 +211,7 @@ def test_rejected_compact_placement_uses_original_routes(wide_sibling_placement,
     original_x = dict(original.node_rects)["@C1@"].x
     route = family_grid._route_to_child
     rejected = []
+    attempts = []
 
     def reject_moved_child(start, child, rects, *args, **kwargs):
         if child == "@C1@" and rects[child].x > original_x + 100:
@@ -178,6 +220,47 @@ def test_rejected_compact_placement_uses_original_routes(wide_sibling_placement,
         return route(start, child, rects, *args, **kwargs)
 
     monkeypatch.setattr(family_grid, "_route_to_child", reject_moved_child)
-    result = layout_graph(layout)
+    result = layout_graph(layout, progress=lambda attempt, _: attempts.append(attempt))
     assert rejected == ["@C1@"]
     assert result == original
+    assert list(dict.fromkeys(attempts)) == [1, 2]
+    assert len(result.routing_attempt_seconds) == 2
+    assert all(seconds > 0 for seconds in result.routing_attempt_seconds)
+
+
+def test_routing_time_includes_fast_pass_before_stable_fallback(monkeypatch):
+    layout = _family_layout()
+    layout = replace(layout, options=replace(layout.options, engine='family_grid_fast'))
+    route = family_grid._route_to_child
+
+    def reject_fast(start, child, rects, ignored, options, reserved, owner,
+                    fast=False, *args, **kwargs):
+        if fast:
+            return ()
+        return route(start, child, rects, ignored, options, reserved, owner,
+                     fast, *args, **kwargs)
+
+    monkeypatch.setattr(family_grid, '_route_to_child', reject_fast)
+    result = layout_graph(layout)
+    assert len(result.routing_attempt_seconds) >= 2
+    assert all(seconds > 0 for seconds in result.routing_attempt_seconds)
+    assert all(route.points for route in result.routes)
+
+
+@pytest.mark.parametrize("indexed", [False, True])
+def test_family_exit_must_not_lie_on_foreign_perpendicular_line(indexed):
+    owner = ("a", "b")
+    # The origin lies on its own vertical partner arm, which crosses a foreign
+    # horizontal partner rail. A parallel-only throat check accepts the dot.
+    hub = LayoutPoint(100, 100)
+    partner_path = (LayoutPoint(0, 60), LayoutPoint(100, 60), LayoutPoint(100, 160))
+    rects = {"child": LayoutRect(90, 250, 40, 40)}
+    reserved = [(owner, a, b) for a, b in zip(partner_path, partner_path[1:])]
+    reserved.append((("c", "d"), LayoutPoint(20, 100), LayoutPoint(180, 100)))
+    if indexed:
+        reserved, rects = IndexedLines(reserved), IndexedBoxes(rects)
+    chosen = family_grid._family_exit_on_partner_line(
+        hub, partner_path, owner, {"child"}, rects, 12, reserved, 16, owner)
+    assert chosen is not None
+    assert chosen.x == hub.x
+    assert abs(chosen.y - hub.y) > 3.9

@@ -9,7 +9,7 @@ import time
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import pytest
-from PySide6.QtCore import QProcess, QTimer, Qt
+from PySide6.QtCore import QProcess, QSettings, QTimer, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -62,7 +62,7 @@ def run_dialog(dialog, timeout=10000):
 
 
 @pytest.mark.parametrize('engine', ['family_grid', 'family_grid_fast'])
-def test_worker_preserves_complete_geometry_and_language(app, engine):
+def test_worker_preserves_complete_geometry_and_language(app, engine, monkeypatch):
     from dataclasses import replace
     set_language('en')
     try:
@@ -70,11 +70,25 @@ def test_worker_preserves_complete_geometry_and_language(app, engine):
         layout = replace(layout, options=replace(layout.options, engine=engine))
         expected = layout_graph(layout)
         dialog = LayoutCalculationDialog(layout)
+        steps = []
+        set_status_text = dialog.status_label.setText
+
+        def watch_status(text):
+            steps.append(text)
+            set_status_text(text)
+
+        monkeypatch.setattr(dialog.status_label, 'setText', watch_status)
         assert dialog.windowTitle() == 'Creating layout'
         assert dialog.cancel_button.text() == 'Cancel'
         assert run_dialog(dialog) == QDialog.Accepted
+        assert dialog.attempt_label.text() == 'Placement attempt 1'
+        assert 'Graphviz is placing people…' in steps
+        assert 'Routing partner connections (1 of 1)' in steps
+        assert 'Routing child branches (2 of 2)' in steps
         # Fast diagnostics contain an actual runtime, which naturally varies.
         assert replace(dialog.geometry, diagnostics=()) == replace(expected, diagnostics=())
+        assert dialog.geometry.routing_attempt_seconds
+        assert all(seconds > 0 for seconds in dialog.geometry.routing_attempt_seconds)
         normalize = lambda messages: tuple(re.sub(r'\([\d.]+ s\)', '(elapsed)', line)
                                            for line in messages)
         assert normalize(dialog.geometry.diagnostics) == normalize(expected.diagnostics)
@@ -85,8 +99,40 @@ def test_worker_preserves_complete_geometry_and_language(app, engine):
         set_language('de')
 
 
+def test_routing_duration_is_visible_in_both_debug_reports(app):
+    from dataclasses import replace
+    from main import LayoutPreviewDialog
+    layout = _family_layout()
+    geometry = replace(layout_graph(layout), routing_attempt_seconds=(12.5, 23.75))
+    dialog = LayoutPreviewDialog(layout, geometry)
+    try:
+        report = dialog._build_debug_report()
+        assert 'Routingdauer gesamt (ohne Platzierung): 36.25 s' in report
+        assert 'Routingversuch 1: 12.50 s' in report
+        assert 'Routingversuch 2: 23.75 s' in report
+        dialog._inspect_route_segment(dialog.route_items[0])
+        assert 'Routingdauer gesamt (ohne Platzierung): 36.25 s' in dialog.route_inspector_dialog.report_edit.toPlainText()
+        set_language('en')
+        assert 'Total routing time (excluding placement): 36.25 s' in dialog._build_debug_report()
+    finally:
+        set_language('de')
+        dialog.close()
+
+
+def test_worker_uses_same_actual_font_metrics_for_larger_font_ratio(app):
+    from dataclasses import replace
+    layout = _family_layout()
+    layout = replace(layout, options=replace(layout.options, font_ratio=1.8))
+    expected = layout_graph(layout)
+    dialog = LayoutCalculationDialog(layout)
+    assert run_dialog(dialog) == QDialog.Accepted
+    assert dialog.geometry.node_rects == expected.node_rects
+    assert dialog.geometry.routes == expected.routes
+
+
 @pytest.mark.parametrize('action,mode', [
     ('click', 'cpu'), ('close', 'native'), ('escape', 'native'), ('shutdown', 'cpu'),
+    ('time_limit', 'native'),
 ])
 def test_one_click_or_close_stops_busy_worker_and_its_child(app, tmp_path, monkeypatch, action, mode):
     # Simulate both a Python-bound router and waiting inside a native subprocess.
@@ -102,13 +148,21 @@ child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 pending = Path(sys.argv[2] + '.pending')
 pending.write_text(json.dumps([os.getpid(), child.pid]))
+print(json.dumps({'attempt': 3, 'message': 'Test-Routenschritt'}), flush=True)
 pending.replace(sys.argv[2])
 if sys.argv[3] == 'native': child.wait()
 else:
     while True: pass
 '''
     pid_file = tmp_path / 'pids.json'
+    if action == 'time_limit':
+        import layout_process
+        settings = QSettings(str(tmp_path / 'layout.ini'), QSettings.IniFormat)
+        monkeypatch.setattr(layout_process, 'QSettings', lambda *args: settings)
     dialog = LayoutCalculationDialog(LayoutInput((LayoutNode('p', 'Person'),), ()))
+    if action == 'time_limit':
+        assert dialog.time_limit.value() == 10
+        dialog.time_limit.setValue(2)
     monkeypatch.setattr(dialog, '_command', lambda directory: (
         sys.executable, ['-u', '-c', worker, str(directory), str(pid_file), mode]))
     unrelated = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
@@ -121,6 +175,8 @@ else:
 
     def tick():
         ticks.append(time.monotonic())
+        if action == 'time_limit' and dialog.status_label.text() != 'Test-Routenschritt':
+            return
         if pid_file.exists() and len(ticks) >= 8 and not cancelled_at:
             cancelled_at.append(time.monotonic())
             temporary_directory.append(dialog._temporary.name)
@@ -130,6 +186,11 @@ else:
                 dialog.close()
             elif action == 'escape':
                 QTest.keyClick(dialog, Qt.Key_Escape)
+            elif action == 'time_limit':
+                # Put the current run past one minute, but below the current
+                # two-minute limit. Shorten it while the native child is busy.
+                dialog._began = time.monotonic() - 70
+                dialog.time_limit.setValue(1)
             else:
                 dialog._shutdown()
 
@@ -139,9 +200,18 @@ else:
         assert run_dialog(dialog) == QDialog.Rejected
         assert cancelled_at and time.monotonic() - cancelled_at[0] < 1.0
         assert dialog.timer.interval() <= 1000
-        assert dialog.cancel_requested  # Remains set after the button was released.
+        assert dialog.cancel_requested == (action != 'time_limit')
+        assert dialog.timed_out == (action == 'time_limit')
         assert not dialog.cancel_button.isEnabled()
-        assert dialog.geometry is None and not dialog.error
+        assert dialog.geometry is None
+        if action == 'time_limit':
+            assert 'Gesamtzeitlimit von 1 min' in dialog.error
+            assert 'Platzierungsversuch 3' in dialog.error and 'Test-Routenschritt' in dialog.error
+            next_run = LayoutCalculationDialog(dialog.layout_input)
+            assert next_run.time_limit.value() == 1
+            next_run._shutdown()
+        else:
+            assert not dialog.error
         assert len(ticks) >= 8  # GUI heartbeat continued while worker was busy.
         pids = json.loads(pid_file.read_text())
         for _ in range(20):

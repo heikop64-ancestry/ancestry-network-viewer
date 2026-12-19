@@ -138,10 +138,12 @@ MRCA has its own independent search and limit.</p>
 <h2 id="siblings">4. Ancestors' siblings</h2>
 <p>Adds biological siblings of ancestors, including half-siblings. Their shared parents may also
 be needed to draw the connection. At <b>Gen. limit −3</b>, <b>After limit</b> covers generations
-−1 to −3; <b>Before limit</b> means −4 and older, restricted by the individual ancestor depth.</p>
+-1 to -3; <b>Before limit</b> means -4 and older, restricted by the individual ancestor depth.
+Choose -1 through -10 or All. With All, After limit covers every ancestor generation and Before limit is disabled.</p>
 <p>Each range can include no siblings, all siblings, siblings with partners, siblings with
 biological children, or siblings with biological descendants. The last option follows their
-biological descendants through further generations. Selected siblings also receive their immediate family.</p>
+biological descendants through further generations. Selected siblings also receive their immediate family. In With biological children mode, every generation of the sibling branch is followed, but individuals are included only if they themselves have biological children, unless the year rule includes them. <b>Show spouses of siblings’ descendants</b> adds recorded spouses and partners of every selected biological descendant (including own siblings’ descendants). Off by default; no additional family branches of those partners are followed.</p>
+<p><b>Always show children from</b> adds biological children of all visible people, including direct ancestors and additional partners, if their parent's birth year reaches the selected threshold. This applies recursively and to own siblings. Missing birth years are estimated from the last known biological family birth year using 30 years per generation; without a known date no extension is made. Never (default) disables this rule.</p>
 <p><b>Only for people with ancestors enabled</b> restricts the rule to ancestors selected by the
 normal individual ancestor rules. Without it, ancestors are searched even when Ancestors is None.
 <b>Include own siblings</b> separately adds siblings of the starting people, independently of these limits.</p>
@@ -195,8 +197,16 @@ fill takes priority over sex-based colours.</p>
 <p><b>Layout → Fast attempt</b> starts with a limited search. If it cannot verify a compliant
 result, the full engine processes the same people. <b>Place additional partners directly alongside
 where possible</b> moves suitable extra partner boxes to free neighbouring positions.</p>
+<p><b>Layout → Speed up collision checks</b> selects boxes and edges near each route
+for collision checks. The configured minimum clearances still apply. All four Layout menu
+options are enabled by default; saved project settings are retained.</p>
 <p>Preview, SVG and PDF share the same visible routes. PDF exports the entire drawing on
-one suitably sized page. Zoom, Fit all and the mouse help inspect the preview.</p>
+one suitably sized page. The Print size button fits the drawing proportionally to maximum
+width and height in millimetres and shows the effective font size in pt and mm.
+Large plots default to a 5000 × 1050 mm envelope (depending on orientation). Margins default to 25 mm per side and can be set individually. They are included in the PDF and SVG dimensions. The print dialog also shows effective standard edge widths, box borders and junction dot diameters in mm. Fixed print stroke and dot sizes allows direct physical size input independent of scaling. Defaults: 0.25 mm for child and partner edges, 0.18 mm for box borders, 0.30 mm for start-person borders and 0.80 mm for junction dots. The option only affects exports; oversized strokes and dots trigger a spacing warning. MRCA highlights remain thicker. Black-and-white plot colors makes exported lines, borders and text black and person boxes white, without changing the layout or original diagram colors.
+Enable <b>Print title line</b> to place a custom multi-line title in an empty part of the printable area. Use <b>::</b> for a line break and select centered or left-aligned text. Choose its font, physical font size in points, bold style and X/Y position: 0% is left/top and 100% is right/bottom within the margins. No additional paper space or rerouting is required. Potential overlaps trigger a warning.
+In Graphics → Appearance, the font factor is relative to the person box size; only boxes
+too small for their labels grow before routing. Zoom, Fit all and the mouse help inspect the preview.</p>
 <p>A progress window displays elapsed time while the layout is calculated.
 Click <b>Cancel</b> once, or close that progress window, to stop the run. The calculated
 person selection and project remain available. You can start the layout again afterwards.</p>
@@ -292,19 +302,20 @@ from the normal individual calculation qualify, respecting X/Y and ancestor dept
 <table><tr><th>Generation limit −3</th><th>Range of ancestors whose siblings are sought</th></tr>
 <tr><td>After limit</td><td>−1 through −3 inclusive</td></tr>
 <tr><td>Before limit</td><td>−4 and older, bounded by individual ancestor depth</td></tr></table>
-<p>With All as the limit, Before limit covers the entire ancestor range allowed by ancestor
-depth; After limit has no separate range. If a person occurs on both sides through different
+<p>With All as the limit, After limit covers all ancestor generations without an additional
+individual ancestor depth cap; Before limit is disabled. Only for people with ancestors enabled
+still restricts the ancestor selection. If a person occurs on both sides through different
 ancestral paths, either range's filter can contribute them.</p>
 <ul>
 <li>No siblings selects none in that range.</li>
 <li>All siblings selects all discovered biological siblings.</li>
 <li>With spouse/partner requires a recorded partnership.</li>
-<li>With biological children requires at least one biological child.</li>
+<li>With biological children requires at least one biological child. Every generation of the branch is followed, applying the same filter to every descendant; the year rule can also include childless children.</li>
 <li>With biological descendants requires biological children and follows their biological
 descendants through further generations.</li>
 </ul>
 <p>Siblings of ancestors still receive recorded partners and immediate biological children
-as a family unit; With biological descendants also follows further generations. Include own
+as a family unit. With biological children follows all generations while filtering out childless individuals; With biological descendants includes childless terminal individuals as well. Include own
 siblings is separate: it selects starting people's siblings independently of before/after
 limits and the enabled-ancestor checkbox. Their recorded partners remain included. Their
 descendants instead follow the corresponding starting person's individual descendant rule:
@@ -571,6 +582,10 @@ A spacing value does not guarantee a particular drawing size.</p>
 full engine takes the same person selection. Place additional partners directly alongside
 where possible checks free neighbour positions for extra partners without further visible
 connections, moving only suitable boxes when allowed.</p>
+<p><b>Layout → Speed up collision checks</b> uses the positions of person boxes and
+reserved segments to select obstacles within the relevant clearance of each segment.
+The same collision rules apply. Projects save this setting. All four Layout menu options
+are enabled for new projects.</p>
 <p>Graphics → Appearance… contains box scale, junction diameter, child and partner edge colours
 and thicknesses, MRCA colour and box fills. <b>MRCA person box fill</b> applies to the
 selected common ancestors, not everyone along the connection. Priority is starting-person
@@ -584,6 +599,7 @@ one appropriately sized page. Printing on paper may require scaling in the print
 <h2 id="debug">12. Diagnostics and investigation</h2>
 <p>Layout → Debug information / operation log shows active rules, counts by calculation step
 and each person's origin. Layout adds boxes, routes, visible segments and messages.
+Routing time shows the total and individual times of all routing attempts, excluding person placement.
 Internal search contexts can be much larger than the actual display selection.</p>
 <p>Click a route segment for edge IDs, people, family, parent role, provenance, coordinates,
 the complete route and associated family nodes. Multiple edge IDs on a segment can represent
@@ -880,6 +896,20 @@ _NOTE_PLACE_SEARCH_HELP = '<h2>Search notes and places</h2><p>In Person search, 
 EASY_EN += _NOTE_PLACE_SEARCH_HELP
 COMPLEX_EN += _NOTE_PLACE_SEARCH_HELP
 
-_LARGE_PDF_HELP = '<h2>Very large PDF drawings</h2><p>PDF export remains on one page. Very large drawings are uniformly reduced so that neither page dimension exceeds 14,400 PDF points, allowing common PDF viewers to display the entire page. Text, lines and boxes remain vector graphics and can be zoomed. Routes, dots and boxes outside the reported canvas are included in the page bounds. Small drawings retain their scale. Preview geometry and the actual layout are unchanged.</p>'
+_LARGE_PDF_HELP = '<h2>Very large PDF drawings</h2><p>PDF export remains on one page. Very large drawings are uniformly reduced so that neither page dimension exceeds14,400 PDF points, allowing common PDF viewers to display the entire page. Text, lines and boxes remain vector graphics and can be zoomed. Routes, dots and boxes outside the reported canvas are included in the page bounds. Small drawings retain their scale. Preview geometry and the actual layout are unchanged.</p>'
 EASY_EN += _LARGE_PDF_HELP
 COMPLEX_EN += _LARGE_PDF_HELP
+
+_LAYOUT_PROGRESS_HELP = '''
+<h2>Layout progress and time limit</h2>
+<p>The progress window shows the placement attempt and the current step.
+During partner and child routing it displays which connection is being processed.
+That counter restarts on each new attempt.</p>
+<p>The total time limit defaults to 10 minutes and can be set from 1 to 120 minutes.
+Changes take effect immediately, measured from the beginning of the run, and are
+saved for future runs. All attempts share the same limit. When the limit expires,
+layout calculation stops and the message shows the last reported step. Person
+selection and network calculation are retained.</p>
+'''
+EASY_EN += _LAYOUT_PROGRESS_HELP
+COMPLEX_EN += _LAYOUT_PROGRESS_HELP

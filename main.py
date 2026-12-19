@@ -10,7 +10,7 @@ from PySide6.QtCore import (Qt, QSortFilterProxyModel, QAbstractTableModel, QMod
                            QTimer, QObject, Signal, QRunnable, QThreadPool, QRectF,
                            QSettings, QTranslator, QLibraryInfo, QSignalBlocker)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QBrush, QFont, QPainter,
-                           QPen, QPainterPath, QPainterPathStroker, QTextDocument)
+                           QPen, QPainterPath, QPainterPathStroker, QTextDocument, QFontMetricsF)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, QMessageBox,
     QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QTableView, QListWidget, QComboBox,
     QSplitter, QGroupBox, QFormLayout, QGridLayout, QScrollArea, QStatusBar,
@@ -19,13 +19,13 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, 
     QGraphicsItem, QGraphicsRectItem, QGraphicsTextItem, QGraphicsPathItem,
     QListWidgetItem, QSizePolicy,
     QDoubleSpinBox, QPlainTextEdit, QToolButton, QStyle, QStyleOptionGroupBox)
-from PySide6.QtWidgets import QCheckBox, QTableWidget, QTableWidgetItem, QColorDialog
+from PySide6.QtWidgets import QCheckBox, QTableWidget, QTableWidgetItem, QColorDialog, QFontComboBox
 from gedcom import import_gedcom
 from gedcom.importer import _joined_text
 from search_filters import matches_person, person_places
 from genealogy.exclusions import excluded_person_xrefs
 from genealogy.start_rules import StartPersonRules, calculate_multiple_start_persons
-from genealogy.siblings import SiblingSettings, calculate_siblings
+from genealogy.siblings import SIBLING_GENERATIONS, SIBLING_CHILD_YEARS, SiblingSettings, calculate_siblings, extend_visible_children
 from genealogy.side_lines import SideLineResult
 from genealogy.mrca import (MRCASettings, MRCAPathSelection, MRCA_GENERATIONS,
                             calculate_mrca_for_starts, calculate_selected_mrca)
@@ -47,7 +47,8 @@ from genealogy.route_rendering import (mrca_route_edge_ids,
                                        visible_route_segments)
 from genealogy.layout_model import LayoutOptions
 from genealogy.svg_renderer import write_svg
-from genealogy.pdf_renderer import write_pdf
+from genealogy.pdf_renderer import write_pdf, print_page, DEFAULT_PRINT_MARGINS_MM, print_stroke_sizes, FixedPrintStrokes, PrintTitle, title_reference_font, title_overlaps_layout, place_print_title, MM_PER_PT
+from genealogy.person_typography import reference_font, FONT_REFERENCE_PIXELS
 from genealogy.spouses import SpouseResult, SpouseSettings, calculate_ancestor_spouses
 from project import ProjectManager, ProjectError
 from help_content import EASY, COMPLEX
@@ -873,6 +874,356 @@ class _InspectableRouteSegment(QGraphicsPathItem):
         self.setPen(pen)
 
 
+def _print_page_text(page):
+    return tr('PDF: {0} × {1} mm | Schrift: {2} pt ({3} mm)',
+              f'{page.width_mm:.1f}', f'{page.height_mm:.1f}',
+              f'{page.font_pt:.2f}', f'{page.font_mm:.2f}') + ' | ' + tr(
+                  'Nutzbare Zeichenfläche: {0} × {1} mm',
+                  f'{page.usable_width_mm:.1f}', f'{page.usable_height_mm:.1f}')
+
+
+def _add_print_title_items(scene, title_geometry, coordinate_scale=1.0,
+                           offset_x=0.0, offset_y=0.0, color=Qt.black):
+    """Use the same explicit line baselines as the vector exporters."""
+    t = title_geometry
+    font = title_reference_font(t.title)
+    ascent = QFontMetricsF(font).ascent()
+    factor = t.title.font_pt / FONT_REFERENCE_PIXELS * coordinate_scale
+    items = []
+    for line in t.lines:
+        if not line.text:
+            continue
+        item = scene.addSimpleText(line.text, font)
+        item.setBrush(QBrush(color))
+        item.setScale(factor)
+        item.setPos(offset_x + line.baseline_x * coordinate_scale,
+                    offset_y + line.baseline_y * coordinate_scale - ascent * factor)
+        items.append(item)
+    return items[0] if len(items) == 1 else scene.createItemGroup(items)
+
+
+class PrintFormatDialog(QDialog):
+    """Fit an existing vector layout proportionally to a paper envelope."""
+
+    def __init__(self, layout_input, geometry, target_mm=None, parent=None, *,
+                 margins_mm=DEFAULT_PRINT_MARGINS_MM, monochrome=False, fixed_strokes=None, print_title=None):
+        super().__init__(parent)
+        self.layout_input, self.geometry = layout_input, geometry
+        self._page_key = None
+        self._base_page = None
+        self._title_segments = None
+        self._title_points = None
+        self.setWindowTitle(tr('Druckformat (PDF / SVG)'))
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.fit_format = QCheckBox(tr('An maximales Druckformat anpassen'))
+        self.fit_format.setChecked(target_mm is not None)
+        form.addRow(self.fit_format)
+        self.width_mm, self.height_mm = QDoubleSpinBox(), QDoubleSpinBox()
+        natural = print_page(layout_input, geometry)
+        defaults = (5000.0, 1050.0) if natural.width_mm >= natural.height_mm else (1050.0, 5000.0)
+        for field, value, label in zip((self.width_mm, self.height_mm), target_mm or defaults,
+                                       (tr('Maximale Breite:'), tr('Maximale Höhe:'))):
+            field.setRange(10.0, 5080.0)
+            field.setDecimals(1)
+            field.setSingleStep(10.0)
+            field.setSuffix(' mm')
+            field.setValue(value)
+            form.addRow(label, field)
+            field.valueChanged.connect(self._refresh)
+        self.individual_margins = QCheckBox(tr('Ränder individuell einstellen'))
+        self.individual_margins.setChecked(len(set(margins_mm)) > 1)
+        self.uniform_margin = QDoubleSpinBox()
+        self.margin_fields = [QDoubleSpinBox() for _ in range(4)]
+        for field, value in zip([self.uniform_margin, *self.margin_fields],
+                                [margins_mm[0], *margins_mm]):
+            field.setRange(0.0, 2500.0)
+            field.setDecimals(1)
+            field.setSingleStep(5.0)
+            field.setSuffix(' mm')
+            field.setValue(value)
+            field.valueChanged.connect(self._refresh)
+        form.addRow(tr('Druckrand pro Seite:'), self.uniform_margin)
+        form.addRow(self.individual_margins)
+        for label, field in zip((tr('Links:'), tr('Oben:'), tr('Rechts:'), tr('Unten:')), self.margin_fields):
+            form.addRow(label, field)
+        self.individual_margins.toggled.connect(self._toggle_margins)
+        self.margin_form = form
+        self.monochrome = QCheckBox(tr('Farben für Plot auf S/W'))
+        self.monochrome.setChecked(monochrome)
+        self.monochrome.setToolTip(tr('Nur beim Export: schwarze Linien, Rahmen und Texte; weiße Personenboxen.'))
+        form.addRow(self.monochrome)
+        self.fixed_strokes_enabled = QCheckBox(tr('Feste Linienstärken und Punktgrößen im Druck (mm)'))
+        self.fixed_strokes_enabled.setChecked(fixed_strokes is not None)
+        self.fixed_strokes_enabled.setToolTip(tr('Nur beim Export: physische Größen bleiben bei jeder Druckskalierung konstant. MRCA-Hervorhebungen bleiben dicker.'))
+        form.addRow(self.fixed_strokes_enabled)
+        self.fixed_stroke_fields = {}
+        values = fixed_strokes or FixedPrintStrokes()
+        for key, label in (('child', 'Kindkante im Druck:'), ('partner', 'Partnerkante im Druck:'),
+                           ('box', 'Boxrahmen im Druck:'), ('start', 'Startpersonenrahmen im Druck:'),
+                           ('junction', 'Verbindungspunkt-Durchmesser im Druck:')):
+            field = QDoubleSpinBox()
+            field.setRange(0.01, 5.0 if key == 'junction' else 2.0)
+            field.setDecimals(2)
+            field.setSingleStep(0.05)
+            field.setSuffix(' mm')
+            field.setValue(getattr(values, key))
+            self.fixed_stroke_fields[key] = field
+            field.valueChanged.connect(self._refresh)
+            form.addRow(tr(label), field)
+        self.fixed_strokes_enabled.toggled.connect(self._toggle_fixed_strokes)
+        self.title_enabled = QCheckBox(tr('Titelzeile drucken'))
+        self.title_enabled.setChecked(print_title is not None)
+        form.addRow(self.title_enabled)
+        defaults = print_title or PrintTitle("Titel")
+        self.title_text = QLineEdit(print_title.text if print_title else "")
+        self.title_text.setPlaceholderText(tr('Eigener Titel'))
+        self.title_hint = QLabel(tr('Zeilenumbruch: :: (z. B. Stammbaum::Familie Plaas)'))
+        self.title_hint.setStyleSheet('color: #808080;')
+        self.title_hint.setWordWrap(True)
+        self.title_alignment = QComboBox()
+        self.title_alignment.addItem(tr('Zentriert'), 'center')
+        self.title_alignment.addItem(tr('Linksbündig'), 'left')
+        self.title_alignment.setCurrentIndex(self.title_alignment.findData(defaults.alignment))
+        self.title_font = QFontComboBox()
+        self.title_font.setCurrentFont(QFont(defaults.family))
+        self.title_size = QDoubleSpinBox()
+        self.title_size.setRange(1.0, 1000.0)
+        self.title_size.setDecimals(1)
+        self.title_size.setSuffix(' pt')
+        self.title_size.setValue(defaults.font_pt)
+        self.title_bold = QCheckBox(tr('Fett'))
+        self.title_bold.setChecked(defaults.bold)
+        size_row = QWidget()
+        size_layout = QHBoxLayout(size_row)
+        size_layout.setContentsMargins(0, 0, 0, 0)
+        size_layout.addWidget(self.title_size, 1)
+        size_layout.addWidget(self.title_bold)
+        self.title_x, self.title_y = QDoubleSpinBox(), QDoubleSpinBox()
+        for field, value in ((self.title_x, defaults.x_percent), (self.title_y, defaults.y_percent)):
+            field.setRange(0, 100)
+            field.setDecimals(1)
+            field.setSuffix(' %')
+            field.setValue(value)
+        self.title_x.setToolTip(tr('0 % = links, 50 % = Mitte, 100 % = rechts'))
+        self.title_y.setToolTip(tr('0 % = oben, 50 % = Mitte, 100 % = unten'))
+        position_row = QWidget()
+        position_layout = QHBoxLayout(position_row)
+        position_layout.setContentsMargins(0, 0, 0, 0)
+        position_layout.addWidget(QLabel('X:'))
+        position_layout.addWidget(self.title_x)
+        position_layout.addWidget(QLabel('Y:'))
+        position_layout.addWidget(self.title_y)
+        self.title_position = QLabel()
+        self.title_position.setWordWrap(True)
+        self.title_rows = (self.title_text, self.title_hint, self.title_alignment, self.title_font, size_row, position_row, self.title_position)
+        for label, field in zip(('Titeltext:', '', 'Titelausrichtung:', 'Titelschriftart:', 'Titelschriftgröße:', 'Titelposition:', ''), self.title_rows):
+            form.addRow(tr(label), field)
+        self.title_enabled.toggled.connect(self._toggle_title)
+        for field in (self.title_size, self.title_x, self.title_y):
+            field.valueChanged.connect(self._refresh)
+        self.title_text.textChanged.connect(self._refresh)
+        self.title_alignment.currentIndexChanged.connect(self._refresh)
+        self.title_font.currentFontChanged.connect(self._refresh)
+        self.title_bold.toggled.connect(self._refresh)
+        form_container = QWidget()
+        form_container.setLayout(form)
+        form_scroll = QScrollArea()
+        form_scroll.setWidgetResizable(True)
+        form_scroll.setFrameShape(QScrollArea.NoFrame)
+        form_scroll.setMinimumHeight(190)
+        form_scroll.setWidget(form_container)
+        root.addWidget(form_scroll, 1)
+        self.title_preview_scene = QGraphicsScene(self)
+        self.title_preview = QGraphicsView(self.title_preview_scene)
+        self.title_preview.setMinimumHeight(120)
+        self.title_preview.setMaximumHeight(155)
+        self.title_preview.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        self.title_preview.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.title_preview.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.title_preview.setToolTip(tr('Titelposition in der Druckfläche (schematische Vorschau)'))
+        root.addWidget(self.title_preview)
+        self.result_label = QLabel()
+        self.result_label.setWordWrap(True)
+        root.addWidget(self.result_label)
+        self.stroke_label = QLabel()
+        self.stroke_label.setWordWrap(True)
+        root.addWidget(self.stroke_label)
+        self.warning_label = QLabel()
+        self.warning_label.setWordWrap(True)
+        root.addWidget(self.warning_label)
+        note = QLabel(tr('Die Ränder liegen innerhalb des Druckformats. Die Zeichnung wird proportional skaliert. Die Schriftgröße bezeichnet den Schriftkegel, nicht die tatsächliche Buchstabenhöhe.'))
+        note.setWordWrap(True)
+        root.addWidget(note)
+        self.fit_format.toggled.connect(self._refresh)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        root.addWidget(self.buttons)
+        self._show_margin_fields()
+        self._show_fixed_stroke_fields()
+        self._show_title_fields()
+        self._refresh()
+        self.resize(650, 740 if self.title_enabled.isChecked() else 480)
+        QTimer.singleShot(0, self._fit_title_preview)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'title_preview'):
+            self._fit_title_preview()
+
+    def _fit_title_preview(self):
+        if self.title_enabled.isChecked() and not self.title_preview_scene.sceneRect().isEmpty():
+            self.title_preview.fitInView(self.title_preview_scene.sceneRect(), Qt.KeepAspectRatio)
+
+    def target_mm(self):
+        return (self.width_mm.value(), self.height_mm.value()) if self.fit_format.isChecked() else None
+
+    def margins_mm(self):
+        if self.individual_margins.isChecked():
+            return tuple(field.value() for field in self.margin_fields)
+        return (self.uniform_margin.value(),) * 4
+
+    def fixed_strokes(self):
+        if not self.fixed_strokes_enabled.isChecked():
+            return None
+        return FixedPrintStrokes(**{key: field.value() for key, field in self.fixed_stroke_fields.items()})
+
+    def print_title(self):
+        if not self.title_enabled.isChecked():
+            return None
+        return PrintTitle(self.title_text.text().strip(), self.title_font.currentFont().family(),
+                          self.title_size.value(), self.title_x.value(), self.title_y.value(),
+                          self.title_bold.isChecked(), self.title_alignment.currentData())
+
+    def _show_title_fields(self):
+        for field in self.title_rows:
+            self.margin_form.setRowVisible(field, self.title_enabled.isChecked())
+        self.title_preview.setVisible(self.title_enabled.isChecked())
+
+    def _toggle_title(self, *_):
+        self._show_title_fields()
+        self._refresh()
+        if self.title_enabled.isChecked():
+            height = min(780, self.screen().availableGeometry().height() - 70)
+            self.resize(max(650, self.width()), max(self.height(), height))
+        self._fit_title_preview()
+
+    def _update_title_preview(self, page, overlaps):
+        scene = self.title_preview_scene
+        scene.clear()
+        if page.title_geometry is None:
+            return
+        scene.setSceneRect(0, 0, page.width_pt, page.height_pt)
+        scene.addRect(scene.sceneRect(), QPen(Qt.NoPen), QBrush(Qt.white))
+        scene.addRect(page.margins_pt[0], page.margins_pt[1],
+                      page.usable_width_mm / MM_PER_PT, page.usable_height_mm / MM_PER_PT,
+                      QPen(QColor("#aaaaaa"), 0, Qt.DashLine))
+        def xy(x, y):
+            return (page.margins_pt[0] + page.ink_inset_pt + (x-page.left)*page.scale,
+                    page.margins_pt[1] + page.ink_inset_pt + (y-page.top)*page.scale)
+        paths = QPainterPath()
+        for _, _, a, b, _ in self._title_segments:
+            paths.moveTo(*xy(a.x, a.y))
+            paths.lineTo(*xy(b.x, b.y))
+        scene.addPath(paths, QPen(QColor("#94a0aa"), 0))
+        boxes = QPainterPath()
+        for _, r in self.geometry.node_rects:
+            x, y = xy(r.x, r.y)
+            boxes.addRect(x, y, r.width*page.scale, r.height*page.scale)
+        scene.addPath(boxes, QPen(QColor("#84929e"), 0), QBrush(QColor("#dce4ea")))
+        color = QColor("#b00020" if overlaps else "#000000")
+        _add_print_title_items(scene, page.title_geometry, color=color)
+        self.title_preview.fitInView(scene.sceneRect(), Qt.KeepAspectRatio)
+
+    def _show_fixed_stroke_fields(self):
+        for field in self.fixed_stroke_fields.values():
+            self.margin_form.setRowVisible(field, self.fixed_strokes_enabled.isChecked())
+
+    def _toggle_fixed_strokes(self, *_):
+        self._show_fixed_stroke_fields()
+        self._refresh()
+        self.adjustSize()
+
+    def _show_margin_fields(self):
+        individual = self.individual_margins.isChecked()
+        for field in self.margin_fields:
+            self.margin_form.setRowVisible(field, individual)
+        self.uniform_margin.setEnabled(not individual)
+
+    def _toggle_margins(self, individual):
+        if individual:
+            for field in self.margin_fields:
+                with QSignalBlocker(field):
+                    field.setValue(self.uniform_margin.value())
+        self._show_margin_fields()
+        self._refresh()
+
+    def _refresh(self, *_):
+        enabled = self.fit_format.isChecked()
+        self.width_mm.setEnabled(enabled)
+        self.height_mm.setEnabled(enabled)
+        try:
+            title = self.print_title()
+            key = (self.target_mm(), self.margins_mm(), self.fixed_strokes())
+            if key != self._page_key:
+                self._base_page = print_page(self.layout_input, self.geometry, key[0],
+                                             margins_mm=key[1], fixed_strokes=key[2])
+                self._page_key = key
+            page = place_print_title(self._base_page, title) if title else self._base_page
+        except ValueError as exc:
+            self.result_label.clear()
+            self.stroke_label.clear()
+            self.title_position.clear()
+            self.title_preview_scene.clear()
+            self.warning_label.setText(str(exc))
+            self.buttons.button(QDialogButtonBox.Ok).setEnabled(False)
+            return
+        self.buttons.button(QDialogButtonBox.Ok).setEnabled(True)
+        self.result_label.setText(_print_page_text(page))
+        sizes = print_stroke_sizes(self.layout_input, page)
+        self.stroke_label.setText(tr(
+            'Effektive Standard-Linienbreiten bei 100 % Druckgröße:\n'
+            'Kindkante: {0} mm | Partnerkante: {1} mm\n'
+            'Boxrahmen / Startperson (PDF): {2} / {3} mm; (SVG): {4} / {5} mm\n'
+            'Verbindungspunkte (Durchmesser): {6} mm',
+            *(f'{sizes[key]:.2f}' for key in ('child', 'partner', 'box_pdf', 'start_pdf',
+                                            'box_svg', 'start_svg', 'junction'))))
+        warnings = []
+        self.title_position.clear()
+        if page.title_geometry:
+            t = page.title_geometry
+            self.title_position.setText(tr('Position vom Papierrand: X {0} mm, Y {1} mm',
+                                        f'{t.x*MM_PER_PT:.1f}', f'{t.y*MM_PER_PT:.1f}'))
+            if self._title_segments is None:
+                self._title_segments = visible_route_segments(self.layout_input, self.geometry)
+                self._title_points = visible_connection_points(self.layout_input, self.geometry,
+                                                                segments=self._title_segments)
+            overlaps = title_overlaps_layout(self.layout_input, self.geometry, page,
+                                             segments=self._title_segments, points=self._title_points)
+            if overlaps:
+                warnings.append(tr('Achtung: Titel kann Personenboxen oder Linien verdecken. Position oder Schriftgröße anpassen.'))
+            self._update_title_preview(page, overlaps)
+        else:
+            self.title_preview_scene.clear()
+        if page.font_pt < 6.5:
+            warnings.append(tr('Hinweis: Schrift unter 6,5 pt; einen Probedruck prüfen.'))
+        if min(sizes['child'], sizes['partner']) < 0.15:
+            warnings.append(tr('Hinweis: Standard-Kanten unter 0,15 mm; einen Probedruck prüfen.'))
+        if sizes['box_pdf'] < 0.10:
+            warnings.append(tr('Hinweis: PDF-Boxrahmen unter 0,10 mm.'))
+        if sizes['junction'] < 0.5:
+            warnings.append(tr('Hinweis: Verbindungspunkte unter 0,50 mm Durchmesser.'))
+        if page.fixed_strokes is not None:
+            spacing_mm = page.stroke_mm(self.layout_input.options.parallel_line_spacing)
+            max_ink = max(sizes['child'], sizes['partner'], sizes['junction'])
+            if self.layout_input.options.highlight_mrca_connections:
+                max_ink = max(max_ink, 2 * sizes['child'], 2 * sizes['partner'])
+            if max_ink >= spacing_mm:
+                warnings.append(tr('Hinweis: Drucklinien oder Punkte erreichen den skalierten Linienabstand. Kleinere Druckwerte oder mehr Linienabstand im Layout wählen.'))
+        self.warning_label.setText('\n'.join(warnings))
+
+
 class LayoutPreviewDialog(QDialog):
     """Interactive view and exporters for one already-computed layout."""
 
@@ -883,6 +1234,16 @@ class LayoutPreviewDialog(QDialog):
         self.embedded = embedded
         self.layout_input = layout_input
         self.geometry = geometry
+        self.print_margins_mm = DEFAULT_PRINT_MARGINS_MM
+        self.print_monochrome = False
+        self.print_fixed_strokes = None
+        self.print_title = None
+        self.print_title_item = None
+        natural_page = print_page(layout_input, geometry, margins_mm=self.print_margins_mm)
+        default_target = ((5000.0, 1050.0) if natural_page.width_mm >= natural_page.height_mm
+                          else (1050.0, 5000.0))
+        self.print_target_mm = (default_target if natural_page.width_mm > default_target[0]
+                                or natural_page.height_mm > default_target[1] else None)
         self.calculation_report = calculation_report
         self.setWindowTitle(tr('Stammbaum – Layoutvorschau'))
         self.resize(1200, 800)
@@ -925,6 +1286,9 @@ class LayoutPreviewDialog(QDialog):
         pdf_button = QPushButton(tr('PDF speichern…'))
         pdf_button.clicked.connect(self._save_pdf)
         if not embedded:
+            print_button = QPushButton(tr('Druckformat.'))
+            print_button.clicked.connect(self._edit_print_format)
+            actions.addWidget(print_button)
             actions.addWidget(pdf_button)
             actions.addWidget(QLabel(tr('Linie anklicken: Kanten-ID und Route anzeigen')))
         else:
@@ -937,6 +1301,10 @@ class LayoutPreviewDialog(QDialog):
         else:
             close_button.deleteLater()
         root.addLayout(actions)
+        if not embedded:
+            self.print_summary = QLabel(_print_page_text(print_page(self.layout_input, self.geometry, self.print_target_mm, margins_mm=self.print_margins_mm)))
+            self.print_summary.setWordWrap(True)
+            root.addWidget(self.print_summary)
         if self.layout_input.options.debug_info:
             QTimer.singleShot(0, self._show_debug_info)
         QTimer.singleShot(0, self._fit_scene)
@@ -968,6 +1336,7 @@ class LayoutPreviewDialog(QDialog):
         lines.extend([
             tr('1. Eingabe'),
             f"Engine: {self.layout_input.options.engine}",
+            *self._routing_duration_lines(),
             tr('Personenknoten im LayoutInput: {0}', f'{len(self.layout_input.nodes)}'),
             tr('Kanten im LayoutInput: {0}', f'{len(self.layout_input.edges)}'),
             tr('Eingabekanten:'),
@@ -1035,6 +1404,16 @@ class LayoutPreviewDialog(QDialog):
             lines.append(tr('  Keine Hinweise.'))
         return "\n".join(lines)
 
+    def _routing_duration_lines(self):
+        durations = self.geometry.routing_attempt_seconds
+        if not durations:
+            return []
+        return [tr('Routingdauer gesamt (ohne Platzierung): {0} s', f'{sum(durations):.2f}'),
+                tr('Routingversuche: {0}', len(durations))] + [
+            tr('  Routingversuch {0}: {1} s', index, f'{duration:.2f}')
+            for index, duration in enumerate(durations, 1)
+        ]
+
     def _populate_scene(self):
         nodes = {node.xref: node for node in self.layout_input.nodes}
         rects = dict(self.geometry.node_rects)
@@ -1094,13 +1473,13 @@ class LayoutPreviewDialog(QDialog):
             )
             box.setData(0, xref)
             box.setToolTip(node.label + '\n' + xref)
-            scale = self.layout_input.options.node_scale
-            font = QFont("Arial")
-            font.setPointSizeF(9.0 * scale)
-            text = self.scene.addText(node.label or xref, font)
-            text.setTextWidth(max(24, rect.width - 12 * scale))
-            text.setDefaultTextColor(QColor("#17212b"))
-            text.setPos(rect.x + 26 * scale, rect.y + 24 * scale)
+            text = self.scene.addSimpleText(node.label or xref, reference_font())
+            font_scale = self.layout_input.options.font_size_pt / FONT_REFERENCE_PIXELS
+            text.setScale(font_scale)
+            text.setBrush(QBrush(QColor("#17212b")))
+            bounds = text.boundingRect()
+            text.setPos(rect.x + 20 + rect.width / 2 - bounds.center().x() * font_scale,
+                        rect.y + 20 + rect.height / 2 - bounds.center().y() * font_scale)
             text.setZValue(1)
             text.setData(0, xref)
             self.drawn_box_count += 1
@@ -1125,6 +1504,7 @@ class LayoutPreviewDialog(QDialog):
         # scrollbars can always reach the last visible item when zoomed in.
         scene_bounds = nominal_bounds.united(self.scene.itemsBoundingRect())
         self.scene.setSceneRect(scene_bounds.adjusted(-24, -24, 24, 24))
+        self.base_scene_rect = self.scene.sceneRect()
 
     def _inspect_route_segment(self, selected_item):
         selected_ids = set(selected_item.edge_ids)
@@ -1141,6 +1521,7 @@ class LayoutPreviewDialog(QDialog):
             f"Segment: ({selected_item.first.x:.2f}, {selected_item.first.y:.2f}) -> "
             f"({selected_item.second.x:.2f}, {selected_item.second.y:.2f})",
             f"Engine: {self.layout_input.options.engine}",
+            *self._routing_duration_lines(),
             tr('Geometriequelle: ') + (
                 tr('kanonische sichtbare Segmente aus LayoutResult')
                 if self.geometry.visible_segments
@@ -1241,10 +1622,43 @@ class LayoutPreviewDialog(QDialog):
         if not path.lower().endswith(".svg"):
             path += ".svg"
         try:
-            write_svg(path, self.layout_input, self.geometry)
+            write_svg(path, self.layout_input, self.geometry, target_mm=self.print_target_mm,
+                      margins_mm=self.print_margins_mm, monochrome=self.print_monochrome,
+                      fixed_strokes=self.print_fixed_strokes, print_title=self.print_title)
             QMessageBox.information(self, tr('SVG exportiert'), tr('SVG gespeichert:\n{0}', f'{path}'))
         except Exception as exc:
             QMessageBox.critical(self, tr('SVG-Export fehlgeschlagen'), str(exc))
+
+    def _edit_print_format(self):
+        dialog = PrintFormatDialog(self.layout_input, self.geometry, self.print_target_mm, self,
+                                   margins_mm=self.print_margins_mm, monochrome=self.print_monochrome,
+                      fixed_strokes=self.print_fixed_strokes, print_title=self.print_title)
+        if dialog.exec() == QDialog.Accepted:
+            self.print_target_mm = dialog.target_mm()
+            self.print_margins_mm = dialog.margins_mm()
+            self.print_monochrome = dialog.monochrome.isChecked()
+            self.print_fixed_strokes = dialog.fixed_strokes()
+            self.print_title = dialog.print_title()
+            page = print_page(self.layout_input, self.geometry, self.print_target_mm,
+                              margins_mm=self.print_margins_mm, fixed_strokes=self.print_fixed_strokes,
+                              print_title=self.print_title)
+            self.print_summary.setText(_print_page_text(page))
+            self._update_print_title_item(page)
+
+    def _update_print_title_item(self, page):
+        if self.print_title_item is not None:
+            self.scene.removeItem(self.print_title_item)
+            self.print_title_item = None
+        self.scene.setSceneRect(self.base_scene_rect)
+        if page.title_geometry is None:
+            return
+        item = _add_print_title_items(self.scene, page.title_geometry,
+                                      coordinate_scale=1 / page.scale,
+                                      offset_x=20 + page.left - (page.margins_pt[0]+page.ink_inset_pt)/page.scale,
+                                      offset_y=20 + page.top - (page.margins_pt[1]+page.ink_inset_pt)/page.scale)
+        item.setZValue(10)
+        self.print_title_item = item
+        self.scene.setSceneRect(self.base_scene_rect.united(item.sceneBoundingRect().adjusted(-24,-24,24,24)))
 
     def _save_pdf(self):
         path, _ = QFileDialog.getSaveFileName(self, tr('PDF speichern'), tr('Ahnen-Netz.pdf'), tr('PDF-Dateien (*.pdf)'))
@@ -1253,7 +1667,9 @@ class LayoutPreviewDialog(QDialog):
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         try:
-            write_pdf(path, self.layout_input, self.geometry)
+            write_pdf(path, self.layout_input, self.geometry, target_mm=self.print_target_mm,
+                      margins_mm=self.print_margins_mm, monochrome=self.print_monochrome,
+                      fixed_strokes=self.print_fixed_strokes, print_title=self.print_title)
             QMessageBox.information(self, tr('PDF exportiert'), tr('PDF gespeichert:\n{0}', f'{path}'))
         except Exception as exc:
             QMessageBox.critical(self, tr('PDF-Export fehlgeschlagen'), str(exc))
@@ -1384,6 +1800,23 @@ class GraphicSettingsDialog(QDialog):
             tr('Skaliert Breite und Höhe aller Personenboxen und berücksichtigt die Größe bei der Platzierung.')
         )
         form.addRow(tr('Personenboxgröße:'), self.node_scale)
+        self.font_ratio = QDoubleSpinBox()
+        self.font_ratio.setRange(0.5, 2.0)
+        self.font_ratio.setDecimals(2)
+        self.font_ratio.setSingleStep(0.05)
+        self.font_ratio.setSuffix(' ×')
+        self.font_ratio.setValue(options.font_ratio)
+        self.font_ratio.setToolTip(tr('Schrift relativ zur Boxgröße: 1,20 = 20 % größere Schrift. Nur zu kleine Boxen wachsen automatisch.'))
+        form.addRow(tr('Schriftfaktor zur Box:'), self.font_ratio)
+        self.nominal_font_label = QLabel()
+        form.addRow(tr('Schrift vor PDF-Skalierung:'), self.nominal_font_label)
+
+        def update_font_label(*_):
+            self.nominal_font_label.setText(f'{9 * self.node_scale.value() * self.font_ratio.value():.2f} pt')
+
+        self.font_ratio.valueChanged.connect(update_font_label)
+        self.node_scale.valueChanged.connect(update_font_label)
+        update_font_label()
         self.junction_point_diameter = QDoubleSpinBox()
         self.junction_point_diameter.setRange(1.0, 20.0)
         self.junction_point_diameter.setDecimals(1)
@@ -1504,6 +1937,33 @@ class CalculationWorker(QRunnable):
                 spouse_result = calculate_ancestor_spouses(
                     self.document, result, self.spouse_settings, sibling_ancestor_depths,
                     visible_people=visible_people)
+            if self.sibling_settings.always_children_from_year is not None:
+                extra_visible = {}
+                for start, base in result.start_results.items():
+                    extra = set(side_lines.per_start_people.get(start, ()))
+                    if mrca:
+                        extra.update(mrca.per_start_people.get(start, ()))
+                    if spouse_result:
+                        visible = base.people | siblings.start_results[start].people | extra
+                        extra.update(xref for xref, causes in spouse_result.provenance.items()
+                                     if causes & visible)
+                    extra_visible[start] = extra
+                extra_edges = set(side_lines.edges)
+                if mrca:
+                    extra_edges.update(mrca.edges)
+                if spouse_result:
+                    extra_edges.update(spouse_result.parent_edges)
+                    # Ensure every actually included partner is eligible, even
+                    # when the partner result has no per-start provenance.
+                    covered = set(result.people) | siblings.people
+                    for extra in extra_visible.values():
+                        covered.update(extra)
+                    remaining = spouse_result.people - covered
+                    for extra in extra_visible.values():
+                        extra.update(remaining)
+                extend_visible_children(self.document, result, siblings, self.sibling_settings,
+                                        extra_visible_by_start=extra_visible,
+                                        extra_parent_edges=extra_edges)
             calculation_report = _build_calculation_debug_report(
                 self.document, self.rules, result, siblings, side_lines, mrca,
                 spouse_result, self.sibling_settings, self.mrca_settings,
@@ -1559,6 +2019,8 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
         )
     lines.extend((
         tr('Geschwister: Grenze={0}, davor={1}, danach={2}, eigene Geschwister={3}, nur aktivierte Vorfahren={4}', f'{sibling_settings.generation_boundary!r}', f'{sibling_settings.before_mode}', f'{sibling_settings.after_mode}', f"{(tr('an') if sibling_settings.include_own_siblings else tr('aus'))}", f"{(tr('an') if sibling_settings.only_selected_ancestors else tr('aus'))}"),
+        tr('Ehepartner der Geschwisternachfahren: {0}', tr('an') if sibling_settings.include_descendant_partners else tr('aus')),
+        tr('Kinder immer darstellen ab: {0}', sibling_settings.always_children_from_year if sibling_settings.always_children_from_year is not None else tr('Nie')),
         (tr('Nachfahren eigener Geschwister: je Startperson gemäß ihrer Nachfahrenregel (Keine/Alle/X/Y).')
          if sibling_settings.include_own_siblings else ''),
         tr('Interner Geschwister-Suchkontext (nicht zur Anzeige): {0} Personen', f'{len(sibling_search_people)}'),
@@ -1595,6 +2057,14 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
     for start_xref, item in siblings.start_results.items():
         for xref in item.people:
             per_person_sources[xref].append(tr('Geschwister ab {0}', f'{name(start_xref)}'))
+        for xref, origins in item.provenance.items():
+            if any(origin.selection_range == 'own' for origin in origins):
+                per_person_sources[xref].append(tr('Eigenes Geschwister (separate Option)'))
+            if any(origin.selection_range != 'own' for origin in origins):
+                per_person_sources[xref].append(tr('Direkt ausgewähltes Geschwister'))
+        for edge in sorted(item.year_child_edges):
+            per_person_sources[edge.child_xref].append(tr('Kinder-Jahresregel: {0} ({1})',
+                name(edge.parent_xref), item.year_parent_years[edge.parent_xref]))
     for start_xref, people in side_lines.per_start_people.items():
         for xref in people:
             per_person_sources[xref].append(tr('Seitenlinie ab {0}', f'{name(start_xref)}'))
@@ -1770,6 +2240,12 @@ class _SearchPanel(QGroupBox):
         self.maximize_button.raise_()
 
 
+_DEFAULT_GUI_LAYOUT_OPTIONS = LayoutOptions(
+    engine="family_grid_fast", indexed_routing=True,
+    adjacent_extra_partners=True, debug_info=True,
+)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1819,7 +2295,7 @@ class MainWindow(QMainWindow):
         self.always_show_spouses = False
         self.spouse_settings = SpouseSettings()
         self.layout_line_groups = []
-        self.layout_options = LayoutOptions(engine="family_grid")
+        self.layout_options = _DEFAULT_GUI_LAYOUT_OPTIONS
         self._calculation_token = 0
         self._calculation_in_progress = False
         self._calculation_workers = {}
@@ -1843,6 +2319,7 @@ class MainWindow(QMainWindow):
     def _build_menu(self):
         file_menu = self.menuBar().addMenu(tr('&Datei'))
         layout_menu = self.menuBar().addMenu("&Layout")
+        layout_menu.setToolTipsVisible(True)
         graphic_menu = self.menuBar().addMenu(tr('&Grafik'))
         help_menu = self.menuBar().addMenu(tr('&Hilfe'))
         self.help_actions = {}
@@ -1872,13 +2349,23 @@ class MainWindow(QMainWindow):
         self.language_group.triggered.connect(lambda action: self._set_language(action.data()))
         self.fast_layout_action = QAction(tr('Schnellversuch'), self)
         self.fast_layout_action.setCheckable(True)
+        self.fast_layout_action.setChecked(self.layout_options.engine == "family_grid_fast")
         self.fast_layout_action.setToolTip(
             tr('Begrenzt zuerst die Routensuche. Wenn dabei keine vollständig regelkonforme Darstellung bestätigt werden kann, wird dieselbe Eingabe mit der stabilen Familienknoten-Engine berechnet. Die Personen- und Regelberechnung bleibt unverändert.')
         )
         self.fast_layout_action.toggled.connect(self._fast_layout_changed)
         layout_menu.addAction(self.fast_layout_action)
+        self.indexed_routing_action = QAction(tr('Kollisionsprüfung beschleunigen'), self)
+        self.indexed_routing_action.setCheckable(True)
+        self.indexed_routing_action.setChecked(self.layout_options.indexed_routing)
+        self.indexed_routing_action.setToolTip(tr(
+            'Prüft bei jedem Linienabschnitt nur mögliche Hindernisse in seiner Nähe. Abstände und Kollisionsregeln gelten weiterhin.'
+        ))
+        self.indexed_routing_action.toggled.connect(self._indexed_routing_changed)
+        layout_menu.addAction(self.indexed_routing_action)
         self.adjacent_partners_action = QAction(tr('Zusatzpartner möglichst direkt daneben platzieren'), self)
         self.adjacent_partners_action.setCheckable(True)
+        self.adjacent_partners_action.setChecked(self.layout_options.adjacent_extra_partners)
         self.adjacent_partners_action.setToolTip(
             tr('Rückt zusätzlich eingeblendete Partner ohne weitere sichtbare Verbindungen auf einen freien Platz neben ihrem Partner.')
         )
@@ -1886,6 +2373,7 @@ class MainWindow(QMainWindow):
         layout_menu.addAction(self.adjacent_partners_action)
         self.debug_info_action = QAction(tr('Debuginfo / Operationsprotokoll'), self)
         self.debug_info_action.setCheckable(True)
+        self.debug_info_action.setChecked(self.layout_options.debug_info)
         self.debug_info_action.setToolTip(
             tr('Öffnet nach Berechnung ein separates Protokoll der beteiligten Personenquellen und ergänzt dieses in der Layoutvorschau um Boxen, Kanten und Routen.')
         )
@@ -2129,7 +2617,7 @@ class MainWindow(QMainWindow):
         self.search_fields = {}
         for field, label, placeholder in (
             ("given", tr('Vorname'), tr('z. B. Joh')),
-            ("surname", tr('Nachname'), tr('z. B. Muster')),
+            ("surname", tr('Nachname'), tr('z. B. Plaas')),
             ("year", tr('Geburtsjahr'), tr('z. B. 19 für 1900–1999')),
             ("xref", "GEDCOM-ID", tr('z. B. I123')),
             ("notes", tr('Notizen'), tr('Text in Notizen suchen')),
@@ -2455,20 +2943,22 @@ class MainWindow(QMainWindow):
         sibling_group = QGroupBox(tr('Geschwister von Vorfahren'))
         sibling_form = QFormLayout(sibling_group)
         self.sibling_boundary_combo = QComboBox()
-        for label, value in (("−1", -1), ("−2", -2), ("−3", -3), ("−4", -4), (tr('Alle'), "all")):
-            self.sibling_boundary_combo.addItem(tr(label), value)
+        for value in SIBLING_GENERATIONS:
+            self.sibling_boundary_combo.addItem(str(value), value)
+        self.sibling_boundary_combo.addItem(tr('Alle'), "all")
         self.sibling_before_combo = QComboBox()
         self.sibling_after_combo = QComboBox()
         sibling_mode_tooltip = (
-            tr('Mit biologischen Nachfahren nimmt zusätzlich die gesamte biologische Nachfahrenlinie des ausgewählten Geschwisters auf.')
+            tr('Mit biologischen Kindern verfolgt die gesamte biologische Nebenlinie und zeigt nur Personen, die selbst biologische Kinder haben. Die Kinder-Jahresregel kann auch kinderlose Kinder ergänzen. ')
+            + tr('Mit biologischen Nachfahren nimmt zusätzlich die gesamte biologische Nachfahrenlinie des ausgewählten Geschwisters auf.')
         )
         self.sibling_before_combo.setToolTip(sibling_mode_tooltip)
         self.sibling_after_combo.setToolTip(sibling_mode_tooltip)
         self.sibling_before_combo.setToolTip(
-            tr('Zeitlich vor der Grenze: Bei Gen.-limit −3 Generationen −4 und älter, zusätzlich durch die Vorfahrentiefe begrenzt. Bei Alle der gesamte Ahnenbereich. ')
+            tr('Zeitlich vor der Grenze: Bei Gen.-limit -3 Generationen -4 und älter, zusätzlich durch die Vorfahrentiefe begrenzt. Bei Alle deaktiviert. ')
             + sibling_mode_tooltip)
         self.sibling_after_combo.setToolTip(
-            tr('Näher an der Startperson einschließlich Grenze: Bei −3 Generationen −1 bis −3. ')
+            tr('Näher an der Startperson einschließlich Grenze: Bei -3 Generationen -1 bis -3. Bei Alle sämtliche Vorfahrengenerationen. ')
             + sibling_mode_tooltip)
         for label, value in _SIBLING_MODE_OPTIONS:
             self.sibling_before_combo.addItem(tr(label), value)
@@ -2485,11 +2975,23 @@ class MainWindow(QMainWindow):
         sibling_form.addRow(self.sibling_ancestor_checkbox)
         sibling_form.addRow(tr('Gen.-limit:'), self.sibling_boundary_combo)
         sibling_form.addRow(tr('Vor Grenze:'), self.sibling_before_combo)
+        self.sibling_before_label = sibling_form.labelForField(self.sibling_before_combo)
         sibling_form.addRow(tr('Nach Grenze:'), self.sibling_after_combo)
-        for control in (self.sibling_boundary_combo, self.sibling_before_combo, self.sibling_after_combo):
+        self.sibling_always_children_combo = QComboBox()
+        for year in SIBLING_CHILD_YEARS:
+            self.sibling_always_children_combo.addItem(str(year), year)
+        self.sibling_always_children_combo.addItem(tr('Nie'), None)
+        self.sibling_always_children_combo.setCurrentIndex(self.sibling_always_children_combo.count() - 1)
+        self.sibling_always_children_combo.setToolTip(tr('Ergänzt biologische Kinder aller bereits dargestellten Personen, wenn der Elternteil ab diesem Jahr geboren wurde. Fehlende Geburtsjahre werden aus der biologischen Familienlinie mit 30 Jahren je Generation geschätzt. Neu aufgenommene Kinder können ebenfalls Eltern sein. Nie deaktiviert die Erweiterung.'))
+        sibling_form.addRow(tr('Kinder immer darstellen ab:'), self.sibling_always_children_combo)
+        self.sibling_descendant_partners_checkbox = QCheckBox(tr('Ehepartner der Geschwisternachfahren anzeigen'))
+        self.sibling_descendant_partners_checkbox.setToolTip(tr('Ergänzt dokumentierte Ehe- und Partnerschaftspartner aller bereits ausgewählten biologischen Geschwisternachfahren. Es werden keine weiteren Vorfahren, Kinder oder Partner dieser zusätzlich aufgenommenen Personen gesucht. Gilt auch für Nachfahren eigener Geschwister.'))
+        sibling_form.addRow(self.sibling_descendant_partners_checkbox)
+        for control in (self.sibling_boundary_combo, self.sibling_before_combo, self.sibling_after_combo, self.sibling_always_children_combo):
             control.currentIndexChanged.connect(self._sibling_settings_changed)
         self.sibling_own_checkbox.toggled.connect(self._sibling_settings_changed)
         self.sibling_ancestor_checkbox.toggled.connect(self._sibling_settings_changed)
+        self.sibling_descendant_partners_checkbox.toggled.connect(self._sibling_settings_changed)
         rules_grid.addWidget(sibling_group, 0, 0)
 
         mrca_group = QGroupBox(tr('Gemeinsame Vorfahren (MRCA)'))
@@ -3375,6 +3877,7 @@ class MainWindow(QMainWindow):
             (self.mrca_independent_checkbox, self.mrca_independent_paths),
             (self.sibling_own_checkbox, self.sibling_settings.include_own_siblings),
             (self.sibling_ancestor_checkbox, self.sibling_settings.only_selected_ancestors),
+            (self.sibling_descendant_partners_checkbox, self.sibling_settings.include_descendant_partners),
             (self.always_show_spouses_checkbox, self.spouse_settings.enabled),
             (self.own_spouses_checkbox, self.spouse_settings.include_own),
             (self.spouse_selected_ancestors_checkbox, self.spouse_settings.only_selected_ancestors),
@@ -3385,6 +3888,7 @@ class MainWindow(QMainWindow):
             (self.sibling_boundary_combo, self.sibling_settings.generation_boundary),
             (self.sibling_before_combo, self.sibling_settings.before_mode),
             (self.sibling_after_combo, self.sibling_settings.after_mode),
+            (self.sibling_always_children_combo, self.sibling_settings.always_children_from_year),
             (self.spouse_limit_combo, self.spouse_settings.generation_limit),
         )
         blockers = [QSignalBlocker(widget) for widget, value in (*checks, *combos)]
@@ -3393,6 +3897,7 @@ class MainWindow(QMainWindow):
         for widget, value in combos:
             widget.setCurrentIndex(widget.findData(value))
         del blockers
+        self._sync_sibling_boundary_controls()
         self.always_show_spouses = self.spouse_settings.enabled
         self.layout_options = replace(self.layout_options,
             highlight_mrca_connections=self.mrca_show_connections)
@@ -3514,6 +4019,11 @@ class MainWindow(QMainWindow):
         self._set_start_rules_for_all(_START_RULE_DEFAULTS)
         self.statusBar().showMessage(tr('Alle Startpersonen: Vorfahren und Nachfahren auf „Keine“ zurückgesetzt.'), 5000)
 
+    def _sync_sibling_boundary_controls(self):
+        enabled = self.sibling_boundary_combo.currentData() != "all"
+        self.sibling_before_combo.setEnabled(enabled)
+        self.sibling_before_label.setEnabled(enabled)
+
     def _sibling_settings_changed(self, *_):
         if not hasattr(self, "sibling_boundary_combo"):
             return
@@ -3524,9 +4034,12 @@ class MainWindow(QMainWindow):
                 self.sibling_after_combo.currentData(),
                 self.sibling_own_checkbox.isChecked(),
                 only_selected_ancestors=self.sibling_ancestor_checkbox.isChecked(),
+                include_descendant_partners=self.sibling_descendant_partners_checkbox.isChecked(),
+                always_children_from_year=self.sibling_always_children_combo.currentData(),
             )
         except ValueError:
             return
+        self._sync_sibling_boundary_controls()
         self._mark_project_dirty()
 
     def _apply_document(self, doc, display_path, selected_ids=None, selected_rules=None,
@@ -3568,25 +4081,34 @@ class MainWindow(QMainWindow):
                 raw_siblings.get("after_mode", "none"),
                 bool(raw_siblings.get("include_own_siblings", False)),
                 only_selected_ancestors=bool(raw_siblings.get("only_selected_ancestors", False)),
+                include_descendant_partners=bool(raw_siblings.get("include_descendant_partners", False)),
+                always_children_from_year=raw_siblings.get("always_children_from_year"),
             )
         except ValueError:
             candidate_settings = SiblingSettings()
         self.sibling_boundary_combo.blockSignals(True)
         self.sibling_before_combo.blockSignals(True)
         self.sibling_after_combo.blockSignals(True)
+        self.sibling_always_children_combo.blockSignals(True)
         self.sibling_own_checkbox.blockSignals(True)
         self.sibling_ancestor_checkbox.blockSignals(True)
+        self.sibling_descendant_partners_checkbox.blockSignals(True)
         self.sibling_boundary_combo.setCurrentIndex(self.sibling_boundary_combo.findData(candidate_settings.generation_boundary))
         self.sibling_before_combo.setCurrentIndex(self.sibling_before_combo.findData(candidate_settings.before_mode))
         self.sibling_after_combo.setCurrentIndex(self.sibling_after_combo.findData(candidate_settings.after_mode))
+        self.sibling_always_children_combo.setCurrentIndex(self.sibling_always_children_combo.findData(candidate_settings.always_children_from_year))
         self.sibling_own_checkbox.setChecked(candidate_settings.include_own_siblings)
         self.sibling_ancestor_checkbox.setChecked(candidate_settings.only_selected_ancestors)
+        self.sibling_descendant_partners_checkbox.setChecked(candidate_settings.include_descendant_partners)
         self.sibling_boundary_combo.blockSignals(False)
         self.sibling_before_combo.blockSignals(False)
         self.sibling_after_combo.blockSignals(False)
+        self.sibling_always_children_combo.blockSignals(False)
         self.sibling_own_checkbox.blockSignals(False)
         self.sibling_ancestor_checkbox.blockSignals(False)
+        self.sibling_descendant_partners_checkbox.blockSignals(False)
         self.sibling_settings = candidate_settings
+        self._sync_sibling_boundary_controls()
         raw_mrca = global_settings.get("mrca", {})
         if not isinstance(raw_mrca, dict):
             raw_mrca = {}
@@ -3682,13 +4204,14 @@ class MainWindow(QMainWindow):
             global_settings.get("family_grid_engine_migrated", False)
         )
         if not engine_was_migrated:
-            saved_engine = "family_grid"
+            saved_engine = _DEFAULT_GUI_LAYOUT_OPTIONS.engine
         if saved_engine not in {"family_grid", "family_grid_fast"}:
-            saved_engine = "family_grid"
+            saved_engine = _DEFAULT_GUI_LAYOUT_OPTIONS.engine
         try:
             self.layout_options = LayoutOptions(
                 engine=saved_engine,
-                adjacent_extra_partners=bool(raw_layout.get("adjacent_extra_partners", False)),
+                adjacent_extra_partners=bool(raw_layout.get("adjacent_extra_partners", _DEFAULT_GUI_LAYOUT_OPTIONS.adjacent_extra_partners)),
+                indexed_routing=bool(raw_layout.get("indexed_routing", _DEFAULT_GUI_LAYOUT_OPTIONS.indexed_routing)),
                 horizontal_gap=float(raw_layout.get("horizontal_gap", 24.0)),
                 vertical_gap=float(raw_layout.get("vertical_gap", 48.0)),
                 vertical_object_clearance=float(raw_layout.get("vertical_object_clearance", 12.0)),
@@ -3696,6 +4219,7 @@ class MainWindow(QMainWindow):
                 minimum_generation_gap=float(raw_layout.get("minimum_generation_gap", 14.0)),
                 maximum_generation_gap=float(raw_layout.get("maximum_generation_gap", 40.0)),
                 node_scale=float(raw_layout.get("node_scale", 1.0)),
+                font_ratio=float(raw_layout.get("font_ratio", 1.0)),
                 junction_point_diameter=float(raw_layout.get("junction_point_diameter", 4.4)),
                 child_edge_color=str(raw_layout.get("child_edge_color", "#607487")),
                 child_edge_width=float(raw_layout.get("child_edge_width", 1.4)),
@@ -3708,10 +4232,10 @@ class MainWindow(QMainWindow):
                 male_node_fill=str(raw_layout.get("male_node_fill", "#f4f6f8")),
                 neutral_node_fill=str(raw_layout.get("neutral_node_fill", "#f4f6f8")),
                 dash_unmarried_partnerships=bool(raw_layout.get("dash_unmarried_partnerships", False)),
-                debug_info=bool(raw_layout.get("debug_info", False)),
+                debug_info=bool(raw_layout.get("debug_info", _DEFAULT_GUI_LAYOUT_OPTIONS.debug_info)),
             )
         except (TypeError, ValueError):
-            self.layout_options = LayoutOptions(engine="family_grid")
+            self.layout_options = _DEFAULT_GUI_LAYOUT_OPTIONS
         self.layout_options = replace(
             self.layout_options,
             highlight_mrca_connections=self.mrca_show_connections,
@@ -3721,6 +4245,9 @@ class MainWindow(QMainWindow):
             self.layout_options.engine == "family_grid_fast"
         )
         self.fast_layout_action.blockSignals(False)
+        blocker = QSignalBlocker(self.indexed_routing_action)
+        self.indexed_routing_action.setChecked(self.layout_options.indexed_routing)
+        del blocker
         self.adjacent_partners_action.blockSignals(True)
         self.adjacent_partners_action.setChecked(self.layout_options.adjacent_extra_partners)
         self.adjacent_partners_action.blockSignals(False)
@@ -3929,6 +4456,10 @@ class MainWindow(QMainWindow):
         self.layout_options = replace(self.layout_options, engine=engine)
         self._mark_project_dirty()
 
+    def _indexed_routing_changed(self, checked):
+        self.layout_options = replace(self.layout_options, indexed_routing=checked)
+        self._mark_project_dirty()
+
     def edit_layout_spacing(self):
         dialog = LayoutSpacingDialog(self.layout_options, self)
         if dialog.exec() == QDialog.Accepted:
@@ -3947,6 +4478,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.Accepted:
             changes = {
                 "node_scale": dialog.node_scale.value(),
+                "font_ratio": dialog.font_ratio.value(),
                 "junction_point_diameter": dialog.junction_point_diameter.value(),
                 "child_edge_width": dialog.child_edge_width.value(),
                 "partner_edge_width": dialog.partner_edge_width.value(),
@@ -4102,6 +4634,8 @@ class MainWindow(QMainWindow):
             "after_mode": self.sibling_settings.after_mode,
             "include_own_siblings": self.sibling_settings.include_own_siblings,
             "only_selected_ancestors": self.sibling_settings.only_selected_ancestors,
+            "include_descendant_partners": self.sibling_settings.include_descendant_partners,
+            "always_children_from_year": self.sibling_settings.always_children_from_year,
         }
         previous_global["mrca"] = {
             "enabled": self.mrca_enabled,
@@ -4132,6 +4666,7 @@ class MainWindow(QMainWindow):
             "minimum_generation_gap": self.layout_options.minimum_generation_gap,
             "maximum_generation_gap": self.layout_options.maximum_generation_gap,
             "node_scale": self.layout_options.node_scale,
+            "font_ratio": self.layout_options.font_ratio,
             "junction_point_diameter": self.layout_options.junction_point_diameter,
             "child_edge_color": self.layout_options.child_edge_color,
             "child_edge_width": self.layout_options.child_edge_width,
@@ -4146,6 +4681,7 @@ class MainWindow(QMainWindow):
             "dash_unmarried_partnerships": self.layout_options.dash_unmarried_partnerships,
             "debug_info": self.layout_options.debug_info,
             "adjacent_extra_partners": self.layout_options.adjacent_extra_partners,
+            "indexed_routing": self.layout_options.indexed_routing,
             "line_groups": [dict(group, members=list(group.get("members", ())))
                             for group in self.layout_line_groups],
         }

@@ -127,9 +127,11 @@ def build_layout_input(
             edge_sources[key].add(f"calculation:{start_xref}")
 
     partner_keys: dict[tuple[str, str, str, str], set[str]] = defaultdict(set)
+    sibling_additional_partners: set[str] = set()
     if siblings:
         people.update(siblings.people)
         for start_xref, result in siblings.start_results.items():
+            sibling_additional_partners.update(result.additional_partner_xrefs)
             if result.source_traversal:
                 for person_xref, depth in result.source_traversal.generations.items():
                     # Sibling calculation keeps a full ancestor traversal only
@@ -149,11 +151,15 @@ def build_layout_input(
                 key = (edge.parent_xref, edge.child_xref, edge.family_xref, edge.parent_role)
                 people.update((edge.parent_xref, edge.child_xref))
                 edge_sources[key].add(f"siblings:{start_xref}")
+                if edge in result.year_child_edges:
+                    edge_sources[key].add(f"children_year_rule:{start_xref}")
             for edge in result.partner_edges:
                 key = (edge.person_xref, edge.partner_xref, edge.family_xref,
                        edge.relationship_type)
                 people.update((edge.person_xref, edge.partner_xref))
                 partner_keys[key].add(f"siblings:{start_xref}")
+                if edge in result.descendant_partner_edges:
+                    partner_keys[key].add(f"sibling_descendant_partner:{start_xref}")
 
     if side_lines:
         people.update(side_lines.people)
@@ -196,7 +202,7 @@ def build_layout_input(
                 else:
                     edge_sources[key].add(f"mrca:{start_xref}")
 
-    additional_partners = spouses.provenance if spouses else {}
+    additional_partners = sibling_additional_partners | (set(spouses.provenance) if spouses else set())
     if spouses:
         people.update(spouses.people)
         for start, depths in spouses.ancestor_generations.items():

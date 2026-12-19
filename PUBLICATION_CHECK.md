@@ -154,3 +154,20 @@ proportionally onto one vector PDF page with a maximum side of 14,400 points.
 The focused layout, routing and PDF suite passed 29 tests. The broader suite
 passed 369 of 370 tests. The intermittent relationship-pane size restoration
 test also failed when rerun against the unchanged baseline.
+
+## Routing, Druck und Geschwisterregeln / Routing, print and sibling rules
+
+- Der Layout-Fortschritt zeigt den Platzierungsversuch und Routing-Schritt an.
+  Das Zeitlimit ist einstellbar. Die beschleunigte Kollisionsprüfung berücksichtigt
+  die bestehenden Mindestabstände und Regeln.
+- PDF und SVG unterstützen Druckformate, Ränder, Schwarz-Weiß-Export,
+  feste Linienstärken und Punktgrößen sowie mehrzeilige Drucktitel.
+- Die Geschwisterregeln enthalten Optionen für Partner von Geschwisternachfahren
+  und für die automatische Ergänzung biologischer Kinder ab einem Geburtsjahr.
+
+- Layout progress shows the placement attempt and routing step. The time limit is
+  configurable. Indexed collision checks retain the existing clearances and rules.
+- PDF and SVG support print formats, margins, monochrome output, fixed stroke and
+  junction sizes, and multiline print titles.
+- Sibling rules can include partners of siblings’ descendants and add biological
+  children based on a parent birth-year threshold.

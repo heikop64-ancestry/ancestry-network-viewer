@@ -10,7 +10,7 @@ from i18n import tr
 
 from collections import defaultdict
 from dataclasses import replace
-from itertools import groupby
+from itertools import count, groupby
 import heapq
 import json
 import subprocess
@@ -20,6 +20,8 @@ from .layout_model import (
     LayoutFamilyJunction, LayoutInput, LayoutPoint, LayoutRect, LayoutResult,
     LayoutRoute,
 )
+from .routing_index import (IndexedBoxes, IndexedLines, boxes_in_bounds,
+                            lines_in_bounds, nearby_boxes, nearby_lines)
 
 _PARENT_TYPES = {"biological_parent_child", "adoptive_parent_child",
                  "social_parent_child"}
@@ -195,16 +197,24 @@ def _family_route_down(start, end, rects, ignored, clearance,
                           rect.y + rect.height + clearance))
 
     def clear(first, second):
+        candidates = obstacles
+        if isinstance(rects, IndexedBoxes):
+            candidates = (
+                (rect.x - clearance, rect.y - clearance,
+                 rect.x + rect.width + clearance, rect.y + rect.height + clearance)
+                for xref, rect in nearby_boxes(rects, first, second, clearance)
+                if xref not in ignored
+            )
         if abs(first.x - second.x) < 0.02:
             low, high = sorted((first.y, second.y))
             return not any(left + 0.02 < first.x < right - 0.02
                            and max(low, top) < min(high, bottom)
-                           for left, top, right, bottom in obstacles)
+                           for left, top, right, bottom in candidates)
         if abs(first.y - second.y) < 0.02:
             low, high = sorted((first.x, second.x))
             return not any(top + 0.02 < first.y < bottom - 0.02
                            and max(low, left) < min(high, right)
-                           for left, top, right, bottom in obstacles)
+                           for left, top, right, bottom in candidates)
         return False
 
     base_approach_y = end.y - max(0.3, clearance + 0.3)
@@ -221,7 +231,9 @@ def _family_route_down(start, end, rects, ignored, clearance,
     for left, _top, right, _bottom in obstacles:
         if left < route_right and route_left < right:
             channels.update((left - 0.3, right + 0.3))
-    for route_owner, first, second in reserved:
+    for route_owner, first, second in lines_in_bounds(reserved, (
+            route_left - parallel_spacing, start.y,
+            route_right + parallel_spacing, base_approach_y)):
         if route_owner == owner:
             continue
         if (abs(first.x - second.x) < 0.02
@@ -290,7 +302,8 @@ def _family_route_down(start, end, rects, ignored, clearance,
                 collision = False
                 for first, second in zip(path, path[1:]):
                     vertical = abs(first.x - second.x) < 0.02
-                    for route_owner, old_first, old_second in reserved:
+                    for route_owner, old_first, old_second in nearby_lines(
+                            reserved, first, second, parallel_spacing):
                         if route_owner == owner:
                             continue
                         old_vertical = abs(old_first.x - old_second.x) < 0.02
@@ -337,7 +350,8 @@ def _family_route_down(start, end, rects, ignored, clearance,
     for rect in local_rects:
         x_values.update((round(rect.x - clearance - 0.3, 3),
                          round(rect.x + rect.width + clearance + 0.3, 3)))
-    for route_owner, first, second in reserved:
+    for route_owner, first, second in lines_in_bounds(reserved, (
+            route_left - step, start.y, route_right + step, end.y)):
         if route_owner == owner:
             continue
         if (abs(first.x - second.x) < 0.02
@@ -382,7 +396,8 @@ def _family_route_down(start, end, rects, ignored, clearance,
         if not clear(first, second):
             edge_clear_cache[cache_key] = False
             return False
-        for route_owner, old_first, old_second in reserved:
+        for route_owner, old_first, old_second in nearby_lines(
+                reserved, first, second, parallel_spacing):
             if route_owner == owner:
                 continue
             old_vertical = abs(old_first.x - old_second.x) < 0.02
@@ -478,21 +493,23 @@ def _valid_family_path(points, rects, ignored, clearance, reserved,
     for first, second in zip(points, points[1:]):
         if require_down and second.y < first.y - 0.05:
             return False
-        for xref, rect in rects.items():
+        vertical = abs(first.x - second.x) < 0.02
+        horizontal = abs(first.y - second.y) < 0.02
+        if not (vertical or horizontal) and any(xref not in ignored for xref in rects):
+            return False
+        for xref, rect in nearby_boxes(rects, first, second, clearance):
             if xref in ignored:
                 continue
             left, right = rect.x - clearance, rect.x + rect.width + clearance
             top, bottom = rect.y - clearance, rect.y + rect.height + clearance
-            if abs(first.x - second.x) < 0.02:
+            if vertical:
                 if left + 0.02 < first.x < right - 0.02 and max(first.y, top) < min(second.y, bottom):
                     return False
-            elif abs(first.y - second.y) < 0.02:
+            elif horizontal:
                 if top + 0.02 < first.y < bottom - 0.02 and max(min(first.x, second.x), left) < min(max(first.x, second.x), right):
                     return False
-            else:
-                return False
-        vertical = abs(first.x - second.x) < 0.02
-        for route_owner, old_first, old_second in reserved:
+        for route_owner, old_first, old_second in nearby_lines(
+                reserved, first, second, parallel_spacing):
             if route_owner == owner:
                 continue
             old_vertical = abs(old_first.x - old_second.x) < 0.02
@@ -596,7 +613,7 @@ def _simple_orthogonal_link(start, end, rects, ignored, clearance,
     ignored = set(ignored)
 
     def clear(first, second):
-        for xref, rect in rects.items():
+        for xref, rect in nearby_boxes(rects, first, second, clearance):
             if xref in ignored:
                 continue
             left, right = rect.x - clearance, rect.x + rect.width + clearance
@@ -632,7 +649,7 @@ def _simple_orthogonal_link(start, end, rects, ignored, clearance,
     def lane_clear(points):
         for first, second in zip(points, points[1:]):
             vertical = abs(first.x - second.x) < 0.05
-            for old_owner, old_first, old_second in reserved:
+            for old_owner, old_first, old_second in nearby_lines(reserved, first, second, spacing):
                 if old_owner == owner:
                     continue
                 old_vertical = abs(old_first.x - old_second.x) < 0.05
@@ -685,7 +702,9 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
         direct_top, direct_bottom = start.y, end.y
     baseline = start.y
     local_rects = {
-        xref: rect for xref, rect in rects.items()
+        xref: rect for xref, rect in boxes_in_bounds(rects, (
+            direct_left - margin - clearance, baseline - clearance,
+            direct_right + margin + clearance, direct_bottom + margin + clearance))
         if xref not in ignored
         and rect.x + rect.width + clearance >= direct_left - margin
         and rect.x - clearance <= direct_right + margin
@@ -707,7 +726,8 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
         return ()
     local_reserved = [
         (route_owner, first, second)
-        for route_owner, first, second in reserved
+        for route_owner, first, second in lines_in_bounds(reserved, (
+            left - step, baseline - step, right + step, bottom + step))
         if route_owner != owner
         and max(min(first.x, second.x), left - step)
         <= min(max(first.x, second.x), right + step)
@@ -736,6 +756,7 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
     destination = (x_index[round(end.x, 3)], y_index[round(end.y, 3)])
 
     clear_cache = {}
+    local_line_set = set(local_reserved) if isinstance(reserved, IndexedLines) else None
 
     def clear(first, second):
         cache_key = (round(first.x, 3), round(first.y, 3),
@@ -743,7 +764,9 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
         if cache_key in clear_cache:
             return clear_cache[cache_key]
         vertical = abs(first.x - second.x) < 0.02
-        for rect in local_rects.values():
+        candidates = (rect for xref, rect in nearby_boxes(rects, first, second, clearance)
+                      if xref in local_rects) if isinstance(rects, IndexedBoxes) else local_rects.values()
+        for rect in candidates:
             rect_left, rect_right = rect.x - clearance, rect.x + rect.width + clearance
             rect_top, rect_bottom = rect.y - clearance, rect.y + rect.height + clearance
             if vertical:
@@ -757,7 +780,10 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
                   < min(max(first.x, second.x), rect_right)):
                 clear_cache[cache_key] = False
                 return False
-        for route_owner, old_first, old_second in local_reserved:
+        candidates = local_reserved if local_line_set is None else (
+            line for line in nearby_lines(reserved, first, second, spacing) if line in local_line_set
+        )
+        for route_owner, old_first, old_second in candidates:
             old_vertical = abs(old_first.x - old_second.x) < 0.02
             if old_vertical != vertical:
                 continue
@@ -975,7 +1001,9 @@ def _free_parent_bottom_x(rect, clearance, spacing, reserved, owner):
         if not rect.x + inset <= x <= rect.x + rect.width - inset:
             continue
         blocked = False
-        for route_owner, first, second in reserved:
+        bottom = rect.y + rect.height
+        for route_owner, first, second in lines_in_bounds(reserved, (
+                x - spacing, bottom - 0.5, x + spacing, bottom + clearance)):
             if route_owner == owner or abs(first.x - second.x) >= 0.02:
                 continue
             overlap = (min(max(first.y, second.y), rect.y + rect.height + clearance)
@@ -996,7 +1024,9 @@ def _partners_are_adjacent(left_rect, right_rect, rects, ignored):
     right_edge = right_rect.x
     if left_edge > right_edge + 0.1:
         return False
-    for xref, rect in rects.items():
+    for xref, rect in boxes_in_bounds(rects, (
+            min(left_edge, right_edge), left_rect.y,
+            max(left_edge, right_edge), left_rect.y + left_rect.height)):
         if xref in ignored:
             continue
         vertical_overlap = (rect.y < left_rect.y + left_rect.height
@@ -1015,7 +1045,8 @@ def _free_partner_hub_x(hub, left_port, right_port, rects, owner, ignored,
     step = max(1.0, spacing)
 
     def free(x):
-        for owner, first, second in reserved:
+        for owner, first, second in lines_in_bounds(reserved, (
+                x - step, hub.y - step, x + step, hub.y + step)):
             if owner == ignored or abs(first.y - second.y) >= 0.05:
                 continue
             if abs(first.y - hub.y) >= step - 0.1:
@@ -1023,7 +1054,7 @@ def _free_partner_hub_x(hub, left_port, right_port, rects, owner, ignored,
             left, right = sorted((first.x, second.x))
             if left - step < x < right + step:
                 return False
-        for xref, rect in rects.items():
+        for xref, rect in boxes_in_bounds(rects, (x, hub.y - 0.1, x, hub.y + 0.1)):
             if xref in ignored:
                 continue
             if rect.x + 0.1 < x < rect.x + rect.width - 0.1 and rect.y - 0.1 < hub.y < rect.y + rect.height + 0.1:
@@ -1045,7 +1076,7 @@ def _free_partner_hub_x(hub, left_port, right_port, rects, owner, ignored,
 
 
 def _family_exit_on_partner_line(hub, partner_path, parents, children, rects,
-                                 clearance, reserved, spacing, owner):
+                                 clearance, reserved, spacing, owner, junction_radius=2.2):
     """Choose one shared couple-line point with a clear downward throat.
 
     A center hub can be blocked immediately below by an unrelated vertical
@@ -1063,7 +1094,9 @@ def _family_exit_on_partner_line(hub, partner_path, parents, children, rects,
                 # endpoint of the marriage line where a downward branch can
                 # look as if it leaves the person's box.
                 safe_intervals = [(low, high)]
-                for rect in rects.values():
+                for _, rect in boxes_in_bounds(rects, (
+                        low - clearance, hub.y - clearance,
+                        high + clearance, hub.y + clearance)):
                     if rect.y - clearance < hub.y < rect.y + rect.height + clearance:
                         blocked_low = rect.x - clearance
                         blocked_high = rect.x + rect.width + clearance
@@ -1110,6 +1143,16 @@ def _family_exit_on_partner_line(hub, partner_path, parents, children, rects,
                            point.y, point.x),
     )
     for point in ordered:
+        # Crossings between unrelated lines are legal, but placing a marked
+        # family junction on a foreign line falsely joins two families.
+        # Check both axes at the actual dot, not just its downward throat.
+        guard = junction_radius + 1.7
+        if any(other_owner != owner
+               and min(first.x, second.x) - guard <= point.x <= max(first.x, second.x) + guard
+               and min(first.y, second.y) - guard <= point.y <= max(first.y, second.y) + guard
+               for other_owner, first, second in lines_in_bounds(reserved, (
+                   point.x - guard, point.y - guard, point.x + guard, point.y + guard))):
+            continue
         row_bottom = max(
             (rect.y + rect.height for xref, rect in rects.items()
              if rect.y - 0.1 <= point.y <= rect.y + rect.height + 0.1),
@@ -1155,7 +1198,7 @@ def _separate_child_approach(points, start, end, rects, ignored, clearance,
         valid = True
         for first, second in zip(candidate, candidate[1:]):
             if abs(first.x - second.x) < 0.05:
-                for xref, rect in rects.items():
+                for xref, rect in nearby_boxes(rects, first, second, clearance):
                     if xref in ignored:
                         continue
                     if (rect.x - clearance + 0.02 < first.x < rect.x + rect.width + clearance - 0.02
@@ -1165,7 +1208,7 @@ def _separate_child_approach(points, start, end, rects, ignored, clearance,
                         break
                 vertical = True
             elif abs(first.y - second.y) < 0.05:
-                for xref, rect in rects.items():
+                for xref, rect in nearby_boxes(rects, first, second, clearance):
                     if xref in ignored:
                         continue
                     if (rect.y - clearance + 0.02 < first.y < rect.y + rect.height + clearance - 0.02
@@ -1179,7 +1222,7 @@ def _separate_child_approach(points, start, end, rects, ignored, clearance,
                 break
             if not valid:
                 break
-            for old_owner, old_first, old_second in reserved:
+            for old_owner, old_first, old_second in nearby_lines(reserved, first, second, spacing):
                 if old_owner == owner:
                     continue
                 old_vertical = abs(old_first.x - old_second.x) < 0.05
@@ -1238,13 +1281,15 @@ def _child_entry_ports(target, clearance, spacing, reserved, owner, allow_side=F
     for port in ports:
         # A foreign route already ending here makes every downward inlet to
         # this port impossible. More placement space cannot free that port.
+        margin = max(0.02, spacing - 0.1)
         occupied = any(
             old_owner != owner
             and abs(first.x - second.x) < 0.02
-            and abs(port.x - first.x) < max(0.02, spacing - 0.1)
+            and abs(port.x - first.x) < margin
             and min(first.y, second.y) < port.y - 0.05
             and max(first.y, second.y) >= port.y - 0.02
-            for old_owner, first, second in reserved
+            for old_owner, first, second in lines_in_bounds(reserved, (
+                port.x - margin, port.y - 0.02, port.x + margin, port.y - 0.02))
         )
         if not occupied:
             yield port
@@ -1411,12 +1456,23 @@ def _compact_leaf_siblings(layout, rects, ranks, family_meta, hub_points, gap):
     return moved
 
 
-def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
+def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=None,
+                             _gap_x_override=None,
                              _gap_y_override=None, _placement_pass=0,
-                             _fast_attempt=False, _compact_siblings=True) -> LayoutResult:
+                             _fast_attempt=False, _compact_siblings=True,
+                             _routing_durations=None) -> LayoutResult:
     if not layout.nodes:
         return LayoutResult((), (), 0.0, 0.0)
 
+    attempts = count(1) if _attempts is None else _attempts
+    routing_durations = [] if _routing_durations is None else _routing_durations
+    attempt = next(attempts)
+
+    def report(message, *values):
+        if progress is not None:
+            progress(attempt, tr(message, *values))
+
+    report('Platzierung wird vorbereitet…')
     from .layout_engine import _node_size
     from .layout_engine_working_okay import _dot_executable, _orient, _points
 
@@ -1502,7 +1558,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
         'edge [dir=none, arrowhead=none, color="#607487", penwidth=0.8];',
     ]
     for xref in sorted(nodes):
-        width, height = _node_size(nodes[xref].label, opts.node_scale)
+        width, height = _node_size(nodes[xref].label or xref, opts.node_scale, opts.font_ratio)
         lines.append(
             f'{person_ids[xref]} [label={quote(nodes[xref].label or xref)}, '
             f'width="{width / 72.0:.4f}", height="{height / 72.0:.4f}"];'
@@ -1631,6 +1687,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                             parents, children))
     lines.append("}")
 
+    report('Graphviz platziert die Personen…')
     completed = subprocess.run(
         [dot, "-Tjson"], input="\n".join(lines), text=True,
         encoding="utf-8", capture_output=True, check=True,
@@ -1663,9 +1720,14 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                                      max_y - center_y - height / 2.0,
                                      width, height)
 
+    report('Boxpositionen werden für das Routing vorbereitet…')
     compacted = _compact_siblings and _compact_leaf_siblings(
         layout, rects, ranks, family_meta, hub_points, gap_x,
     )
+    # Box positions are fixed during routing. Any optional post-processing
+    # of partner positions happens after the snapshot is retired.
+    if opts.indexed_routing:
+        rects = IndexedBoxes(rects)
 
     # Keep the single graphviz family connector as the canonical marriage /
     # partnership junction. Moving it after layout would detach child routes
@@ -1697,6 +1759,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
 
     # Attach all original genealogical IDs to the shared route from couple
     # junction to each child. The person-level calculation graph is unchanged.
+    routing_started = time.perf_counter()
     routes_by_edge = {}
     junctions = []
     marriage_points = set()
@@ -1704,7 +1767,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
     graphviz_fallback_count = 0
     partner_route_fallback_count = 0
     route_fallback_details = []
-    reserved_segments = []
+    reserved_segments = IndexedLines() if opts.indexed_routing else []
     children_by_pair = {pair: tuple(sorted(children))
                         for pair, children in pair_children.items()}
     couple_anchors = {}
@@ -1721,7 +1784,8 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
             item[0],
         ),
     )
-    for pair, node_id in couple_route_order:
+    for index, (pair, node_id) in enumerate(couple_route_order, 1):
+        report('Routing der Partnerverbindungen ({0} von {1})', index, len(couple_route_order))
         pair_edges = partner_by_pair[pair]
         pair_children_visible = bool(children_by_pair.get(pair))
         left, right, left_port, right_port, hub = couple_ports[pair]
@@ -1890,6 +1954,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                 set(children_by_pair[pair]), rects,
                 opts.vertical_object_clearance, reserved_segments,
                 opts.parallel_line_spacing, pair,
+                opts.junction_point_diameter / 2.0,
             )
             # The shortest partner route may be geometrically valid but leave
             # no downward stem on its line. Re-route that couple as a lower
@@ -1901,9 +1966,10 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                 old_anchor = anchor
                 old_reserved = [item for item in reserved_segments
                                 if item[0] == pair]
-                reserved_segments[:] = [
+                remaining = [
                     item for item in reserved_segments if item[0] != pair
                 ]
+                reserved_segments = IndexedLines(remaining) if opts.indexed_routing else remaining
                 children = children_by_pair[pair]
                 max_lane_y = min(rects[child].y for child in children) - (
                     opts.vertical_object_clearance + 0.3
@@ -1936,6 +2002,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                         set(children), rects,
                         opts.vertical_object_clearance, reserved_segments,
                         opts.parallel_line_spacing, pair,
+                        opts.junction_point_diameter / 2.0,
                     )
                 if candidate_exit is not None:
                     partner_path, anchor, selected_hub = (
@@ -1979,6 +2046,15 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                     pair, selected_hub,
                     LayoutPoint(selected_hub.x, release_y),
                 ))
+                # Protect the marked hub against lines routed later, in both
+                # axes. These are collision reservations, not rendered edges.
+                radius = opts.junction_point_diameter / 2.0 + 1.7
+                reserved_segments.extend((
+                    (pair, LayoutPoint(selected_hub.x - radius, selected_hub.y),
+                     LayoutPoint(selected_hub.x + radius, selected_hub.y)),
+                    (pair, LayoutPoint(selected_hub.x, selected_hub.y - radius),
+                     LayoutPoint(selected_hub.x, selected_hub.y + radius)),
+                ))
     def child_route_priority(item):
         (pair, child), _draw_id = item
         junction = hub_points[couple_ids[pair]]
@@ -1990,7 +2066,9 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
         top = junction.y - opts.vertical_object_clearance
         bottom = target.y + opts.vertical_object_clearance
         blocked_boxes = sum(
-            1 for xref, rect in rects.items()
+            1 for xref, rect in boxes_in_bounds(rects, (
+                left - opts.vertical_object_clearance, top - opts.vertical_object_clearance,
+                right + opts.vertical_object_clearance, bottom + opts.vertical_object_clearance))
             if xref not in set(pair) | {child}
             and rect.x - opts.vertical_object_clearance < right
             and rect.x + rect.width + opts.vertical_object_clearance > left
@@ -1998,7 +2076,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
             and rect.y + rect.height + opts.vertical_object_clearance > top
         )
         blocked_tracks = sum(
-            1 for _owner, first, second in reserved_segments
+            1 for _owner, first, second in nearby_lines(reserved_segments, junction, target, 0.0)
             if (max(min(junction.x, target.x), min(first.x, second.x))
                 <= min(max(junction.x, target.x), max(first.x, second.x))
                 and max(min(junction.y, target.y), min(first.y, second.y))
@@ -2011,8 +2089,10 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
     # Greedy lane reservations are order-sensitive. Route the most constrained
     # (box- and track-dense) branches first so simple early branches cannot
     # consume the only legal channels needed by difficult pedigree crossings.
-    for (pair, child), draw_id in sorted(
-            child_draw_ids.items(), key=child_route_priority):
+    report('Kinderzweige werden für das Routing sortiert…')
+    child_route_order = sorted(child_draw_ids.items(), key=child_route_priority)
+    for index, ((pair, child), draw_id) in enumerate(child_route_order, 1):
+        report('Routing der Kinderzweige ({0} von {1})', index, len(child_route_order))
         node_id = couple_ids[pair]
         # The family exit was chosen and reserved while routing the partner
         # edge, before unrelated partner routes could occupy its channel.
@@ -2061,7 +2141,8 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
         reserved_segments.extend((pair, first, second)
                                  for first, second in zip(path, path[1:]))
 
-    for key, edges in single_families.items():
+    for index, (key, edges) in enumerate(single_families.items(), 1):
+        report('Routing der Familien ohne sichtbare Paarkante ({0} von {1})', index, len(single_families))
         hub = single_hubs[key]
         junction = hub_points.get(hub, LayoutPoint(0, 0))
         parents = tuple(sorted({edge.source_xref for edge in edges}))
@@ -2145,6 +2226,8 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
             reserved_segments.extend((owner, first, second)
                                      for first, second in zip(child_leg, child_leg[1:]))
 
+    routing_durations.append(time.perf_counter() - routing_started)
+    report('Routen und Familienknoten werden zusammengeführt…')
     for hub, family_id, parents, children in family_meta:
         pair = tuple(parents) if len(parents) == 2 else None
         point = couple_anchors.get(pair) if pair else hub_points.get(hub)
@@ -2156,6 +2239,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
         ))
 
     if opts.adjacent_extra_partners and not (graphviz_fallback_count or partner_route_fallback_count):
+        rects = dict(rects)
         _place_adjacent_extra_partners(layout, rects, routes_by_edge, gap_x, max_x - min_x)
     edge_by_id = {edge.edge_id: edge for edge in layout.edges}
     routes = tuple(LayoutRoute(edge.edge_id, routes_by_edge.get(edge.edge_id, ()))
@@ -2192,10 +2276,13 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
     if graphviz_fallback_count or partner_route_fallback_count:
         if compacted:
             # The original placement keeps the exact same routing budget.
+            report('Neuer Versuch mit ursprünglichen Geschwisterpositionen…')
             return layout_graph_family_grid(
-                layout, _gap_x_override=_gap_x_override, _gap_y_override=_gap_y_override,
+                layout, progress=progress, _attempts=attempts,
+                _gap_x_override=_gap_x_override, _gap_y_override=_gap_y_override,
                 _placement_pass=_placement_pass, _fast_attempt=_fast_attempt,
                 _compact_siblings=False,
+                _routing_durations=routing_durations,
             )
         # Provisional Graphviz routes are never returned. Retry the complete
         # placement with both wider cohort rows and more vertical lane space.
@@ -2212,8 +2299,9 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
                 + "; ".join(route_fallback_details[:8])
                 + tr('. Es wurde keine provisorische Graphviz-Route ausgegeben.')
             )
+        report('Neuer Platzierungsversuch mit mehr Platz für die Linien…')
         return layout_graph_family_grid(
-            layout,
+            layout, progress=progress, _attempts=attempts,
             _gap_x_override=gap_x + max(8.0, opts.parallel_line_spacing),
             _gap_y_override=(
                 gap_y + max(8.0, opts.parallel_line_spacing)
@@ -2222,16 +2310,18 @@ def layout_graph_family_grid(layout: LayoutInput, *, _gap_x_override=None,
             ),
             _placement_pass=_placement_pass + 1,
             _compact_siblings=_compact_siblings,
+            _routing_durations=routing_durations,
         )
     return LayoutResult(
         tuple(sorted(rects.items())), routes, canvas_width, canvas_height,
         tuple(result_diagnostics), tuple(sorted(junctions)),
         tuple(sorted(marriage_points)), visible_segments,
         tuple(sorted(marriage_points)),
+        routing_attempt_seconds=tuple(routing_durations),
     )
 
 
-def layout_graph_family_grid_fast(layout: LayoutInput) -> LayoutResult:
+def layout_graph_family_grid_fast(layout: LayoutInput, *, progress=None) -> LayoutResult:
     """Try a bounded layout first, then use the complete stable engine.
 
     Both attempts receive the exact same, already-computed ``LayoutInput``.
@@ -2239,8 +2329,11 @@ def layout_graph_family_grid_fast(layout: LayoutInput) -> LayoutResult:
     construction checks; it never emits provisional Graphviz routes.
     """
     started = time.perf_counter()
+    attempts = count(1)
+    routing_durations = []
     try:
-        result = layout_graph_family_grid(layout, _fast_attempt=True)
+        result = layout_graph_family_grid(layout, progress=progress, _attempts=attempts,
+                                          _fast_attempt=True, _routing_durations=routing_durations)
         elapsed = time.perf_counter() - started
         return replace(
             result,
@@ -2250,7 +2343,10 @@ def layout_graph_family_grid_fast(layout: LayoutInput) -> LayoutResult:
         )
     except (_FastLayoutUnavailable, subprocess.TimeoutExpired) as exc:
         elapsed = time.perf_counter() - started
-        stable_result = layout_graph_family_grid(layout)
+        if progress is not None:
+            progress(None, tr('Schnellversuch beendet. Standardlayout wird gestartet…'))
+        stable_result = layout_graph_family_grid(layout, progress=progress, _attempts=attempts,
+                                                _routing_durations=routing_durations)
         total_elapsed = time.perf_counter() - started
         message = (
             tr('Der Schnellversuch konnte keine vollständig geprüfte Route innerhalb des Zeit-/Suchlimits liefern; die stabile Familienknoten-Engine hat dieselbe berechnete Eingabe mit {0} Personen und {1} Kanten übernommen (Schnellversuch: {2} s, gesamtes Layout: {3} s).', f'{len(layout.nodes)}', f'{len(layout.edges)}', f'{elapsed:.1f}', f'{total_elapsed:.1f}')

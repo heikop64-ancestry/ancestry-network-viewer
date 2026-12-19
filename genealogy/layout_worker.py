@@ -14,6 +14,10 @@ import sys
 import traceback
 
 
+def _report_progress(attempt, message):
+    print(json.dumps({'attempt': attempt, 'message': message}), flush=True)
+
+
 def main():
     directory = Path(sys.argv[1])
     if os.name != 'nt':
@@ -22,12 +26,13 @@ def main():
     if sys.stdin.buffer.readline().strip() != b'start':
         return 2
     try:
-        from i18n import set_language
+        from i18n import set_language, tr
         from .layout_engine import layout_graph
         with (directory / 'input.pickle').open('rb') as stream:
             layout, language = pickle.load(stream)
         set_language(language)
-        geometry = layout_graph(layout)
+        geometry = layout_graph(layout, progress=_report_progress)
+        _report_progress(None, tr('Layoutergebnis wird übertragen…'))
         pending = directory / 'result.pending'
         with pending.open('wb') as stream:
             pickle.dump(geometry, stream, protocol=pickle.HIGHEST_PROTOCOL)

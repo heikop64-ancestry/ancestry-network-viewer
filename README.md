@@ -270,3 +270,20 @@ Siblings without other visible connections are moved closer together on the same
 row when a wide gap is clear. The existing collision checks cover every route.
 If routing fails, the original placement is retried. Large drawings are scaled
 proportionally onto one vector PDF page with a maximum side of 14,400 points.
+
+## Routing, Druck und Geschwisterregeln / Routing, print and sibling rules
+
+- Der Layout-Fortschritt zeigt den Platzierungsversuch und Routing-Schritt an.
+  Das Zeitlimit ist einstellbar. Die beschleunigte Kollisionsprüfung berücksichtigt
+  die bestehenden Mindestabstände und Regeln.
+- PDF und SVG unterstützen Druckformate, Ränder, Schwarz-Weiß-Export,
+  feste Linienstärken und Punktgrößen sowie mehrzeilige Drucktitel.
+- Die Geschwisterregeln enthalten Optionen für Partner von Geschwisternachfahren
+  und für die automatische Ergänzung biologischer Kinder ab einem Geburtsjahr.
+
+- Layout progress shows the placement attempt and routing step. The time limit is
+  configurable. Indexed collision checks retain the existing clearances and rules.
+- PDF and SVG support print formats, margins, monochrome output, fixed stroke and
+  junction sizes, and multiline print titles.
+- Sibling rules can include partners of siblings’ descendants and add biological
+  children based on a parent birth-year threshold.

@@ -52,3 +52,20 @@ def test_language_switch_preserves_new_filters_and_translates_labels(window):
     assert 'Notes:' in labels and 'Place:' in labels
     assert 'linked' in w.search_fields['notes'].toolTip()
     assert 'baptism' in w.search_fields['place'].toolTip()
+
+
+def test_gui_combines_or_and_wildcards_and_recounts_results(window):
+    doc = document()
+    doc.people['a'].name = 'Anna /Große Herrenthey/'
+    doc.people['b'].name = 'Berta /Grosse-Herrentey/'
+    doc.people['c'].name = 'Clara /Haumann/'
+    window._apply_document(doc, None, [])
+    window.search_fields['surname'].setText('gro%e%Herrent%ey OR Haum%')
+    assert window.proxy.rowCount() == 3
+    window.search_fields['place'].setText('Mühlen%dorf OR Kirch%')
+    assert {window.proxy.index(row, 0).data() for row in range(window.proxy.rowCount())} == {'a', 'c'}
+    window.notes_only_checkbox.setChecked(True)
+    assert window.proxy.rowCount() == 1 and window.proxy.index(0, 0).data() == 'a'
+    assert window.search_count.text() == '1 Treffer'
+    window._reset_filters()
+    assert window.proxy.rowCount() == 3

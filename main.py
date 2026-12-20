@@ -38,6 +38,7 @@ from relative_search_panel import RelativeSearchPanel
 from person_group_panel import PersonGroupPanel
 from ancestry_task import AncestryTask
 from clipboard_export import copy_browser
+from inbreeding_display import CHECKBOX, TOOLTIP, InbreedingDisplay, inbreeding_digits, inbreeding_number
 from genealogy.route_rendering import (mrca_route_edge_ids,
                                        mrca_secondary_route_edge_ids,
                                        mrca_partner_segment_styles,
@@ -141,8 +142,12 @@ class _PeopleTable(QTableView):
         model.layoutChanged.connect(self._schedule_rows)
         model.rowsInserted.connect(self._schedule_rows)
         model.rowsRemoved.connect(self._schedule_rows)
-        model.dataChanged.connect(self._schedule_rows)
+        model.dataChanged.connect(self._notes_changed)
         self._schedule_rows()
+
+    def _notes_changed(self, first, last, _roles):
+        if first.column() <= 7 <= last.column():
+            self._schedule_rows()
 
     def _column_resized(self, column, *_):
         if column == 7:
@@ -172,20 +177,34 @@ class _PeopleTable(QTableView):
 
 
 class PeopleTableModel(QAbstractTableModel):
-    HEADERS = ["GEDCOM-ID", "Name", 'Geschlecht', 'Geburt', 'Geburtsort', 'Tod', 'Familien', 'Notizen']
+    HEADERS = ["GEDCOM-ID", "Name", 'Geschlecht', 'Geburt', 'Geburtsort', 'Tod', 'Familien', 'Notizen',
+               'Inz.-coeff.']
+    INBREEDING_COLUMN = len(HEADERS) - 1
     def __init__(self, people=None):
         super().__init__()
         self.people = list(people or [])
         self.note_texts = {}
         self.place_texts = {}
         self.note_records = ()
+        self.inbreeding = {}
     def set_people(self, people, note_records=()):
         self.beginResetModel()
         self.people = sorted(people, key=lambda p: (p.name.casefold(), p.xref))
+        self.inbreeding.clear()
         self.note_records = tuple(note_records)
         self.place_texts = {p.xref: person_places(p) for p in self.people}
         self.refresh_note_texts()
         self.endResetModel()
+
+    def set_inbreeding(self, values):
+        self.inbreeding = values
+        self.refresh_inbreeding_text()
+
+    def refresh_inbreeding_text(self):
+        if self.people:
+            column = self.INBREEDING_COLUMN
+            self.dataChanged.emit(self.index(0, column), self.index(len(self.people) - 1, column),
+                                  [Qt.DisplayRole, Qt.ToolTipRole, Qt.UserRole])
     def refresh_note_texts(self):
         shared = {record.xref: _joined_text(record) for record in self.note_records
                   if record.tag == "NOTE" and record.xref}
@@ -204,10 +223,24 @@ class PeopleTableModel(QAbstractTableModel):
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if role == Qt.DisplayRole and orientation == Qt.Horizontal:
             return tr(self.HEADERS[section])
+        if role == Qt.ToolTipRole and orientation == Qt.Horizontal and section == self.INBREEDING_COLUMN:
+            return tr(TOOLTIP)
         return None
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid(): return None
         p = self.people[index.row()]
+        if index.column() == self.INBREEDING_COLUMN:
+            result = self.inbreeding.get(p.xref)
+            coefficient = inbreeding_number(result)
+            if role == Qt.UserRole:
+                return coefficient
+            if role == Qt.ToolTipRole:
+                return tr(TOOLTIP)
+            if role == Qt.DisplayRole and p.xref in self.inbreeding:
+                if coefficient is None:
+                    return tr('Nicht berechenbar')
+                return tr('{0} % (Teilwert)' if result.partial else '{0} %', inbreeding_digits(coefficient))
+            return None
         notes = self.notes_for(p)
         values = [p.xref, p.name, p.sex, p.birth_date, p.birth_place, p.death_date, str(len(p.fams)), notes]
         if role == Qt.DisplayRole: return values[index.column()]
@@ -1879,6 +1912,16 @@ class PersonFilterProxy(QSortFilterProxyModel):
                 and matches_person(person, **self.criteria, note_text=model.notes_for(person),
                                    place_text=model.place_texts.get(person.xref)))
 
+    def lessThan(self, left, right):
+        if left.column() != PeopleTableModel.INBREEDING_COLUMN:
+            return super().lessThan(left, right)
+        left_value, right_value = left.data(Qt.UserRole), right.data(Qt.UserRole)
+        if left_value is None or right_value is None:
+            if self.sortOrder() == Qt.AscendingOrder:
+                return left_value is not None
+            return right_value is not None
+        return left_value < right_value
+
 
 class CalculationWorkerSignals(QObject):
     completed = Signal(int, object)
@@ -2301,6 +2344,9 @@ class MainWindow(QMainWindow):
         self._kinship_graph_states = {}
         self._kinship_graph_key = None
         self._kinship_graph_viewer = None
+        self._kinship_inbreeding = InbreedingDisplay(self)
+        self._search_inbreeding_task = None
+        self._search_inbreeding_tasks = set()
         self.always_show_spouses = False
         self.spouse_settings = SpouseSettings()
         self.layout_line_groups = []
@@ -2498,6 +2544,7 @@ class MainWindow(QMainWindow):
             del blocker
         self.search_panel.retranslate_toggle()
         self.relationship_group.retranslate_toggle()
+        self.search_inbreeding_button.setAccessibleName(tr('Inz.-coeff. berechnen für alle'))
         if self.doc is None:
             self.file_label.setText(tr('Keine GEDCOM-Datei geladen'))
             self.summary_label.setText(tr('Lade eine GEDCOM-Datei, um die Personen anzuzeigen.'))
@@ -2508,6 +2555,7 @@ class MainWindow(QMainWindow):
         self.model.refresh_note_texts()
         if self.model.rowCount():
             self.model.dataChanged.emit(self.model.index(0, 7), self.model.index(self.model.rowCount() - 1, 7))
+            self.model.refresh_inbreeding_text()
         self._kinship_index = None
         self._refresh_start_person_info()
         self.ancestry_panel.retranslate()
@@ -2528,8 +2576,13 @@ class MainWindow(QMainWindow):
             self.legal_dialog.refresh()
         for dialog in self.findChildren(LayoutDebugInfoDialog):
             dialog.retranslate()
-        self.statusBar().showMessage(tr('Berechnung läuft im Hintergrund …')
-                                    if self._calculation_in_progress else tr('Bereit'))
+        if self._calculation_in_progress:
+            status = 'Berechnung läuft im Hintergrund …'
+        elif self._search_inbreeding_task is not None:
+            status = 'Inzuchtkoeffizienten werden berechnet …'
+        else:
+            status = 'Bereit'
+        self.statusBar().showMessage(tr(status))
         if persist:
             settings = self._last_project_settings()
             settings.setValue('language', code)
@@ -2615,11 +2668,11 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.addWidget(QLabel(tr('Personen im GEDCOM')))
         filters = QWidget()
-        filters.setToolTip(tr('Personensuche – alle ausgefüllten Felder werden UND-verknüpft'))
+        filters.setToolTip(tr('Trenne Suchalternativen mit OR, etwa Westermann OR Haumann. % steht für null oder mehr Zeichen, auch Leerzeichen und Bindestriche. Ausgefüllte Suchfelder müssen gemeinsam zutreffen.'))
         filter_layout = QFormLayout(filters)
         filter_layout.setRowWrapPolicy(QFormLayout.WrapLongRows)
         filter_layout.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        explanation = QLabel(tr('Alle ausgefüllten Suchfelder werden UND-verknüpft.'))
+        explanation = QLabel(tr('OR trennt Alternativen im selben Feld. % ersetzt beliebig viele Zeichen. Ausgefüllte Felder werden UND-verknüpft.'))
         explanation.setWordWrap(True)
         explanation.setMinimumWidth(0)
         filter_layout.addRow(explanation)
@@ -2645,7 +2698,19 @@ class MainWindow(QMainWindow):
         self.search_count = QLabel(tr('0 Treffer'))
         self.notes_only_checkbox = QCheckBox(tr('Nur Personen mit Notiz'))
         self.notes_only_checkbox.toggled.connect(self._notes_filter_changed)
-        filter_layout.addRow(self.notes_only_checkbox)
+        notes_row = QHBoxLayout()
+        notes_row.addWidget(self.notes_only_checkbox)
+        self.search_inbreeding_button = QToolButton()
+        self.search_inbreeding_button.setText('F')
+        self.search_inbreeding_button.setFixedSize(26, 26)
+        self.search_inbreeding_button.setFocusPolicy(Qt.StrongFocus)
+        self.search_inbreeding_button.setAccessibleName(tr('Inz.-coeff. berechnen für alle'))
+        self.search_inbreeding_button.setToolTip(tr(
+            'Inz.-coeff. berechnen für alle\nBerechnet den Inzuchtkoeffizienten für alle Personen der geladenen GEDCOM-Datei. Die aktuelle Suche filtert nur die angezeigten Zeilen.'))
+        self.search_inbreeding_button.clicked.connect(self._calculate_search_inbreeding)
+        notes_row.addWidget(self.search_inbreeding_button)
+        notes_row.addStretch(1)
+        filter_layout.addRow(notes_row)
         filter_layout.addRow(tr('Treffer:'), self.search_count)
         reset_button = QPushButton(tr('Suchfelder zurücksetzen'))
         reset_button.clicked.connect(self._reset_filters)
@@ -2661,6 +2726,9 @@ class MainWindow(QMainWindow):
         for column, width in enumerate((155, 220, 85, 110, 180, 110, 75)):
             self.table.setColumnWidth(column, width)
         self.table.setColumnWidth(7, 300)
+        coefficient_column = self.model.INBREEDING_COLUMN
+        self.table.setColumnWidth(coefficient_column, 140)
+        self.table.setColumnHidden(coefficient_column, True)
         self.table.setWordWrap(True)
         self.table.doubleClicked.connect(self.open_current_person_details)
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_enabled())
@@ -2696,11 +2764,11 @@ class MainWindow(QMainWindow):
         person_form.addLayout(self.kinship_controls)
         self.show_kinship_path = QCheckBox(tr('Verbindung anzeigen'))
         self.show_kinship_path.setToolTip(
-            tr('Zeigt tatsächliche Verbindungswege über gemeinsame Vorfahren. Die Übersicht auf Position 0 listet die Grade und verlinkt auf die einzelnen Verbindungen.')
+            tr('Öffnet zuerst die Verbindungsübersicht auf Position 0. Die Verwandtschaftsgrade verlinken auf die einzelnen Wege über gemeinsame Vorfahren.')
         )
         self.show_kinship_path.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.kinship_controls.addWidget(self.show_kinship_path, 0, 0)
-        self.show_kinship_path.toggled.connect(self._refresh_start_person_info)
+        self.show_kinship_path.toggled.connect(self._kinship_path_visibility_changed)
         generation_row = QHBoxLayout()
         self.kinship_generation_caption = QLabel(tr('Verbindung:'))
         self.kinship_younger_button = QPushButton(tr('Vorherige'))
@@ -2795,6 +2863,12 @@ class MainWindow(QMainWindow):
         limits.addWidget(self.kinship_paths_caption, 1, 0)
         limits.addWidget(self.kinship_paths_combo, 1, 1)
         self.kinship_controls.addLayout(limits, 3, 1)
+        self.kinship_show_inbreeding = QCheckBox(tr(CHECKBOX))
+        self.kinship_show_inbreeding.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.kinship_show_inbreeding.setToolTip(tr(TOOLTIP))
+        self.kinship_controls.addWidget(self.kinship_show_inbreeding, 4, 0)
+        self.kinship_show_inbreeding.toggled.connect(self._refresh_kinship_inbreeding)
+        self._kinship_inbreeding.changed.connect(self._refresh_kinship_inbreeding)
         self.kinship_matrix_checkbox.toggled.connect(self._refresh_start_person_info)
         self.kinship_degree_combo.currentIndexChanged.connect(self._refresh_start_person_info)
         self.kinship_paths_combo.currentIndexChanged.connect(self._refresh_start_person_info)
@@ -2817,7 +2891,7 @@ class MainWindow(QMainWindow):
         graph_toolbar = QHBoxLayout()
         self.kinship_graph_back = QPushButton(tr('Zurück zur Liste'))
         self.kinship_graph_back.setToolTip(tr('Kehrt zur unveränderten Verbindungsliste zurück. Die Grafik wird nur auf Klick erzeugt.'))
-        self.kinship_graph_back.clicked.connect(self._return_to_kinship_list)
+        self.kinship_graph_back.clicked.connect(self._back_from_kinship_graph)
         graph_toolbar.addWidget(self.kinship_graph_back)
         self.kinship_graph_large = QPushButton(tr('Große Ansicht'))
         self.kinship_graph_large.setToolTip(tr('Öffnet diese Verbindungsgrafik vergrößert mit SVG- und PDF-Export.'))
@@ -2829,6 +2903,8 @@ class MainWindow(QMainWindow):
         self.kinship_graph_title.setTextFormat(Qt.PlainText)
         self.kinship_graph_title.setWordWrap(True)
         self.kinship_graph_layout.addWidget(self.kinship_graph_title)
+        self.kinship_graph_inbreeding = self._kinship_inbreeding.graph_list()
+        self.kinship_graph_layout.addWidget(self.kinship_graph_inbreeding)
         self.kinship_content_stack.addWidget(self.kinship_graph_page)
         person_form.addWidget(self.kinship_content_stack, 1)
         self.copy_relationships_button=QPushButton(tr('Inhalte kopieren'))
@@ -3224,12 +3300,53 @@ class MainWindow(QMainWindow):
             count = self.proxy.rowCount()
             self.search_count.setText(tr('{0} Treffer', f'{count:,}'))
 
+    def _calculate_search_inbreeding(self):
+        if self.doc is None or not self.doc.people or self._search_inbreeding_task is not None:
+            return
+        document = self.doc
+        task = AncestryTask({'kind': 'inbreeding', 'args': (document, tuple(document.people))}, self)
+        self._search_inbreeding_task = task
+        self._search_inbreeding_tasks.add(task)
+        self.search_inbreeding_button.setEnabled(False)
+        self.statusBar().showMessage(tr('Inzuchtkoeffizienten werden berechnet …'))
+
+        def finish(values=None, error=None):
+            self._search_inbreeding_tasks.discard(task)
+            task.deleteLater()
+            if self._search_inbreeding_task is not task:
+                return
+            self._search_inbreeding_task = None
+            self.search_inbreeding_button.setEnabled(True)
+            if error is not None:
+                self.statusBar().showMessage(tr('Berechnung der Inzuchtkoeffizienten fehlgeschlagen: {0}', error), 12000)
+            elif values is not None:
+                self.model.set_inbreeding(values)
+                self.table.setColumnHidden(self.model.INBREEDING_COLUMN, False)
+                self.statusBar().showMessage(tr('Inzuchtkoeffizienten für {0} Personen ermittelt.', len(values)), 6000)
+
+        task.succeeded.connect(finish)
+        task.failed.connect(lambda error: finish(error=error))
+        task.cancelled.connect(finish)
+        task.start()
+
+    def _cancel_search_inbreeding(self, *, wait=False):
+        if (self._search_inbreeding_task is not None
+                and self.statusBar().currentMessage() == tr('Inzuchtkoeffizienten werden berechnet …')):
+            self.statusBar().showMessage(tr('Bereit'))
+        self._search_inbreeding_task = None
+        for task in tuple(self._search_inbreeding_tasks):
+            task.cancel()
+            if wait:
+                task.process.waitForFinished(1000)
+
     def _update_enabled(self):
         loaded = self.doc is not None
         has_current = loaded and self.table.currentIndex().isValid()
         has_start = self.selected_list.currentRow() >= 0
         self.add_button.setEnabled(has_current)
         self.details_button.setEnabled(has_current)
+        self.search_inbreeding_button.setEnabled(
+            loaded and bool(self.doc.people) and self._search_inbreeding_task is None)
         self.remove_button.setEnabled(has_start)
         self.clear_button.setEnabled(bool(self.selected_ids))
         self.copy_relationships_button.setEnabled(has_start)
@@ -3279,6 +3396,13 @@ class MainWindow(QMainWindow):
             self.descendant_rule_combo.blockSignals(False)
         self._update_enabled()
 
+    def _kinship_path_visibility_changed(self, shown):
+        if shown:
+            self._kinship_navigation_positions.pop(self._kinship_scope, None)
+            self._kinship_active_key = _KINSHIP_OVERVIEW
+            self._kinship_overview_page = 0
+        self._refresh_start_person_info()
+
     def _change_kinship_generation(self, step):
         if not self._kinship_navigation_keys:
             return
@@ -3301,8 +3425,7 @@ class MainWindow(QMainWindow):
             return
         if url.scheme() == 'kinship-overview-page' and url.path().isdecimal():
             self._kinship_overview_page = int(url.path())
-            marked = self.selected_ids[self.selected_list.currentRow()]
-            self.start_person_info.show_info(self._kinship_overview_html(marked))
+            self._render_start_person_info()
             self.start_person_info.verticalScrollBar().setValue(0)
             return
         if url.scheme() != 'kinship-connection':
@@ -3429,6 +3552,10 @@ class MainWindow(QMainWindow):
         self._save_kinship_graph_state()
         self.kinship_content_stack.setCurrentIndex(0)
 
+    def _back_from_kinship_graph(self):
+        self._return_to_kinship_list()
+        self._render_start_person_info()
+
     def _clear_kinship_graphs(self):
         self.kinship_content_stack.setCurrentIndex(0)
         self._kinship_graph_links.clear()
@@ -3460,7 +3587,7 @@ class MainWindow(QMainWindow):
                     return False
                 if job.error or job.geometry is None:
                     raise RuntimeError(job.error or tr('Keine Grafik erzeugt.'))
-                if self.doc is not document or self._kinship_graph_links.get(token) is not record:
+                if self.doc is not document or self._kinship_graph_links.get(token) != record:
                     return False
                 self._kinship_graph_cache[key] = layout, job.geometry
             except Exception as exc:
@@ -3487,6 +3614,7 @@ class MainWindow(QMainWindow):
         names = ' – '.join(self.doc.people[pid].name.replace('/', '').strip() or pid for pid in visible)
         self.kinship_graph_title.setText(self._kinship_connection_caption(entry.starts, entry) + ' · ' + names)
         self.kinship_content_stack.setCurrentIndex(1)
+        self._refresh_kinship_inbreeding()
         self._kinship_graph_cache.move_to_end(key)
         while len(self._kinship_graph_cache) > 32:
             expired, _ = self._kinship_graph_cache.popitem(last=False)
@@ -3600,18 +3728,23 @@ class MainWindow(QMainWindow):
             catalogs = [self._kinship_view_catalog(key) for key in self._kinship_search_keys]
             keys = tuple(sorted({(entry.offset, 0 if together else entry.position)
                                  for catalog in catalogs for entry in catalog}))
-            fallback = self._kinship_active_key if self._kinship_scope and self._kinship_scope[:-1] == scope[:-1] else (0, 0)
+            fallback = (self._kinship_active_key
+                        if self._kinship_navigation_keys and self._kinship_scope[:-1] == scope[:-1]
+                        else _KINSHIP_OVERVIEW)
             preferred = self._kinship_navigation_positions.get(scope, fallback)
             if together:
                 preferred = (preferred[0], 0)
-            selected = (_KINSHIP_OVERVIEW if preferred == _KINSHIP_OVERVIEW and keys else
-                        max((key for key in keys if key <= preferred), default=keys[0] if keys else (0, 0)))
+            selected = (0, 0)
+            if keys:
+                selected = (_KINSHIP_OVERVIEW if preferred == _KINSHIP_OVERVIEW else
+                            max((key for key in keys if key <= preferred), default=keys[0]))
             if scope != self._kinship_scope:
                 self._kinship_overview_page = 0
             self._kinship_active_key = selected
             self._kinship_navigation_keys = (_KINSHIP_OVERVIEW, *keys) if keys else ()
             self._kinship_scope = scope
-            self._kinship_navigation_positions[scope] = selected
+            if keys:
+                self._kinship_navigation_positions[scope] = selected
             self.kinship_generation_offset = max(0, selected[0])
         else:
             self._kinship_navigation_keys = ()
@@ -3637,6 +3770,7 @@ class MainWindow(QMainWindow):
         self.kinship_generation_caption.setEnabled(enabled)
         self.kinship_generation_label.setEnabled(enabled)
         self.kinship_connection_counter.setEnabled(enabled)
+        self.kinship_show_inbreeding.setEnabled(valid)
         self.kinship_search_button.setVisible(enabled and (pending or errors))
         self.kinship_search_button.setText(tr('Abbrechen') if pending else tr('Erneut suchen'))
         if pending or errors:
@@ -3668,28 +3802,60 @@ class MainWindow(QMainWindow):
     def _refresh_start_person_info(self):
         self._kinship_adoption_choice = None
         self._return_to_kinship_list()
-        self._kinship_graph_links.clear()
-        self._kinship_overview_links.clear()
         self._update_kinship_navigation()
         row = self.selected_list.currentRow()
         self.relative_search_panel.set_context(self.doc,
             self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None)
         self.ancestry_panel.set_context(self.doc,
             self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None)
+        self._render_start_person_info()
+        self._update_mrca_adoption_ui()
+
+    def _refresh_kinship_inbreeding(self, *_):
+        if self.kinship_content_stack.currentIndex() == 0:
+            self._render_start_person_info()
+            return
+        people = ()
+        if self.kinship_show_inbreeding.isChecked() and self._kinship_graph_key in self._kinship_graph_cache:
+            people = tuple(node.xref for node in self._kinship_graph_cache[self._kinship_graph_key][0].nodes)
+        self._kinship_inbreeding.request(self.doc, people)
+        self._kinship_inbreeding.render_graph_list(self.kinship_graph_inbreeding, self.doc, people)
+
+    def _kinship_inbreeding_note(self, pid):
+        if self.kinship_show_inbreeding.isChecked():
+            self._kinship_inbreeding_people.add(pid)
+            return self._kinship_inbreeding.caption(pid)
+        return ''
+
+    def _kinship_person_label(self, pid):
+        label = _connection_person_label(self.doc, pid)
+        note = self._kinship_inbreeding_note(pid)
+        return f'{label} · {note}' if note else label
+
+    def _show_kinship_info(self, content):
+        self.start_person_info.show_info(content)
+        self._kinship_inbreeding.request(self.doc, self._kinship_inbreeding_people)
+
+    def _render_start_person_info(self):
+        self._kinship_graph_links.clear()
+        self._kinship_overview_links.clear()
+        self._kinship_inbreeding_people = set()
+        row = self.selected_list.currentRow()
         if self.doc is None or not 0 <= row < len(self.selected_ids):
-            self.start_person_info.show_info("")
+            self._show_kinship_info("")
             return
         xref = self.selected_ids[row]
         person = self.doc.people.get(xref)
         if not person:
-            self.start_person_info.show_info(tr('{0} fehlt in dieser GEDCOM-Datei.', f'{html.escape(xref)}'))
+            self._show_kinship_info(tr('{0} fehlt in dieser GEDCOM-Datei.', f'{html.escape(xref)}'))
             return
         if (self.show_kinship_path.isChecked() and self._kinship_navigation_keys
                 and self._kinship_active_key == _KINSHIP_OVERVIEW):
-            self.start_person_info.show_info(self._kinship_overview_html(xref))
-            self._update_mrca_adoption_ui()
+            self._show_kinship_info(self._kinship_overview_html(xref))
             return
         lines = [person.name.replace("/", "").strip(), xref]
+        if note := self._kinship_inbreeding_note(xref):
+            lines.append(note)
         for label, date, place in ((tr('Geboren'), person.birth_date, person.birth_place),
                                    (tr('Gestorben'), person.death_date, person.death_place)):
             if date or place:
@@ -3721,6 +3887,8 @@ class MainWindow(QMainWindow):
                             lines.append(_RelationshipInfoLine(name, current, tr('Aktuelle Verbindung')))
                     else:
                         lines.append(_RelationshipInfoLine(name, relation))
+                    if note := self._kinship_inbreeding_note(other):
+                        lines.append(note)
                     catalog = self._kinship_view_catalog((xref, other))
                     if len(catalog) > 1:
                         lines.append(tr('Gemeinsame Vorfahrengruppen: {0} · Verbindungswege: {1}.',
@@ -3740,13 +3908,13 @@ class MainWindow(QMainWindow):
                             lines.append(self._kinship_connection_caption((xref, other), entry))
                             lines.append(self._kinship_depth_settings_text(entry))
                             lines.append(self._kinship_graph_link(entry, (first, second), tr('Grafik dieser Verbindung anzeigen')))
-                            lines.extend(_connection_person_label(self.doc, pid) for pid in left)
+                            lines.extend(self._kinship_person_label(pid) for pid in left)
                             label = tr('Gemeinsames Elternpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
                             lines.append(None)
                             lines.append(label + ":")
-                            lines.extend(_connection_person_label(self.doc, pid) for pid in ancestors)
+                            lines.extend(self._kinship_person_label(pid) for pid in ancestors)
                             lines.append(None)
-                            lines.extend(_connection_person_label(self.doc, pid) for pid in right)
+                            lines.extend(self._kinship_person_label(pid) for pid in right)
                             lines.append("")
                         if not entries:
                             lines.append(self._kinship_search_message((xref, other)) or tr('Für dieses Personenpaar gibt es an dieser Position keine weitere Verbindung.')
@@ -3759,8 +3927,7 @@ class MainWindow(QMainWindow):
             if show_all_common:
                 visible = self.selected_ids if comparison is None else [p for p in self.selected_ids if p in (xref, comparison)]
                 sections.append(self._all_common_connections_html(visible))
-        self.start_person_info.show_info("".join(sections))
-        self._update_mrca_adoption_ui()
+        self._show_kinship_info("".join(sections))
 
     def _kinship_overview_html(self, marked):
         self._kinship_overview_links.clear()
@@ -3776,6 +3943,10 @@ class MainWindow(QMainWindow):
         self._kinship_overview_page = page
         first_row, last_row = page * page_size, (page + 1) * page_size
         sections = ['<p><b>' + html.escape(tr('Verbindungsübersicht')) + '</b></p>']
+        messages = dict.fromkeys(self._kinship_search_message(key) for key in self._kinship_search_keys)
+        sections.extend(f'<p>{html.escape(message)}</p>' for message in messages if message)
+        if self.kinship_show_inbreeding.isChecked():
+            sections.append('<p>' + html.escape(self._kinship_person_label(marked)) + '</p>')
         if pages > 1:
             navigation = [html.escape(tr('Seite {0} von {1}', page + 1, pages))]
             for destination, caption in ((page - 1, 'Vorherige Seite'), (page + 1, 'Nächste Seite')):
@@ -3794,6 +3965,8 @@ class MainWindow(QMainWindow):
                 continue
             person = self.doc.people[other]
             name = person.name.replace('/', '').strip() or other
+            if note := self._kinship_inbreeding_note(other):
+                name += f' · {note}'
             sections.append('<p><b>' + html.escape(name) + '</b></p>')
             sections.append('<table cellspacing="0" cellpadding="4">')
             for entry in entries:
@@ -3860,7 +4033,7 @@ class MainWindow(QMainWindow):
             lines.append(self._kinship_graph_link(entry, visible, tr('Grafik dieser Verbindung anzeigen')))
             lines.extend((None, (tr('Gemeinsames Elternpaar') if len(ancestors) == 2
                                  else tr('Gemeinsamer Vorfahr')) + ':'))
-            lines.extend(_connection_person_label(self.doc, pid) for pid in ancestors)
+            lines.extend(self._kinship_person_label(pid) for pid in ancestors)
             lines.append(None)
             for path_number, start in enumerate(visible):
                 person = self.doc.people.get(start)
@@ -3872,7 +4045,7 @@ class MainWindow(QMainWindow):
                     tr('Weg zur Startperson {0}:', person.name.replace('/', '').strip() or start)))
                 branch = tuple(reversed(index.path_for_connection(start, entry)[:-1]))
                 if branch:
-                    lines.extend(_connection_person_label(self.doc, pid) for pid in branch)
+                    lines.extend(self._kinship_person_label(pid) for pid in branch)
                 else:
                     lines.append(tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'))
                 lines.append('')
@@ -4171,6 +4344,12 @@ class MainWindow(QMainWindow):
         self._kinship_display_cache.clear()
         self._kinship_catalog_errors.clear()
         self._clear_kinship_graphs()
+        self._cancel_search_inbreeding()
+        column = self.model.INBREEDING_COLUMN
+        self.table.setColumnHidden(column, True)
+        if self.table.horizontalHeader().sortIndicatorSection() == column:
+            self.table.sortByColumn(1, Qt.AscendingOrder)
+        self._kinship_inbreeding.request(doc, ())
         self.doc = doc
         self.person_group_panel.set_document(doc)
         self._kinship_index = None
@@ -4993,6 +5172,8 @@ class MainWindow(QMainWindow):
                 return
         self.ancestry_panel.shutdown()
         self.relative_search_panel.shutdown()
+        self._cancel_search_inbreeding(wait=True)
+        self._kinship_inbreeding.shutdown()
         self.person_group_panel.shutdown()
         self._cancel_kinship_catalogs(wait=True)
         event.accept()

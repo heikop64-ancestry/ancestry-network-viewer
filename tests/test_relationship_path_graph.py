@@ -63,6 +63,7 @@ def test_native_link_click_builds_embedded_graph_and_return_preserves_list(windo
     w = window
     w._apply_document(alternate_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     w.show()
     w.relationship_group.setMinimumHeight(570)
     QTest.qWait(20)
@@ -124,6 +125,7 @@ def test_global_links_draw_filtered_group_or_one_individual_branch(window):
     w.kinship_matrix_checkbox.setChecked(True)
     before = deepcopy(w.start_rules), list(w.selected_ids), deepcopy(doc)
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
+    w.kinship_older_button.click()
     entry = w._selected_kinship_connections(w.selected_ids)[0]
     assert open_with_watchdog(w, graph_url(w, ('a', 'b')))
     layout = w._kinship_graph_viewer.layout_input
@@ -146,6 +148,7 @@ def test_cancel_or_failure_leaves_list_intact_and_no_partial_graph(window, monke
     w = window
     w._apply_document(alternate_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     text = w.start_person_info.toPlainText()
     class FailedJob:
         cancel_requested = cancelled
@@ -171,6 +174,7 @@ def test_document_and_option_changes_invalidate_links_and_refresh_language(windo
     w = window
     w._apply_document(alternate_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     old_url = graph_url(w)
     assert not w._open_kinship_graph_link(QUrl('https://example.com'))
     assert not w._open_kinship_graph_link(QUrl('kinship-graph:missing'))

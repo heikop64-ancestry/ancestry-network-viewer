@@ -38,9 +38,12 @@ def test_background_result_exact_paths_language_switch_and_cache(window, monkeyp
     wait_until(lambda: key in w._kinship_catalog_cache or key in w._kinship_catalog_errors)
     assert key not in w._kinship_catalog_errors
     assert len(w._kinship_catalog_cache[key]) == 3
-    assert w.kinship_connection_counter.text() == 'Connection 1 of 2'
+    assert w.kinship_connection_counter.text() == 'Connection 0 of 2'
+    assert 'Connection overview' in w.start_person_info.toPlainText()
+    w.kinship_older_button.click()
     assert 'Common ancestor groups: 2 · Connection paths: 2.' in w.start_person_info.toPlainText()
     w.kinship_matrix_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert w.kinship_connection_counter.text() == 'Connection 1 of 3'
     assert 'Common ancestor groups: 2 · Connection paths: 3.' in w.start_person_info.toPlainText()
     assert w.kinship_search_button.isHidden()
@@ -119,7 +122,7 @@ def test_queue_completes_all_visible_pairs_one_process_at_a_time(window, monkeyp
     assert not w._kinship_catalog_errors
     assert set(w._kinship_catalog_cache) == {('a', 'b'), ('a', 'c')}
     assert all(len(value) == 2 for value in w._kinship_catalog_cache.values())
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 2'
 
 
 def test_small_search_failure_is_reported_without_false_negative(window, monkeypatch):

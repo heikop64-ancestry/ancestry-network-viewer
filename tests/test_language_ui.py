@@ -66,6 +66,7 @@ def test_exclusive_live_switch_preserves_rules_and_source_data(window):
     doc = document()
     w._apply_document(doc, 'D:/Müller/Groß.ged', ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     w.ancestor_rule_combo.setCurrentIndex(w.ancestor_rule_combo.findData('X'))
     w.ancestor_depth_combo.setCurrentIndex(w.ancestor_depth_combo.findData(5))
     w.notes_only_checkbox.setChecked(True)

@@ -22,6 +22,7 @@ def test_parent_only_extensions_keep_degree_and_trim_repeated_upper_people(windo
     assert_relation_style(w, 'b → Cousin 1. Grades')
     w.show_kinship_path.setChecked(True)
     w.kinship_older_button.click()
+    w.kinship_older_button.click()
     reference = 'Jüngste Verbindung: b → Cousin 1. Grades'
     current = 'Aktuelle Verbindung: b → Cousin 1. Grades'
     text = w.start_person_info.toPlainText()
@@ -58,6 +59,7 @@ def test_equivalent_ancestors_receive_their_own_degrees(window):
     w.show_kinship_path.setChecked(True)
     w.kinship_older_button.click()
     w.kinship_older_button.click()
+    w.kinship_older_button.click()
     w.kinship_equivalent_checkbox.setChecked(True)
     second = 'Aktuelle Verbindung: b → Neffe 2. Grades'
     text = w.start_person_info.toPlainText()
@@ -77,6 +79,7 @@ def test_all_start_view_keeps_global_group_but_uses_first_pairwise_meeting_for_d
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_matrix_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert_relation_style(w, 'Jüngste Verbindung: b → Cousin 1. Grades', grey=True)
     assert_relation_style(w, 'Aktuelle Verbindung: b → Cousin 1. Grades')
     before = w.start_person_info.toPlainText()
@@ -103,6 +106,8 @@ def test_comparison_person_limits_navigation_to_its_actual_connections(window):
     w.kinship_older_button.click()
     w.kinship_older_button.click()
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('c'))
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 1'
+    w.kinship_older_button.click()
     assert w.kinship_connection_counter.text() == 'Verbindung 1 von 1'
     assert not w.kinship_older_button.isEnabled()
     assert 'Keine gemeinsamen Vorfahren auf der ausgewählten Ebene.' not in w.start_person_info.toPlainText()
@@ -125,6 +130,7 @@ def test_parent_only_extensions_through_minus_11_create_no_extra_navigation_entr
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     saved = w.start_person_info.toPlainText()
     assert w._kinship_index.maximum_generation_offset('a', 'b') == 11
     assert w.kinship_connection_counter.text() == 'Ebene 1 von 1'
@@ -165,6 +171,7 @@ def test_separate_older_branch_keeps_its_own_degree_and_equivalent_paths_are_ded
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     w.kinship_older_button.click()
     text = w.start_person_info.toPlainText()
     assert 'Gemeinsames Elternpaar:\nIndependent\nIndependentPartner' in text

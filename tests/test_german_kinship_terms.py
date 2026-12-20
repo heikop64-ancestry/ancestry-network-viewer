@@ -71,6 +71,7 @@ def test_same_generation_cousins_and_their_children_in_both_ui_directions(window
     assert_relation_style(w, 'b → Onkel 2. Grades')
     w.show_kinship_path.setChecked(True)
     w.kinship_older_button.click()
+    w.kinship_older_button.click()
     assert_relation_style(w, 'Jüngste Verbindung: b → Onkel 2. Grades', grey=True)
     assert_relation_style(w, 'Aktuelle Verbindung: b → Onkel 2. Grades')
     w.selected_list.setCurrentRow(1)

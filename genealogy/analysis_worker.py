@@ -29,6 +29,7 @@ def main():
         from .kinship import KinshipIndex
         from .relative_search import search_relationship_paths, search_relatives, with_pedigree_relatedness
         from .person_groups import find_person_groups
+        from .pedigree_relatedness import pedigree_inbreeding
         from .analysis_text import analysis_text
         with (directory / 'input.pickle').open('rb') as stream:
             request, language = pickle.load(stream)
@@ -39,6 +40,7 @@ def main():
                      'relative_paths': search_relationship_paths,
                      'relatives': search_relatives,
                      'relative_dna': with_pedigree_relatedness,
+                     'inbreeding': pedigree_inbreeding,
                      'person_groups': find_person_groups,
                      'analysis_text': analysis_text}
         result = functions[request['kind']](*request['args'])

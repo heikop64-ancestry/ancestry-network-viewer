@@ -65,9 +65,9 @@ A und B sind unterschiedliche Wege derselben Ebene. Dasselbe Vorfahrenpaar kann 
 mehrere Familienzweige erreichbar sein; diese Wege bleiben einzeln auswählbar. Bei gleichen
 unteren Zweigen werden beide gemeinsamen Eltern als eine Verbindung zusammengefasst.
 Ein Zähler wie Verbindung 4 von 13 zeigt die Position.</p>
-<p><b>Übersicht</b> öffnet Position 0 und listet die Grade untereinander.
-Klicke auf einen Grad, um direkt zu dieser Verbindung zu springen. Von der
-ersten Verbindung führt <b>Vorherige</b> zurück zur Übersicht.</p>
+<p><b>Verbindung anzeigen</b> startet mit der Übersicht auf Position 0.
+Klicke auf einen Grad, um direkt zu dieser Verbindung zu springen. <b>Nächste</b>
+öffnet von dort Verbindung 1. Mit <b>Übersicht</b> gelangst du jederzeit zurück.</p>
 <p>Standardmäßig bleibt <b>Vollständige Verbindungsmatrix</b> ausgeschaltet:
 Pro Vorfahrengruppe erscheint der kürzeste gültige Weg. <b>Max. Grad-Tiefe</b>
 steht auf Alle, <b>Max. Pfade pro Grad</b> auf 3. Die Grad-Tiefe begrenzt den
@@ -698,8 +698,9 @@ Paar an dieser Position keinen Weg, erscheint in seinem Abschnitt ein Hinweis st
 einer wiederholten Verbindung. Die Verbindungsnummern in den Abschnitten beziehen sich
 jeweils auf dieses Paar. Bei MRCA aller Startpersonen bleibt der Katalog unabhängig
 vom Vergleichsfilter für die gesamte Startpersonenauswahl gültig.</p>
-<p>Ein Häkchenwechsel oder Sprachwechsel verändert keine Berechnungsregeln. Eine neue
-Datei oder ein neu geladenes Projekt startet bei der ersten Verbindung. Ohne Verbindung
+<p>Ein Häkchenwechsel oder Sprachwechsel verändert keine Berechnungsregeln. Beim Aktivieren
+von Verbindung anzeigen und beim Wechsel zu einer neuen Datei beginnt die Navigation bei
+der Übersicht auf Position 0. Ohne Verbindung
 anzeigen sind die Navigation, Anzeige und das Häkchen ausgegraut. Eine 2-Pixel-Linie
 trennt gemeinsam angezeigte Wege, eine 4-Pixel-Linie die Personenpaare.</p>
 <p>Für jede Verbindungsperson erscheint eine Zeile mit Namen und bekannten Lebensjahren.
@@ -1097,6 +1098,33 @@ erst beim Aufklappen einer Gruppe geladen. Spaltenbreiten sind verstellbar; Dopp
 auf ein Mitglied öffnet die bestehenden Personendetails.</p>
 """
 
+_INBREEDING_EASY = """
+<h3>Inzuchtkoeffizient</h3>
+<p>Wähle unter Heiratskreise einen Kreis. Unter der Liste stehen die Werte für seine
+Personen. Ziehe die Trennleiste, um die Höhe dieses Bereichs zu ändern.
+In Beziehungen und Verwandtensuche schaltet <b>Inzest-Coeff. anzeigen</b>
+die Werte ein. In den eingebetteten Diagrammen stehen sie in einer separaten Liste.</p>
+<p>In <b>Personensuche → Einzelpersonen</b> startet der Knopf <b>F</b> neben
+<b>Nur Personen mit Notiz</b> die Berechnung für die gesamte GEDCOM-Datei im
+Hintergrund. Danach erscheint die sortierbare Spalte <b>Inz.-coeff.</b> ganz rechts
+in der Trefferliste. Die Suchfilter wirken auf die angezeigten Treffer.</p>
+<p>Der Wert beschreibt die gemeinsame Abstammung der biologischen Eltern einer
+Person. Berücksichtigt wird der ganze geladene Stammbaum. Sind die Eltern zum
+Beispiel einfach Cousin und Cousine ersten Grades, beträgt der Wert des Kindes 6,25 %.</p>
+"""
+_INBREEDING_COMPLEX = _INBREEDING_EASY + """
+<p>Der Wert entspricht der Hälfte des additiven autosomalen Verwandtschaftskoeffizienten
+der beiden Eltern. Alle dokumentierten biologischen Abstammungswege fließen ein,
+einschließlich älterer Wege außerhalb der Anzeigegrenzen. 0,00 % bedeutet, dass
+aus den erfassten Elternlinien keine gemeinsame Abstammung hervorgeht. Fehlen
+eindeutige biologische Eltern, ist der Wert nicht berechenbar. Bei widersprüchlichen
+älteren Elternangaben wird ein positiver Wert aus eindeutigen Linien als Teilwert
+gekennzeichnet. Die DNA-Gleichheit in der Verwandtensuche vergleicht die
+Bezugsperson direkt mit dem jeweiligen Treffer.</p>
+"""
+EASY += _INBREEDING_EASY
+COMPLEX += _INBREEDING_COMPLEX
+
 _COPY_HELP = '\n<h2>Ergebnislisten in die Zwischenablage kopieren</h2>\n<p>Jeder Reiter unter <b>Markierte Startperson – Beziehungen</b> besitzt <b>Inhalte kopieren</b>.\nDer Button kopiert den vollständigen Ergebnistext, nicht nur markierte oder sichtbare Zeilen.\nReine Grafiklinks werden weggelassen. Beziehungen und Verwandtensuche exportieren die aktuelle\nberechnete Ansicht einschließlich ihrer eingestellten Filter. Ahnenimplex enthält Mehrfachvorfahren\nund Generationentabelle, Verwandtenpartnerschaften die gesamte Paarliste. Bei Heiratskreisen\nwerden alle Paar-Unterlisten berücksichtigt, auch bislang nicht aufgeklappte; nötige Berechnungen\nlaufen abbrechbar im Hintergrund. Bei Abbruch oder Fehler bleibt die bisherige Zwischenablage erhalten.\nDie gewählte Vorfahrentiefe bleibt gültig. Grafiken werden nicht neu erzeugt.</p>\n'
 EASY += _COPY_HELP
 COMPLEX += _COPY_HELP
@@ -1110,6 +1138,17 @@ EASY += _RELATIONSHIP_MAX_HELP
 COMPLEX += _RELATIONSHIP_MAX_HELP
 
 _NOTE_PLACE_SEARCH_HELP = '<h2>Nach Notizen und Orten suchen</h2><p>In der Personensuche durchsucht <b>Notizen</b> die Notiztexte der Person, auch verknüpfte GEDCOM-Notizen. <b>Ort</b> durchsucht Geburts- und Sterbeorte sowie weitere persönliche Ereignisorte, etwa Taufe, Bestattung und Wohnort. Ein Teil des Textes genügt; Groß-/Kleinschreibung wird ignoriert. Beide Felder werden mit allen anderen ausgefüllten Suchfeldern UND-verknüpft. „Nur Personen mit Notiz“ bleibt als zusätzlicher Filter nutzbar. „Suchfelder zurücksetzen“ leert auch die beiden neuen Felder. Ein Sprachwechsel behält die Suchbegriffe bei.</p>'
+_NOTE_PLACE_SEARCH_HELP += """
+<h3>Suchalternativen und Platzhalter</h3>
+<p>In jedem Suchfeld kannst du Alternativen mit <b>OR</b> trennen, etwa
+<code>Westermann OR Haumann</code>. Pro ausgefülltem Feld muss mindestens eine
+Alternative zutreffen. <b>%</b> steht für null oder mehr Zeichen. Das Muster
+<code>gro%e%Herrent%ey</code> findet etwa Große Herrenthey und Grosse-Herrentey.
+<code>18% OR 190%</code> funktioniert auch im Feld Geburtsjahr.</p>
+<p>Ein Muster mit % gilt für den ganzen Feldwert. Verwende % am Anfang oder Ende,
+um auch Zeichen vor oder nach dem gesuchten Teil zuzulassen. Im Ortsfeld wird
+jeder erfasste Ort einzeln geprüft.</p>
+"""
 EASY += _NOTE_PLACE_SEARCH_HELP
 COMPLEX += _NOTE_PLACE_SEARCH_HELP
 

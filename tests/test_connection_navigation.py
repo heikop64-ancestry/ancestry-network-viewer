@@ -13,6 +13,8 @@ def test_next_previous_visit_each_connection_once_and_skip_old_continuations(win
     w._apply_document(layered_document(), None, ['a', 'b'])
     rules = deepcopy(w.start_rules)
     w.show_kinship_path.setChecked(True)
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 4'
+    w.kinship_older_button.click()
     labels = ['MRCA-A', 'MRCA-B', 'MRCA−1', 'MRCA−2']
     contents = []
     for number, label in enumerate(labels, 1):
@@ -41,12 +43,16 @@ def test_next_previous_visit_each_connection_once_and_skip_old_continuations(win
     assert w.kinship_connection_counter.text() == 'Connection 1 of 4'
     assert w.kinship_equivalent_checkbox.text() == 'Show all connections at this level'
     assert w.kinship_generation_label.toolTip().startswith('MRCA−n follows the longer actual path length')
+    w.show_kinship_path.setChecked(False)
+    w.show_kinship_path.setChecked(True)
+    assert w.kinship_connection_counter.text() == 'Connection 0 of 4'
 
 
 def test_combined_level_view_shows_alternatives_and_remembers_individual_choice(window):
     w = window
     w._apply_document(layered_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     w.kinship_older_button.click()
     assert w.kinship_generation_label.text() == 'MRCA-B'
     w.kinship_equivalent_checkbox.setChecked(True)
@@ -73,9 +79,11 @@ def test_comparison_filters_have_their_own_positions_and_no_empty_navigation(win
     w._apply_document(doc, None, ['a', 'b', 'unrelated'])
     w.show_kinship_path.setChecked(True)
     w.kinship_older_button.click()
+    w.kinship_older_button.click()
     assert w.kinship_connection_counter.text() == 'Verbindung 2 von 4'
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 4'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 4'
+    w.kinship_older_button.click()
     w.kinship_older_button.click()
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('unrelated'))
     assert w.kinship_connection_counter.text() == 'Keine Verbindung'
@@ -92,8 +100,9 @@ def test_all_start_navigation_uses_full_selection_while_filtering_only_the_list(
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_matrix_checkbox.setChecked(True)
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 2'
     assert w.kinship_older_button.isEnabled()
+    w.kinship_older_button.click()
     for other in ('b', 'c'):
         w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData(other))
         assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
@@ -106,7 +115,6 @@ def test_overview_pages_list_degrees_and_links_jump_to_exact_connection(window, 
     w = window
     w._apply_document(layered_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
-    w.kinship_overview_button.click()
     assert w.kinship_connection_counter.text() == 'Verbindung 0 von 4'
     assert 'Seite 1 von 2' in w.start_person_info.toPlainText()
     assert 'Gemeinsames Elternpaar' not in w.start_person_info.toPlainText()
@@ -136,7 +144,6 @@ def test_overview_link_picks_exact_all_start_path_from_combined_view(window):
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_matrix_checkbox.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
-    w.kinship_overview_button.click()
     assert w.kinship_connection_counter.text() == 'Ebene 0 von 1'
     w.start_person_info.anchorClicked.emit(QUrl('kinship-connection:3'))
     assert w.kinship_compare_combo.currentData() == 'c'

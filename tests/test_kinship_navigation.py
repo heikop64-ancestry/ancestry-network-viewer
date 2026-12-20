@@ -54,6 +54,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert not w.kinship_equivalent_checkbox.isEnabled()
     assert not w.kinship_generation_label.isEnabled()
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     assert w.kinship_generation_label.text() == "MRCA-A"
     assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
     assert w.kinship_younger_button.isEnabled()
@@ -103,7 +104,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert "Oldest" not in w.start_person_info.toPlainText()
     assert 'Gemeinsames Elternpaar:\nQ1\nQ2' in w.start_person_info.toPlainText()
     w._apply_document(relatives_document(), None, ["a", "b"])
-    assert w.kinship_generation_label.text() == "MRCA-A"
+    assert w.kinship_generation_label.text() == "Übersicht"
     w.deleteLater()
 
 

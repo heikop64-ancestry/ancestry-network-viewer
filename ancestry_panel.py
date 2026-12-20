@@ -5,7 +5,7 @@ import html
 from PySide6.QtCore import QObject, Qt, QTimer, QSignalBlocker
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QProgressBar, QStackedWidget, QTreeWidget, QTreeWidgetItem,
-    QHeaderView, QTabWidget, QDialog, QTextBrowser, QApplication)
+    QHeaderView, QTabWidget, QDialog, QTextBrowser, QApplication, QSplitter)
 
 from ancestry_task import AncestryTask
 from genealogy.ancestry_analysis import AncestryCircle, RelatedPartnership
@@ -13,6 +13,7 @@ from genealogy.analysis_graph import analysis_person_label, build_analysis_layou
 from genealogy.kinship import _term
 from genealogy.relationships import biological_parent_edges
 from i18n import tr, language, source_text
+from inbreeding_display import InbreedingDisplay
 from layout_process import LayoutCalculationDialog
 
 
@@ -77,6 +78,8 @@ class AncestryAnalysisPanel(QObject):
         self._task_context = None
         self._token = 0
         self._tasks = set()
+        self._inbreeding = InbreedingDisplay(self)
+        self._inbreeding.changed.connect(self._refresh_circle_inbreeding)
         # Do not let a generic tab-container tooltip shadow the active page.
         tabs.setToolTip('')
         tabs.tabBar().setToolTip('')
@@ -252,11 +255,19 @@ class AncestryAnalysisPanel(QObject):
             tree.itemDoubleClicked.connect(lambda _item, _col: self._open_pair(ctx))
         else:
             self._tooltip(tree, 'Partnerpaar aufklappen, um eigenständige Verbindungen zu gemeinsamen Vorfahren zu ermitteln. Danach einen untergeordneten Eintrag wählen und Kreis anzeigen anklicken.')
-            body.addWidget(tree, 1)
             tree.itemExpanded.connect(lambda item: self._expand_pair(ctx, item))
             tree.itemDoubleClicked.connect(lambda item, _col: self._show_circle(ctx, item.data(0, Qt.UserRole))
                                           if isinstance(item.data(0, Qt.UserRole), AncestryCircle) else None)
             button = self._button('Kreis anzeigen', lambda: self._show_circle(ctx))
+            ctx['circle_coefficients'] = self._inbreeding.graph_list(maximum_height=None)
+            body.addWidget(self._coefficient_splitter(tree, ctx['circle_coefficients']), 1)
+            ctx['graph_coefficients'] = self._inbreeding.graph_list(maximum_height=None)
+            graph_content = QWidget()
+            ctx['graphic_layout'] = QVBoxLayout(graph_content)
+            ctx['graphic_layout'].setContentsMargins(0, 0, 0, 0)
+            graphic_layout.addWidget(self._coefficient_splitter(
+                graph_content, ctx['graph_coefficients'], coefficients_first=True), 1)
+            stack.currentChanged.connect(self._refresh_circle_inbreeding)
         button.setEnabled(False)
         ctx['action'] = button
         tree.itemSelectionChanged.connect(lambda: self._selection_changed(ctx))
@@ -272,6 +283,25 @@ class AncestryAnalysisPanel(QObject):
         body.addWidget(note)
         self._message(ctx, 'Noch nicht untersucht.')
         return ctx
+
+    def _coefficient_splitter(self, content, coefficients, *, coefficients_first=False):
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(8)
+        splitter.setObjectName('circleCoefficientSplitter')
+        splitter.setStyleSheet(
+            'QSplitter#circleCoefficientSplitter::handle { background: palette(midlight); }'
+            'QSplitter#circleCoefficientSplitter::handle:hover { background: palette(mid); }')
+        if coefficients_first:
+            splitter.addWidget(coefficients)
+            splitter.addWidget(content)
+        else:
+            splitter.addWidget(content)
+            splitter.addWidget(coefficients)
+        splitter.setStretchFactor(splitter.indexOf(content), 1)
+        splitter.setSizes([110, 320] if coefficients_first else [320, 110])
+        self._tooltip(splitter.handle(1), 'Ziehen, um die Höhe der Inzuchtkoeffizientenliste zu ändern.')
+        return splitter
 
     def _message(self, ctx, source, *values):
         ctx['message'] = source, values
@@ -290,6 +320,7 @@ class AncestryAnalysisPanel(QObject):
             ctx = self._context(kind)
             if valid and ctx['state'] == 'new':
                 self._ensure_summary(kind)
+        self._refresh_circle_inbreeding()
 
     def _busy(self, kind, busy):
         page = self.pages[kind]
@@ -320,6 +351,7 @@ class AncestryAnalysisPanel(QObject):
             self._task_context = None
 
     def shutdown(self):
+        self._inbreeding.shutdown()
         self.cancel(silent=True)
         for task in tuple(self._tasks):
             task.cancel()
@@ -488,6 +520,28 @@ class AncestryAnalysisPanel(QObject):
         value = item.data(0, Qt.UserRole) if item else None
         expected = str if ctx['kind'] == 'implex' else RelatedPartnership if ctx['kind'] == 'partners' else AncestryCircle
         ctx['action'].setEnabled(isinstance(value, expected))
+        if ctx['kind'] == 'circles':
+            self._refresh_circle_inbreeding()
+
+    def _refresh_circle_inbreeding(self, *_):
+        page = self.pages['circles']
+        ctx = page['contexts'].get((self.start, self.limit)) if self._kind() == 'circles' else None
+        if ctx is None:
+            self._inbreeding.request(self.doc, ())
+            return
+        showing_graph = ctx['stack'].currentIndex() == 1
+        if showing_graph:
+            layout = self.graph_cache.get(ctx['graph_key'])
+            people = tuple(node.xref for node in layout[0].nodes) if layout else ()
+            browser = ctx['graph_coefficients']
+        else:
+            item = ctx['tree'].currentItem()
+            circle = item.data(0, Qt.UserRole) if item else None
+            people = tuple(dict.fromkeys((*circle.pair, *(pid for path in circle.paths for pid in path),
+                                          *circle.ancestors))) if isinstance(circle, AncestryCircle) else ()
+            browser = ctx['circle_coefficients']
+        self._inbreeding.request(self.doc, people)
+        self._inbreeding.render_graph_list(browser, self.doc, people)
 
     def _person_item(self, item):
         pid = item.data(0, Qt.UserRole)
@@ -608,7 +662,7 @@ class AncestryAnalysisPanel(QObject):
         self._save_graph_state(ctx)
         layout, geometry = self.graph_cache[key]
         try:
-            viewer = self.preview_factory(layout, geometry, ctx['graphic'], True)
+            viewer = self.preview_factory(layout, geometry, ctx['graphic_layout'].parentWidget(), True)
         except Exception as exc:
             self._message(ctx, 'Grafik konnte nicht erstellt werden: {0}', str(exc))
             return False
@@ -619,7 +673,10 @@ class AncestryAnalysisPanel(QObject):
         ctx['viewer'], ctx['graph_key'] = viewer, key
         ctx['graphic_layout'].addWidget(viewer, 1)
         ctx['graph_title'].setText(title)
+        already_showing_graph = ctx['stack'].currentIndex() == 1
         ctx['stack'].setCurrentIndex(1)
+        if ctx['kind'] == 'circles' and already_showing_graph:
+            self._refresh_circle_inbreeding()
         if key in ctx['graph_states']:
             transform, center = ctx['graph_states'][key]
             QTimer.singleShot(0, lambda: (viewer.view.setTransform(transform), viewer.view.centerOn(center)))

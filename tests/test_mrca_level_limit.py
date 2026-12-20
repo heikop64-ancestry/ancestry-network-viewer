@@ -56,8 +56,9 @@ def test_ui_limit_only_enabled_for_global_view_and_changes_navigation_and_counts
     assert not w.kinship_level_limit_combo.isEnabled()
     w.kinship_all_checkbox.setChecked(True)
     assert w.kinship_level_limit_combo.isEnabled()
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 2'
     w.kinship_level_limit_combo.setCurrentIndex(w.kinship_level_limit_combo.findData(1))
+    w.kinship_older_button.click()
     assert w.kinship_connection_counter.text() == 'Verbindung 1 von 1'
     assert not w.kinship_older_button.isEnabled()
     assert len(w._kinship_catalog_cache[('a', 'b', 'c')]) == 2
@@ -68,6 +69,7 @@ def test_ui_limit_only_enabled_for_global_view_and_changes_navigation_and_counts
     assert len(entries) == 1 and entries[0].starts == ('a', 'b', 'c')
     assert 'Weg zur Startperson c:' not in w.start_person_info.toPlainText()
     w.kinship_level_limit_combo.setCurrentIndex(w.kinship_level_limit_combo.findData(None))
+    w.kinship_older_button.click()
     assert len(w._selected_kinship_connections(('a', 'b', 'c'))) == 2
     w.kinship_level_limit_combo.setCurrentIndex(w.kinship_level_limit_combo.findData(1))
     w.kinship_all_checkbox.setChecked(False)

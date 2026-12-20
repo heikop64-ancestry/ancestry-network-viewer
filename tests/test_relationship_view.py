@@ -84,10 +84,12 @@ def test_comparison_only_filters_the_list_and_survives_language_switch(window):
     mrca = (w.mrca_enabled, w.mrca_mode, w.mrca_only_common_to_all)
     w._project_dirty = False
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
+    w.kinship_older_button.click()
     text = w.start_person_info.toPlainText()
     assert 'b →' in text and 'c →' not in text and 'e →' not in text
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_matrix_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert w.kinship_compare_combo.isEnabled()
     text = w.start_person_info.toPlainText()
     assert 'Gemeinsames Elternpaar:\nX\nY' in text
@@ -151,6 +153,7 @@ def test_equivalent_groups_and_duplicate_names_are_distinct(window):
     assert '[c]' in w.kinship_compare_combo.itemText(w.kinship_compare_combo.findData('c'))
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert w.start_person_info.toPlainText().count('Gemeinsames Elternpaar:') == 1
     w.kinship_equivalent_checkbox.setChecked(True)
     assert w.start_person_info.toPlainText().count('Gemeinsames Elternpaar:') == 2

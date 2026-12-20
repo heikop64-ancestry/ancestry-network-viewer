@@ -107,6 +107,7 @@ def test_normal_calculate_matches_detail_graph_then_adds_spouses(window, monkeyp
     w.kinship_matrix_checkbox.setChecked(True)
     w.kinship_older_button.click()
     w.kinship_older_button.click()
+    w.kinship_older_button.click()
     entry = w._current_kinship_adoption_candidate()
     assert entry and {'D', 'E'} <= {pid for path in entry.paths for pid in path}
     w.mrca_adopt_button.click()
@@ -140,6 +141,7 @@ def test_all_start_paths_adopt_even_if_comparison_filters_visible_branches(windo
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
+    w.kinship_older_button.click()
     entry = w._current_kinship_adoption_candidate()
     assert len(entry.starts) == 3
     w.mrca_adopt_button.click()
@@ -155,6 +157,7 @@ def test_pair_adoption_restricts_starts_and_undo_restores_original_selection(win
     w.show_kinship_path.setChecked(True)
     assert not w.mrca_adopt_button.isEnabled()  # two different displayed pairs
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
+    w.kinship_older_button.click()
     assert w.mrca_adopt_button.isEnabled()
     before = w._capture_network_rule_state()
     w.mrca_adopt_button.click()
@@ -170,6 +173,7 @@ def test_save_load_exact_pin_and_undo_and_reject_changed_source(window):
     w._apply_document(doc, None, ['a', 'b'])
     before = w._capture_network_rule_state()
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     w.mrca_adopt_button.click()
     pin = w.mrca_selected_connection
     saved = {}
@@ -195,6 +199,7 @@ def test_changed_start_set_releases_pin_but_view_changes_do_not(window):
     w._apply_document(global_document(), None, ['a', 'b', 'c'])
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     w.mrca_adopt_button.click()
     pin = w.mrca_selected_connection
     w.selected_list.setCurrentRow(1)
@@ -212,6 +217,7 @@ def test_batch_requires_explicit_choice_and_graph_click_selects_whole_entry(wind
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert not w.mrca_adopt_button.isEnabled()
     assert len(w._selected_kinship_connections(w.selected_ids)) == 2
     url = graph_url(w, ('a',))
@@ -246,6 +252,7 @@ def test_missing_second_parent_and_malformed_undo_are_safe(window):
     doc = alternate_document()
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     w.mrca_adopt_button.click()
     pin = w.mrca_selected_connection
     changed = deepcopy(doc)
@@ -266,6 +273,7 @@ def test_language_and_help_cover_adoption_without_translating_data(window):
     doc.people['P'].name = 'Gemeinsame Vorfahren'  # GEDCOM value must stay unchanged
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     w.mrca_adopt_button.click()
     pin = w.mrca_selected_connection
     w._set_language('en', persist=False)

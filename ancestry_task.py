@@ -136,7 +136,10 @@ class AncestryTask(QObject):
                     except (ValueError, OSError, AttributeError):
                         self._error = tr('Analyseprozess wurde unerwartet beendet (Code {0}).', code)
                     if self._error == 'MemoryError':
-                        self._error = tr('Für die Verbindungssuche war nicht genügend Arbeitsspeicher verfügbar. Bitte die vollständige Verbindungsmatrix ausschalten.')
+                        if self.request['kind'] == 'inbreeding':
+                            self._error = tr('Für die Berechnung der Inzuchtkoeffizienten war nicht genügend Arbeitsspeicher verfügbar.')
+                        else:
+                            self._error = tr('Für die Verbindungssuche war nicht genügend Arbeitsspeicher verfügbar. Bitte die vollständige Verbindungsmatrix ausschalten.')
                 else:
                     self._error = tr('Analyseprozess wurde unerwartet beendet (Code {0}).', code)
             except Exception as exc:

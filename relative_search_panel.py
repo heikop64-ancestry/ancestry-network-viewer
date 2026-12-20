@@ -15,6 +15,7 @@ from clipboard_export import copy_browser
 from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
     MAX_GENERATION, RelativeSearchSettings, relationship_steps)
 from i18n import tr, language
+from inbreeding_display import CHECKBOX, TOOLTIP, InbreedingDisplay
 from layout_process import LayoutCalculationDialog
 from search_filters import birth_year, name_parts
 
@@ -82,6 +83,7 @@ class RelativeSearchPanel(QWidget):
         self._token = 0
         self._hits = None
         self._dna_ready = False
+        self._inbreeding = InbreedingDisplay(self)
         self._viewer = None
         self._current_graph = None
         self._graph_cache = {}
@@ -132,6 +134,9 @@ class RelativeSearchPanel(QWidget):
         grid.addWidget(self.sort_label, 3, 0)
         grid.addWidget(self.sort_order, 3, 1)
         grid.addWidget(self.calculate_dna, 3, 2, 1, 2)
+        self.show_inbreeding = QCheckBox()
+        self.show_inbreeding.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        grid.addWidget(self.show_inbreeding, 4, 2, 1, 2)
         grid.setColumnStretch(1,1)
         grid.setColumnStretch(3,1)
         actions = QHBoxLayout()
@@ -165,6 +170,8 @@ class RelativeSearchPanel(QWidget):
         toolbar.addWidget(self.back_button)
         toolbar.addWidget(self.large_button)
         self.graph_layout.addLayout(toolbar)
+        self._graph_inbreeding = self._inbreeding.graph_list()
+        self.graph_layout.addWidget(self._graph_inbreeding)
         self.stack.addWidget(self.graph_page)
         tabs.addTab(self,tr('Verwandtensuche'))
         self.kind.currentIndexChanged.connect(self._kind_changed)
@@ -174,6 +181,9 @@ class RelativeSearchPanel(QWidget):
         self.both.toggled.connect(self._query_changed)
         self.sort_order.currentIndexChanged.connect(self._render_results)
         self.calculate_dna.toggled.connect(self._dna_changed)
+        self.show_inbreeding.toggled.connect(self._refresh_inbreeding)
+        self._inbreeding.changed.connect(self._refresh_inbreeding)
+        self.stack.currentChanged.connect(self._refresh_inbreeding)
         self.calculate_button.clicked.connect(self.calculate)
         self.cancel_button.clicked.connect(self.cancel)
         self.retranslate()
@@ -225,6 +235,7 @@ class RelativeSearchPanel(QWidget):
             with QSignalBlocker(self.sort_order):
                 self.sort_order.setCurrentIndex(self.sort_order.findData('degree'))
         self.calculate_dna.setEnabled(valid and self._task is None)
+        self.show_inbreeding.setEnabled(valid)
         self.degree_label.setText(tr('von Grad:') if active_range else tr('Grad:'))
         if self.until.currentData() < self.degree.currentData():
             blocker = QSignalBlocker(self.until)
@@ -253,6 +264,7 @@ class RelativeSearchPanel(QWidget):
         self.results.clear()
         self._set_message('Suchauswahl geändert. Bitte Berechnen drücken.')
         self._controls()
+        self._refresh_inbreeding()
 
     def _set_message(self, source, *args):
         self._message = source,args
@@ -285,7 +297,7 @@ class RelativeSearchPanel(QWidget):
     def _show_hits(self, hits, dna_ready):
         self._hits = tuple(hits)
         self._dna_ready = dna_ready
-        self._render_results()
+        self._refresh_inbreeding()
 
     def _run_search(self, request, message, receive):
         token = self._token
@@ -318,10 +330,28 @@ class RelativeSearchPanel(QWidget):
         self._controls()
 
     def shutdown(self):
+        self._inbreeding.shutdown()
         self.cancel(silent=True)
         for task in tuple(self._tasks):
             task.cancel()
             task.process.waitForFinished(1000)
+
+    def _refresh_inbreeding(self, *_):
+        shown = self.show_inbreeding.isChecked() and self.doc is not None
+        graph_people = ()
+        people = ()
+        if shown and self.start in self.doc.people:
+            people = (self.start, *(hit.person_xref for hit in self._hits or ()))
+            if self.stack.currentIndex() == 1 and self._current_graph is not None:
+                graph_people = tuple(node.xref for node in self._current_graph[0].nodes)
+        self._inbreeding.request(self.doc, (*people, *graph_people))
+        self._inbreeding.render_graph_list(self._graph_inbreeding, self.doc, graph_people)
+        caption = tr('Bezugsperson: {0}', analysis_person_label(self.doc, self.start)) if (
+            self.doc is not None and self.start in self.doc.people) else tr('Startperson auswählen')
+        if people:
+            caption += ' · ' + self._inbreeding.caption(self.start)
+        self.start_label.setText(caption)
+        self._render_results()
 
     def _render_results(self, *_):
         if self._hits is None:
@@ -354,6 +384,8 @@ class RelativeSearchPanel(QWidget):
             relatedness = grouped[pid][0][1].dna_relatedness
             if self.calculate_dna.isChecked() and relatedness is not None:
                 rows.append(html.escape(_dna_caption(relatedness)))
+            if self.show_inbreeding.isChecked():
+                rows.append(html.escape(self._inbreeding.caption(pid)))
             for index,hit in sorted(grouped[pid], key=lambda item: item[1].degree):
                 term=_term(hit.up,hit.down,self.doc.people[pid].sex.upper())
                 rows.append('<u>'+html.escape(term)+'</u> · '
@@ -405,7 +437,10 @@ class RelativeSearchPanel(QWidget):
         self._current_graph=(layout,geometry)
         viewer.view.person_clicked.connect(lambda pid:self.person_details(pid,self.graph_page))
         self.graph_layout.addWidget(viewer,1)
+        already_showing_graph = self.stack.currentIndex() == 1
         self.stack.setCurrentIndex(1)
+        if already_showing_graph:
+            self._refresh_inbreeding()
 
     def _large_graph(self):
         if self._current_graph is None: return
@@ -422,9 +457,6 @@ class RelativeSearchPanel(QWidget):
         description = tr('Verwandtensuche: Sucht im gesamten GEDCOM nach biologischen Verwandten der markierten Startperson. Generationsstufe und Verwandtschaftsgrad sind getrennt wählbar. Berechnung und Grafiken entstehen nur auf Klick; Netzwerkregeln bleiben unverändert.')
         self.tabs.setTabToolTip(self.tabs.indexOf(self),description)
         self.setToolTip(description)
-        valid=self.doc is not None and self.start in self.doc.people
-        self.start_label.setText(tr('Bezugsperson: {0}',analysis_person_label(self.doc,self.start))
-                                 if valid else tr('Startperson auswählen'))
         for index,(_,caption,_) in enumerate(RELATIONS):
             blocker=QSignalBlocker(self.kind)
             self.kind.setItemText(index,tr(caption))
@@ -435,6 +467,7 @@ class RelativeSearchPanel(QWidget):
         for widget,caption in ((self.kind_label,'Verwandtschaft:'),(self.generation_label,'Generationsstufe:'),
             (self.both,'Beide anzeigen'),(self.range,'Bereich'),(self.until_label,'bis Grad:'),
             (self.sort_label,'Sortierung nach:'),(self.calculate_dna,'DNA-Gleichheit berechnen'),
+            (self.show_inbreeding,CHECKBOX),
             (self.calculate_button,'Berechnen'),(self.cancel_button,'Abbrechen'),
             (self.back_button,'Zurück zur Trefferliste'),(self.large_button,'Große Ansicht')):
             widget.setText(tr(caption))
@@ -447,6 +480,7 @@ class RelativeSearchPanel(QWidget):
             (self.both,'Bezieht beide Geschlechter ein, etwa Opa und Oma oder Onkel und Tante. Personen mit unbekanntem Geschlecht werden nicht zugeordnet.'),
             (self.sort_order,'Sortiert die fertige Trefferliste. Bei mehreren Graden zählt der niedrigste. Geburtsjahre stehen aufsteigend, fehlende Jahre zuletzt nach Nachnamen. Berechnete DNA-Werte stehen absteigend.'),
             (self.calculate_dna,'Berechnet den erwarteten autosomalen Verwandtschaftskoeffizienten aus allen dokumentierten biologischen Linien. Der Wert kann von einem DNA-Test abweichen. Fehlende Eltern gelten als unverwandt.'),
+            (self.show_inbreeding,TOOLTIP),
             (self.calculate_button,'Startet die Suche erst auf Klick. Je Person und Grad wird ein passender biologischer Weg gespeichert; keine vollständige Verbindungsmatrix.'),
             (self.cancel_button,'Bricht die laufende Verwandtensuche ab. Eine erneute Berechnung kann anschließend gestartet werden.'),
             (self.results,'Jede Person erscheint einmal. Bei mehreren passenden Graden steht je Grad eine eigene Grafik zur Verfügung. Bloße gemeinsame obere Fortsetzungen zählen nicht zusätzlich.'),
@@ -457,5 +491,5 @@ class RelativeSearchPanel(QWidget):
         for widget,source in tooltips: widget.setToolTip(tr(source))
         self._generation_items()
         self._controls()
-        if self._hits is not None: self._render_results()
-        else: self.status.setText(tr(self._message[0],*self._message[1]))
+        self._refresh_inbreeding()
+        if self._hits is None: self.status.setText(tr(self._message[0],*self._message[1]))

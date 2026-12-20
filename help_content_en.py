@@ -52,9 +52,9 @@ Labels such as <b>MRCA−3A</b> and <b>MRCA−3B</b> distinguish paths at the sa
 The same ancestor couple can be reached through several family branches; each path remains
 selectable. Common parents with identical lower branches are grouped as one connection.
 Connection 4 of 13 shows the position.</p>
-<p><b>Overview</b> opens position 0 and lists the relationship degrees.
-Click a degree to jump to that specific connection. From the first connection,
-<b>Previous</b> returns to the overview.</p>
+<p><b>Show connection</b> starts with the overview at position 0. Click a degree to
+jump to that connection, or use <b>Next</b> to open connection 1. Click <b>Overview</b>
+to return at any time.</p>
 <p><b>Complete connection matrix</b> is off by default. Each ancestor group is represented
 by its shortest valid path. <b>Max. kinship degree</b> starts at All and <b>Max. paths per
 degree</b> at 3. This is an underlying cousin-degree filter, not a generation-depth
@@ -569,8 +569,8 @@ are traversed together. A pair without a path at that position shows a message i
 repeating an earlier connection. Counts within each section belong to that pair.
 With MRCA of all starting people, the catalogue still belongs to the entire selection,
 independently of the comparison filter.</p>
-<p>Checkbox and language changes do not affect calculation rules. A new file or project
-starts at the first connection. Navigation, labels and the checkbox are disabled without
+<p>Checkbox and language changes do not affect calculation rules. Turning on Show connection
+or opening a new file starts navigation at the overview at position 0. Navigation, labels and the checkbox are disabled without
 Show connection. A 2-pixel line separates combined paths and a 4-pixel line separates pairs.</p>
 <p>Each connecting person gets a separate line with names and known life years. A known baptism
 year is marked baptised if no birth year exists. Unknown years are not invented. Stars adapt to
@@ -929,6 +929,31 @@ _COPY_HELP = "\n<h2>Copying analysis results to the clipboard</h2>\n<p>Every tab
 EASY_EN += _COPY_HELP
 COMPLEX_EN += _COPY_HELP
 
+_INBREEDING_EASY_EN = """
+<h3>Inbreeding coefficient</h3>
+<p>Select a loop in Marriage loops to see the coefficients of its members
+below the list. Drag the divider to adjust the height of this pane.
+In Relationships and Relative search, turn on <b>Show inbreeding
+coefficient</b>. Embedded diagrams display the numbers in a separate list.</p>
+<p>In <b>Person search → Individuals</b>, the <b>F</b> button beside
+<b>Only people with notes</b> starts a background calculation for the entire GEDCOM file.
+When it finishes, the sortable <b>Inbreeding coeff.</b> column appears at the far right.
+Search filters control which results are displayed.</p>
+<p>The value describes shared ancestry between the person's biological parents.
+It uses the entire loaded pedigree. For example, a child of parents who are
+first cousins through a single line has an expected coefficient of 6.25%.</p>
+"""
+EASY_EN += _INBREEDING_EASY_EN
+COMPLEX_EN += _INBREEDING_EASY_EN + """
+<p>The coefficient is half the additive autosomal relationship coefficient of the
+two parents. It accounts for all recorded biological paths, including older links
+outside the display limits. A value of 0.00% indicates that the recorded parental
+lines show no shared ancestry. The coefficient is unavailable without two
+unambiguous biological parents. A positive estimate based on unambiguous lines
+is marked as partial when older parent records conflict. The DNA relatedness
+value in Relative search compares the reference person directly with each match.</p>
+"""
+
 _LARGE_SEARCH_HELP = '<h2>Many starting people and limited screen height</h2>\n<p>For large search spaces the reduced relationship view finds the shortest independent connections directly,\nwithout storing every combination of individual ancestry paths first. Degree and path filters still apply.\nCommon upper parent continuations do not create extra connections.</p>\n<p>The complete connection matrix can grow extremely large for many starting people. Search spaces exceeding\n500,000 theoretically possible path combinations are rejected with an explanatory message; the reduced view\nremains available. A partial matrix is never presented as complete. Turning the matrix off restarts the reduced\nsearch. Background searches remain cancellable.</p>\n<p>If the left search and relationship area does not fit the window, scrollbars make it accessible.\nSplitters and search collapse/enlarge controls remain available.</p>'
 EASY_EN += _LARGE_SEARCH_HELP
 COMPLEX_EN += _LARGE_SEARCH_HELP
@@ -938,6 +963,17 @@ EASY_EN += _RELATIONSHIP_MAX_HELP
 COMPLEX_EN += _RELATIONSHIP_MAX_HELP
 
 _NOTE_PLACE_SEARCH_HELP = '<h2>Search notes and places</h2><p>In Person search, <b>Notes</b> searches personal note text, including linked GEDCOM notes. <b>Place</b> searches birth and death places and other personal event places, including baptism, burial and residence. A text fragment is sufficient; matching is case-insensitive. Both fields are AND-combined with all other populated search fields. “Only people with notes” remains available as an additional filter. Resetting search fields clears these fields too. Changing the interface language preserves search terms.</p>'
+_NOTE_PLACE_SEARCH_HELP += """
+<h3>Search alternatives and wildcards</h3>
+<p>Separate alternatives within any search field with <b>OR</b>, for example
+<code>Westermann OR Haumann</code>. Each completed field must match at least one
+alternative. <b>%</b> matches zero or more characters. The pattern
+<code>gro%e%Herrent%ey</code> matches Große Herrenthey and Grosse-Herrentey.
+The year-of-birth field also supports expressions such as <code>18% OR 190%</code>.</p>
+<p>A pattern containing % applies to the whole field value. Add % at the beginning
+or end to allow characters before or after a match. The Place field checks each
+recorded place separately.</p>
+"""
 EASY_EN += _NOTE_PLACE_SEARCH_HELP
 COMPLEX_EN += _NOTE_PLACE_SEARCH_HELP
 

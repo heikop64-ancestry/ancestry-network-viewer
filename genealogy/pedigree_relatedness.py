@@ -1,7 +1,7 @@
 """Expected autosomal additive relationship from documented parentage."""
 from collections import defaultdict
 from dataclasses import dataclass
-from graphlib import TopologicalSorter
+from graphlib import CycleError, TopologicalSorter
 
 from .relationships import biological_parent_edges
 
@@ -21,13 +21,38 @@ def pedigree_relatedness(document, start, targets):
     targets = tuple(dict.fromkeys(targets))
     if not targets:
         return {}
+    position, parents, ambiguous = _ancestry(document, (start, *targets))
+    coefficient = _relationship_calculator(parents)
+    return {
+        target: PedigreeRelatedness(coefficient(position[start], position[target]),
+                                    start in ambiguous or target in ambiguous)
+        for target in targets
+    }
+
+
+def pedigree_inbreeding(document, people):
+    """Return each person's parental kinship, with None for indeterminate parents."""
+    people = tuple(dict.fromkeys(people))
+    if not people:
+        return {}
+    position, parents, ambiguous = _ancestry(document, people, skip_cycles=True)
+    coefficient = _relationship_calculator(parents)
+    values = {}
+    for pid in people:
+        indices = parents[position[pid]] if pid in position and pid in document.people else ()
+        values[pid] = (PedigreeRelatedness(0.5 * coefficient(*indices), pid in ambiguous)
+                       if len(indices) == 2 else None)
+    return values
+
+
+def _ancestry(document, people, *, skip_cycles=False):
     parent_roles = defaultdict(lambda: defaultdict(set))
     for edge in biological_parent_edges(document):
         parent_roles[edge.child_xref][edge.parent_role].add(edge.parent_xref)
 
     ancestry = {}
     ambiguous = set()
-    pending = [start, *targets]
+    pending = list(people)
     while pending:
         person = pending.pop()
         if person in ancestry:
@@ -45,13 +70,25 @@ def pedigree_relatedness(document, start, targets):
 
     position = {}
     parent_indices = []
-    for person in TopologicalSorter(ancestry).static_order():
-        parents = ancestry[person]
-        if any(parent in ambiguous for parent in parents):
-            ambiguous.add(person)
-        position[person] = len(parent_indices)
-        parent_indices.append(tuple(sorted((position[parent] for parent in parents), reverse=True)))
+    sorter = TopologicalSorter(ancestry)
+    try:
+        sorter.prepare()
+    except CycleError:
+        if not skip_cycles:
+            raise
+    while sorter.is_active():
+        ready = sorter.get_ready()
+        for person in ready:
+            parents = ancestry[person]
+            if any(parent in ambiguous for parent in parents):
+                ambiguous.add(person)
+            position[person] = len(parent_indices)
+            parent_indices.append(tuple(sorted((position[parent] for parent in parents), reverse=True)))
+        sorter.done(*ready)
+    return position, parent_indices, ambiguous
 
+
+def _relationship_calculator(parent_indices):
     coefficients = {}
 
     def coefficient(first, second):
@@ -77,8 +114,4 @@ def pedigree_relatedness(document, start, targets):
                 stack.pop()
         return coefficients[requested]
 
-    return {
-        target: PedigreeRelatedness(coefficient(position[start], position[target]),
-                                    start in ambiguous or target in ambiguous)
-        for target in targets
-    }
+    return coefficient

@@ -18,6 +18,7 @@ def test_actual_unequal_path_depth_instead_of_relative_level_or_shortest_route(w
     w.kinship_matrix_checkbox.setChecked(True)
     w.kinship_older_button.click()
     w.kinship_older_button.click()
+    w.kinship_older_button.click()
     entry = w._current_kinship_adoption_candidate()
     assert [len(path) - 1 for path in entry.paths] == [3, 4]
     assert entry.offset == 2  # MRCA−2 is not the required limit −4
@@ -57,6 +58,7 @@ def test_all_start_hint_counts_hidden_longest_branch(window):
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
+    w.kinship_older_button.click()
     entry = w._current_kinship_adoption_candidate()
     depths = {start: len(path) - 1 for start, path in zip(entry.starts, entry.paths)}
     assert depths == {'a': 3, 'b': 3, 'c': 4}
@@ -70,6 +72,7 @@ def test_combined_level_has_individual_hints_and_no_hint_without_connection(wind
     w._apply_document(relatives_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     entries = w._selected_kinship_connections(('a', 'b'))
     assert len(entries) == 2
     assert w.start_person_info.toPlainText().count('Pfadtiefe −2') == 2
@@ -95,6 +98,7 @@ def test_hint_and_documentation_are_bilingual(window):
     w = window
     w._apply_document(alternate_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
     before = w._capture_network_rule_state()
     w._set_language('en', persist=False)
     text = w.start_person_info.toPlainText()

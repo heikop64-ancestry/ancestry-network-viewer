@@ -91,6 +91,7 @@ def test_view_renders_stored_paths_and_degrees_in_both_directions(window):
     w._apply_document(alternate_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_matrix_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert w.kinship_connection_counter.text() == 'Verbindung 1 von 3'
     w.kinship_older_button.click()
     text = w.start_person_info.toPlainText()
@@ -156,15 +157,15 @@ def test_view_limits_are_display_only_and_matrix_restores_their_previous_values(
     assert not w.kinship_matrix_checkbox.isChecked()
     assert w.kinship_degree_combo.currentData() is None
     assert w.kinship_paths_combo.currentData() == 3
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 3'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 3'
     w.kinship_paths_combo.setCurrentIndex(w.kinship_paths_combo.findData(1))
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 1'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 1'
     w.kinship_matrix_checkbox.setChecked(True)
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 4'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 4'
     assert not w.kinship_paths_combo.isEnabled() and not w.kinship_degree_combo.isEnabled()
     w.kinship_matrix_checkbox.setChecked(False)
     assert w.kinship_paths_combo.currentData() == 1
-    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 1'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 1'
     assert (w.start_rules, w.selected_ids, doc) == before
     w._set_language('en', persist=False)
     assert w.kinship_matrix_checkbox.text() == 'Complete connection matrix'
@@ -184,6 +185,7 @@ def test_degree_limit_distinguishes_hidden_connections_from_no_relationship(wind
     assert 'Keine Verbindung innerhalb der Ansichtsgrenzen' in w.start_person_info.toPlainText()
     assert not w.kinship_older_button.isEnabled()
     w.kinship_matrix_checkbox.setChecked(True)
+    w.kinship_older_button.click()
     assert w._selected_kinship_connections(('a', 'b'))
 
 

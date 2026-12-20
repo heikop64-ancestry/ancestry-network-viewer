@@ -10,6 +10,7 @@ from i18n import tr
 
 from collections import defaultdict
 from dataclasses import replace
+from functools import cache
 from itertools import count, groupby
 import heapq
 import json
@@ -180,12 +181,93 @@ def _family_generation_ranks(layout: LayoutInput):
     return (integer_ranks, tuple(diagnostics), set(cycle_nodes))
 
 
+class _RoutingGuard(tuple):
+    """A reserved track whose ends are not visible bends or endpoints."""
+
+
+def _point_near_line(point, left, top, right, bottom, distance_squared):
+    dx = max(left - point.x, point.x - right, 0.0)
+    dy = max(top - point.y, point.y - bottom, 0.0)
+    return dx * dx + dy * dy < distance_squared
+
+
+def _route_step_is_clear(first, second, reserved, spacing, owner, *, raster_step=False):
+    """Keep actual ends clear of foreign lines and allow crossings in their interiors."""
+    if spacing <= 0:
+        return True
+    left, right = sorted((first.x, second.x))
+    top, bottom = sorted((first.y, second.y))
+    vertical = right - left < 0.02
+    # Routes are serialized to thousandths of a point.
+    distance_squared = max(0.0, spacing - 0.002) ** 2
+    for line in nearby_lines(reserved, first, second, spacing):
+        other_owner, a, b = line
+        if (other_owner == owner
+                or a.x < left - spacing and b.x < left - spacing
+                or a.x > right + spacing and b.x > right + spacing
+                or a.y < top - spacing and b.y < top - spacing
+                or a.y > bottom + spacing and b.y > bottom + spacing):
+            continue
+        other_left, other_right = sorted((a.x, b.x))
+        other_top, other_bottom = sorted((a.y, b.y))
+        if vertical == (other_right - other_left < 0.02):
+            if vertical:
+                separation = abs(first.x - a.x)
+                overlap = min(bottom, other_bottom) - max(top, other_top)
+            else:
+                separation = abs(first.y - a.y)
+                overlap = min(right, other_right) - max(left, other_left)
+            if (overlap > 0.5 and separation < spacing - 0.1
+                    or raster_step and not isinstance(line, _RoutingGuard)
+                    and overlap > 0 and separation < spacing - 0.002):
+                return False
+        if isinstance(line, _RoutingGuard):
+            continue
+        if (_point_near_line(a, left, top, right, bottom, distance_squared)
+                or _point_near_line(b, left, top, right, bottom, distance_squared)):
+            return False
+        if not raster_step and any(
+                _point_near_line(point, other_left, other_top, other_right,
+                                 other_bottom, distance_squared)
+                for point in (first, second)):
+            return False
+    return True
+
+
+def _route_segments(points):
+    """Merge straight continuations so a split on a rail is not a bend."""
+    if not points:
+        return
+    start = previous = points[0]
+    for end in points[1:]:
+        if end == previous:
+            continue
+        if start != previous and not (
+                abs(start.x - previous.x) < 0.002 and abs(previous.x - end.x) < 0.002
+                and (previous.y - start.y) * (end.y - previous.y) > 0
+                or abs(start.y - previous.y) < 0.002 and abs(previous.y - end.y) < 0.002
+                and (previous.x - start.x) * (end.x - previous.x) > 0):
+            yield start, previous
+            start = previous
+        previous = end
+    if start != previous:
+        yield start, previous
+
+
+def _route_lines_are_clear(points, reserved, spacing, owner):
+    return all(_route_step_is_clear(first, second, reserved, spacing, owner)
+               for first, second in _route_segments(points))
+
+
 def _family_route_down(start, end, rects, ignored, clearance,
                        reserved=(), parallel_spacing=8.0, owner=None,
                        preferred_channels=(), max_channels=48,
                        max_approach_lanes=None):
     """Route a child branch from its couple node without ever going upward."""
     if end.y < start.y - 0.05:
+        return ()
+    if not all(_route_step_is_clear(point, point, reserved, parallel_spacing, owner)
+               for point in (start, end)):
         return ()
     ignored = set(ignored)
     obstacles = []
@@ -299,28 +381,7 @@ def _family_route_down(start, end, rects, ignored, clearance,
                                  LayoutPoint(channel, approach_y), approach, end))
                 if not all(clear(a, b) for a, b in zip(path, path[1:])):
                     continue
-                collision = False
-                for first, second in zip(path, path[1:]):
-                    vertical = abs(first.x - second.x) < 0.02
-                    for route_owner, old_first, old_second in nearby_lines(
-                            reserved, first, second, parallel_spacing):
-                        if route_owner == owner:
-                            continue
-                        old_vertical = abs(old_first.x - old_second.x) < 0.02
-                        if vertical != old_vertical:
-                            continue
-                        if vertical:
-                            separation = abs(first.x - old_first.x)
-                            overlap = min(max(first.y, second.y), max(old_first.y, old_second.y)) - max(min(first.y, second.y), min(old_first.y, old_second.y))
-                        else:
-                            separation = abs(first.y - old_first.y)
-                            overlap = min(max(first.x, second.x), max(old_first.x, old_second.x)) - max(min(first.x, second.x), min(old_first.x, old_second.x))
-                        if overlap > 0.5 and separation < parallel_spacing - 0.1:
-                            collision = True
-                            break
-                    if collision:
-                        break
-                if not collision:
+                if _route_lines_are_clear(path, reserved, parallel_spacing, owner):
                     return path
 
     if max_channels is not None:
@@ -361,8 +422,6 @@ def _family_route_down(start, end, rects, ignored, clearance,
             x_values.update((round(first.x - step, 3),
                              round(first.x + step, 3)))
     x_values.update((round(left_bound, 3), round(right_bound, 3)))
-    xs = sorted(x for x in x_values if left_bound - 0.01 <= x <= right_bound + 0.01)
-
     y_values = {round(start.y, 3), round(end.y, 3), round(release_y, 3),
                 round(base_approach_y, 3)}
     y = release_y
@@ -372,48 +431,38 @@ def _family_route_down(start, end, rects, ignored, clearance,
     for rect in local_rects:
         y_values.update((round(rect.y - clearance - 0.3, 3),
                          round(rect.y + rect.height + clearance + 0.3, 3)))
-    for route_owner, first, second in reserved:
-        if route_owner == owner or abs(first.y - second.y) >= 0.02:
+    for line in lines_in_bounds(reserved, (
+            route_left - step, start.y - step, route_right + step, end.y + step)):
+        route_owner, first, second = line
+        if (route_owner == owner
+                or max(first.x, second.x) < route_left - step
+                or min(first.x, second.x) > route_right + step
+                or max(first.y, second.y) < start.y - step
+                or min(first.y, second.y) > end.y + step):
             continue
-        if max(min(first.x, second.x), route_left - step) < min(
-                max(first.x, second.x), route_right + step):
-            y_values.update((round(first.y - step, 3),
-                             round(first.y + step, 3)))
+        if abs(first.y - second.y) < 0.02:
+            y_values.update((round(first.y - step, 3), round(first.y + step, 3)))
+            if not isinstance(line, _RoutingGuard):
+                x_values.update(round(point.x + offset, 3) for point in (first, second)
+                                for offset in (-step, step))
+        elif not isinstance(line, _RoutingGuard):
+            y_values.update(round(point.y + offset, 3) for point in (first, second)
+                            for offset in (-step, step))
+    xs = sorted(x for x in x_values if left_bound - 0.01 <= x <= right_bound + 0.01)
     ys = sorted(y for y in y_values if start.y - 0.01 <= y <= end.y + 0.01)
     x_index = {value: index for index, value in enumerate(xs)}
     y_index = {value: index for index, value in enumerate(ys)}
     source = (x_index[round(start.x, 3)], y_index[round(start.y, 3)])
     destination = (x_index[round(end.x, 3)], y_index[round(end.y, 3)])
 
-    edge_clear_cache = {}
-
+    @cache
     def segment_is_clear(first, second):
-        cache_key = (round(first.x, 3), round(first.y, 3),
-                     round(second.x, 3), round(second.y, 3))
-        if cache_key in edge_clear_cache:
-            return edge_clear_cache[cache_key]
-        vertical = abs(first.x - second.x) < 0.02
-        if not clear(first, second):
-            edge_clear_cache[cache_key] = False
-            return False
-        for route_owner, old_first, old_second in nearby_lines(
-                reserved, first, second, parallel_spacing):
-            if route_owner == owner:
-                continue
-            old_vertical = abs(old_first.x - old_second.x) < 0.02
-            if vertical != old_vertical:
-                continue
-            if vertical:
-                separation = abs(first.x - old_first.x)
-                overlap = min(max(first.y, second.y), max(old_first.y, old_second.y)) - max(min(first.y, second.y), min(old_first.y, old_second.y))
-            else:
-                separation = abs(first.y - old_first.y)
-                overlap = min(max(first.x, second.x), max(old_first.x, old_second.x)) - max(min(first.x, second.x), min(old_first.x, old_second.x))
-            if overlap > 0.5 and separation < parallel_spacing - 0.1:
-                edge_clear_cache[cache_key] = False
-                return False
-        edge_clear_cache[cache_key] = True
-        return True
+        return clear(first, second) and _route_step_is_clear(
+            first, second, reserved, parallel_spacing, owner, raster_step=True)
+
+    @cache
+    def bend_is_clear(point):
+        return _route_step_is_clear(point, point, reserved, parallel_spacing, owner)
 
     # State includes the previous axis so turns can be penalized without
     # sacrificing route validity. Horizontal movement starts only after the
@@ -444,6 +493,8 @@ def _family_route_down(start, end, rects, ignored, clearance,
             if ix + 1 < len(xs):
                 neighbors.append((ix + 1, iy, "h"))
         for next_x, next_y, next_axis in neighbors:
+            if axis != next_axis and not bend_is_clear(point):
+                continue
             next_point = LayoutPoint(xs[next_x], ys[next_y])
             if not segment_is_clear(point, next_point):
                 continue
@@ -508,22 +559,7 @@ def _valid_family_path(points, rects, ignored, clearance, reserved,
             elif horizontal:
                 if top + 0.02 < first.y < bottom - 0.02 and max(min(first.x, second.x), left) < min(max(first.x, second.x), right):
                     return False
-        for route_owner, old_first, old_second in nearby_lines(
-                reserved, first, second, parallel_spacing):
-            if route_owner == owner:
-                continue
-            old_vertical = abs(old_first.x - old_second.x) < 0.02
-            if vertical != old_vertical:
-                continue
-            if vertical:
-                separation = abs(first.x - old_first.x)
-                overlap = min(max(first.y, second.y), max(old_first.y, old_second.y)) - max(min(first.y, second.y), min(old_first.y, old_second.y))
-            else:
-                separation = abs(first.y - old_first.y)
-                overlap = min(max(first.x, second.x), max(old_first.x, old_second.x)) - max(min(first.x, second.x), min(old_first.x, old_second.x))
-            if overlap > 0.5 and separation < parallel_spacing - 0.1:
-                return False
-    return True
+    return _route_lines_are_clear(points, reserved, parallel_spacing, owner)
 
 
 def _reflect_child_route_down(points, start, end, rects, ignored, clearance,
@@ -646,31 +682,12 @@ def _simple_orthogonal_link(start, end, rects, ignored, clearance,
             candidates.append((start, LayoutPoint(x, start.y),
                                LayoutPoint(x, end.y), end))
 
-    def lane_clear(points):
-        for first, second in zip(points, points[1:]):
-            vertical = abs(first.x - second.x) < 0.05
-            for old_owner, old_first, old_second in nearby_lines(reserved, first, second, spacing):
-                if old_owner == owner:
-                    continue
-                old_vertical = abs(old_first.x - old_second.x) < 0.05
-                if vertical != old_vertical:
-                    continue
-                if vertical:
-                    separation = abs(first.x - old_first.x)
-                    overlap = min(max(first.y, second.y), max(old_first.y, old_second.y)) - max(min(first.y, second.y), min(old_first.y, old_second.y))
-                else:
-                    separation = abs(first.y - old_first.y)
-                    overlap = min(max(first.x, second.x), max(old_first.x, old_second.x)) - max(min(first.x, second.x), min(old_first.x, old_second.x))
-                if overlap > 0.5 and separation < spacing - 0.1:
-                    return False
-        return True
-
     valid = []
     for raw in candidates:
         points = tuple(point for index, point in enumerate(raw)
                        if index == 0 or point != raw[index - 1])
         if (all(clear(first, second) for first, second in zip(points, points[1:]))
-                and lane_clear(points)):
+                and _route_lines_are_clear(points, reserved, spacing, owner)):
             valid.append(points)
     return min(valid, key=lambda points: sum(
         abs(second.x - first.x) + abs(second.y - first.y)
@@ -700,6 +717,9 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
         start, end = end, start
         direct_left, direct_right = sorted((start.x, end.x))
         direct_top, direct_bottom = start.y, end.y
+    if not all(_route_step_is_clear(point, point, reserved, spacing, owner)
+               for point in (start, end)):
+        return ()
     baseline = start.y
     local_rects = {
         xref: rect for xref, rect in boxes_in_bounds(rects, (
@@ -725,9 +745,10 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
     if bottom <= baseline + 0.02:
         return ()
     local_reserved = [
-        (route_owner, first, second)
-        for route_owner, first, second in lines_in_bounds(reserved, (
+        line
+        for line in lines_in_bounds(reserved, (
             left - step, baseline - step, right + step, bottom + step))
+        for route_owner, first, second in (line,)
         if route_owner != owner
         and max(min(first.x, second.x), left - step)
         <= min(max(first.x, second.x), right + step)
@@ -741,13 +762,20 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
                    round(rect.x + rect.width + clearance + 0.3, 3)))
         ys.update((round(rect.y - clearance - 0.3, 3),
                    round(rect.y + rect.height + clearance + 0.3, 3)))
-    for route_owner, first, second in local_reserved:
+    for line in local_reserved:
+        _, first, second = line
         if abs(first.x - second.x) < 0.02:
             if top - step <= max(first.y, second.y) and min(first.y, second.y) <= bottom + step:
                 xs.update((round(first.x - step, 3), round(first.x + step, 3)))
+            if not isinstance(line, _RoutingGuard):
+                ys.update(round(point.y + offset, 3) for point in (first, second)
+                          for offset in (-step, step))
         elif abs(first.y - second.y) < 0.02:
             if left - step <= max(first.x, second.x) and min(first.x, second.x) <= right + step:
                 ys.update((round(first.y - step, 3), round(first.y + step, 3)))
+            if not isinstance(line, _RoutingGuard):
+                xs.update(round(point.x + offset, 3) for point in (first, second)
+                          for offset in (-step, step))
     xs = sorted(x for x in xs if left - 0.01 <= x <= right + 0.01)
     ys = sorted(y for y in ys if baseline - 0.01 <= y <= bottom + 0.01)
     x_index = {value: index for index, value in enumerate(xs)}
@@ -755,14 +783,10 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
     source = (x_index[round(start.x, 3)], y_index[round(start.y, 3)])
     destination = (x_index[round(end.x, 3)], y_index[round(end.y, 3)])
 
-    clear_cache = {}
-    local_line_set = set(local_reserved) if isinstance(reserved, IndexedLines) else None
+    search_lines = IndexedLines(local_reserved) if isinstance(reserved, IndexedLines) else local_reserved
 
+    @cache
     def clear(first, second):
-        cache_key = (round(first.x, 3), round(first.y, 3),
-                     round(second.x, 3), round(second.y, 3))
-        if cache_key in clear_cache:
-            return clear_cache[cache_key]
         vertical = abs(first.x - second.x) < 0.02
         candidates = (rect for xref, rect in nearby_boxes(rects, first, second, clearance)
                       if xref in local_rects) if isinstance(rects, IndexedBoxes) else local_rects.values()
@@ -773,33 +797,16 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
                 if (rect_left + 0.02 < first.x < rect_right - 0.02
                         and max(min(first.y, second.y), rect_top)
                         < min(max(first.y, second.y), rect_bottom)):
-                    clear_cache[cache_key] = False
                     return False
             elif (rect_top + 0.02 < first.y < rect_bottom - 0.02
                   and max(min(first.x, second.x), rect_left)
                   < min(max(first.x, second.x), rect_right)):
-                clear_cache[cache_key] = False
                 return False
-        candidates = local_reserved if local_line_set is None else (
-            line for line in nearby_lines(reserved, first, second, spacing) if line in local_line_set
-        )
-        for route_owner, old_first, old_second in candidates:
-            old_vertical = abs(old_first.x - old_second.x) < 0.02
-            if old_vertical != vertical:
-                continue
-            if vertical:
-                separation = abs(first.x - old_first.x)
-                overlap = (min(max(first.y, second.y), max(old_first.y, old_second.y))
-                           - max(min(first.y, second.y), min(old_first.y, old_second.y)))
-            else:
-                separation = abs(first.y - old_first.y)
-                overlap = (min(max(first.x, second.x), max(old_first.x, old_second.x))
-                           - max(min(first.x, second.x), min(old_first.x, old_second.x)))
-            if overlap > 0.5 and separation < spacing - 0.1:
-                clear_cache[cache_key] = False
-                return False
-        clear_cache[cache_key] = True
-        return True
+        return _route_step_is_clear(first, second, search_lines, spacing, owner, raster_step=True)
+
+    @cache
+    def bend_is_clear(point):
+        return _route_step_is_clear(point, point, search_lines, spacing, owner)
 
     source_state = (source[0], source[1], "v")
     queue = [(abs(start.x - end.x) + abs(start.y - end.y), 0.0, source_state)]
@@ -825,6 +832,8 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
         if iy > 0:
             neighbors.append((ix, iy - 1, "v"))
         for nx, ny, next_axis in neighbors:
+            if axis != next_axis and not bend_is_clear(current):
+                continue
             following = LayoutPoint(xs[nx], ys[ny])
             if not clear(current, following):
                 continue
@@ -859,7 +868,9 @@ def _family_route_any_direction(start, end, rects, ignored, clearance,
                 simplified.pop(-2)
             else:
                 break
-    return tuple(simplified)
+    if _route_lines_are_clear(simplified, reserved, spacing, owner):
+        return tuple(simplified)
+    return ()
 
 
 def _insert_partner_anchor(points, desired):
@@ -910,7 +921,8 @@ def _path_self_crosses(points):
 
 def _lower_partner_bus(left_rect, right_rect, preferred_hub, rects, ignored,
                        clearance, reserved, spacing, owner,
-                       max_lane_y=float("inf"), bottom_ports=None):
+                       max_lane_y=float("inf"), bottom_ports=None, *,
+                       children=(), junction_radius=2.2):
     """Connect non-adjacent partners from below both boxes on one family bus."""
     step = max(1.0, spacing)
     bottom_ports = bottom_ports or {}
@@ -973,7 +985,14 @@ def _lower_partner_bus(left_rect, right_rect, preferred_hub, rects, ignored,
                             candidate, rects, ignored, clearance, reserved,
                             spacing, owner, require_down=False)):
                     continue
-                return candidate, LayoutPoint(hub_x, lane_y)
+                hub = LayoutPoint(hub_x, lane_y)
+                if children:
+                    hub = _family_exit_on_partner_line(
+                        hub, candidate, ignored, children, rects, clearance,
+                        reserved, spacing, owner, junction_radius)
+                    if hub is None:
+                        continue
+                return candidate, hub
     return (), None
 
 
@@ -997,11 +1016,14 @@ def _free_parent_bottom_x(rect, clearance, spacing, reserved, owner):
     while offset < rect.width / 2.0 - inset:
         candidates.extend((center - offset, center + offset))
         offset += step
+    bottom = rect.y + rect.height
     for x in candidates:
         if not rect.x + inset <= x <= rect.x + rect.width - inset:
             continue
+        point = LayoutPoint(x, bottom)
+        if not _route_step_is_clear(point, point, reserved, spacing, owner):
+            continue
         blocked = False
-        bottom = rect.y + rect.height
         for route_owner, first, second in lines_in_bounds(reserved, (
                 x - spacing, bottom - 0.5, x + spacing, bottom + clearance)):
             if route_owner == owner or abs(first.x - second.x) >= 0.02:
@@ -1206,7 +1228,6 @@ def _separate_child_approach(points, start, end, rects, ignored, clearance,
                             < min(max(first.y, second.y), rect.y + rect.height + clearance)):
                         valid = False
                         break
-                vertical = True
             elif abs(first.y - second.y) < 0.05:
                 for xref, rect in nearby_boxes(rects, first, second, clearance):
                     if xref in ignored:
@@ -1216,30 +1237,12 @@ def _separate_child_approach(points, start, end, rects, ignored, clearance,
                             < min(max(first.x, second.x), rect.x + rect.width + clearance)):
                         valid = False
                         break
-                vertical = False
             else:
                 valid = False
                 break
             if not valid:
                 break
-            for old_owner, old_first, old_second in nearby_lines(reserved, first, second, spacing):
-                if old_owner == owner:
-                    continue
-                old_vertical = abs(old_first.x - old_second.x) < 0.05
-                if old_vertical != vertical:
-                    continue
-                if vertical:
-                    separation = abs(first.x - old_first.x)
-                    overlap = min(max(first.y, second.y), max(old_first.y, old_second.y)) - max(min(first.y, second.y), min(old_first.y, old_second.y))
-                else:
-                    separation = abs(first.y - old_first.y)
-                    overlap = min(max(first.x, second.x), max(old_first.x, old_second.x)) - max(min(first.x, second.x), min(old_first.x, old_second.x))
-                if overlap > 0.5 and separation < spacing - 0.1:
-                    valid = False
-                    break
-            if not valid:
-                break
-        if valid:
+        if valid and _route_lines_are_clear(candidate, reserved, spacing, owner):
             return candidate
     return tuple(points)
 
@@ -1803,26 +1806,21 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
             _partners_are_adjacent(left_rect, right_rect, rects, set(pair))
             and abs(left_port.y - right_port.y) < 0.1
         )
-        if (adjacent_same_row and not pair_children_visible
-        ):
+        if adjacent_same_row and not pair_children_visible:
             direct = (left_port, right_port)
             if _valid_family_path(
                     direct, rects, set(pair), opts.vertical_object_clearance,
                     reserved_segments, opts.parallel_line_spacing, pair):
                 partner_path = direct
-            else:
-                # If another person or route lies between the partners, both
-                # partner exits must leave from their lower box edges. A side
-                # exit is reserved for a clear, directly adjacent couple.
-                route_start = LayoutPoint(left_rect.x + left_rect.width / 2.0,
-                                          left_rect.y + left_rect.height)
-                route_end = LayoutPoint(right_rect.x + right_rect.width / 2.0,
-                                        right_rect.y + right_rect.height)
-        else:
-            route_start = LayoutPoint(left_rect.x + left_rect.width / 2.0,
-                                      left_rect.y + left_rect.height)
-            route_end = LayoutPoint(right_rect.x + right_rect.width / 2.0,
-                                    right_rect.y + right_rect.height)
+        if not partner_path:
+            # A side exit is reserved for a clear, directly adjacent couple.
+            spacing = opts.parallel_line_spacing
+            clearance = opts.vertical_object_clearance
+            route_start, route_end = (
+                LayoutPoint(_free_parent_bottom_x(rect, clearance, spacing, reserved_segments, pair),
+                            rect.y + rect.height)
+                for rect in (left_rect, right_rect)
+            )
         if not partner_path and route_start.y > route_end.y:
             route_start, route_end = route_end, route_start
 
@@ -1850,6 +1848,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
                 left_rect, right_rect, hub, rects, set(pair),
                 opts.vertical_object_clearance, reserved_segments,
                 opts.parallel_line_spacing, pair, max_lane_y, bottom_ports,
+                children=children, junction_radius=opts.junction_point_diameter / 2.0,
             )
             if partner_path:
                 hub = lower_hub
@@ -1894,6 +1893,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
                 left_rect, right_rect, hub, rects, set(pair),
                 opts.vertical_object_clearance, reserved_segments,
                 opts.parallel_line_spacing, pair, max_lane_y, bottom_ports,
+                children=children, junction_radius=opts.junction_point_diameter / 2.0,
             )
             if partner_path:
                 hub = lower_hub
@@ -1944,7 +1944,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
         hub_points[node_id] = anchor
         couple_anchors[pair] = anchor
         reserved_segments.extend((pair, first, second)
-                                 for first, second in zip(partner_path, partner_path[1:]))
+                                 for first, second in _route_segments(partner_path))
         for edge in pair_edges:
             routes_by_edge[edge.edge_id] = partner_path
         if children_by_pair.get(pair):
@@ -1988,6 +1988,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
                     left_rect, right_rect, old_anchor, rects, set(pair),
                     opts.vertical_object_clearance, reserved_segments,
                     opts.parallel_line_spacing, pair, max_lane_y, bottom_ports,
+                    children=children, junction_radius=opts.junction_point_diameter / 2.0,
                 )
                 candidate_exit = None
                 if candidate_path:
@@ -2016,7 +2017,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
                         routes_by_edge[edge.edge_id] = partner_path
                     reserved_segments.extend(
                         (pair, first, second)
-                        for first, second in zip(partner_path, partner_path[1:])
+                        for first, second in _route_segments(partner_path)
                     )
                 else:
                     partner_path, anchor = old_path, old_anchor
@@ -2042,18 +2043,19 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
                     default=selected_hub.y,
                 )
                 release_y = row_bottom + opts.vertical_object_clearance + 0.3
-                reserved_segments.append((
+                reserved_segments.append(_RoutingGuard((
                     pair, selected_hub,
                     LayoutPoint(selected_hub.x, release_y),
-                ))
+                )))
                 # Protect the marked hub against lines routed later, in both
                 # axes. These are collision reservations, not rendered edges.
                 radius = opts.junction_point_diameter / 2.0 + 1.7
+                reserved_segments.append((pair, selected_hub, selected_hub))
                 reserved_segments.extend((
-                    (pair, LayoutPoint(selected_hub.x - radius, selected_hub.y),
-                     LayoutPoint(selected_hub.x + radius, selected_hub.y)),
-                    (pair, LayoutPoint(selected_hub.x, selected_hub.y - radius),
-                     LayoutPoint(selected_hub.x, selected_hub.y + radius)),
+                    _RoutingGuard((pair, LayoutPoint(selected_hub.x - radius, selected_hub.y),
+                                   LayoutPoint(selected_hub.x + radius, selected_hub.y))),
+                    _RoutingGuard((pair, LayoutPoint(selected_hub.x, selected_hub.y - radius),
+                                   LayoutPoint(selected_hub.x, selected_hub.y + radius))),
                 ))
     def child_route_priority(item):
         (pair, child), _draw_id = item
@@ -2241,6 +2243,27 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
     if opts.adjacent_extra_partners and not (graphviz_fallback_count or partner_route_fallback_count):
         rects = dict(rects)
         _place_adjacent_extra_partners(layout, rects, routes_by_edge, gap_x, max_x - min_x)
+    if opts.parallel_line_spacing > 0 and not (graphviz_fallback_count or partner_route_fallback_count):
+        # Snapping and joining legs also change the final geometry. Verify
+        # visible tracks without any of the temporary routing guards.
+        final_lines = IndexedLines()
+        family_paths = defaultdict(set)
+        for pair, edges in partner_by_pair.items():
+            family_paths[pair].update(routes_by_edge[edge.edge_id] for edge in edges)
+        for pair, children in pair_children.items():
+            family_paths[pair].update(routes_by_edge[edge.edge_id]
+                                      for edges in children.values() for edge in edges)
+        for key, edges in single_families.items():
+            family_paths[("single", key)].update(routes_by_edge[edge.edge_id] for edge in edges)
+        for owner, paths in family_paths.items():
+            if any(not _route_lines_are_clear(path, final_lines, opts.parallel_line_spacing, owner)
+                   for path in paths):
+                graphviz_fallback_count += 1
+                route_fallback_details.append(tr(
+                    'Linienabstand an einem Knick oder Ende der Familie {0}', repr(owner)))
+                break
+            final_lines.extend((owner, first, second) for path in paths
+                               for first, second in _route_segments(path))
     edge_by_id = {edge.edge_id: edge for edge in layout.edges}
     routes = tuple(LayoutRoute(edge.edge_id, routes_by_edge.get(edge.edge_id, ()))
                    for edge in layout.edges)

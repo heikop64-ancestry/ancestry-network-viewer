@@ -140,6 +140,70 @@ def test_spatial_lookup_preserves_clearance_near_cell_boundary_and_on_long_track
         ) is expected
 
 
+@pytest.mark.parametrize("indexed", [False, True])
+def test_unrelated_bends_cannot_look_like_a_shared_horizontal_rail(indexed):
+    p = LayoutPoint
+    old_path = (p(100, 20), p(100, 100), p(0, 100))
+    child_path = (p(173, 60), p(173, 100), p(103, 100), p(103, 112.3))
+    tracks = [("other", first, second) for first, second in zip(old_path, old_path[1:])]
+    if indexed:
+        tracks = IndexedLines(tracks)
+    assert not family_grid._valid_family_path(child_path, {}, (), 12, tracks, 8, "child")
+    assert family_grid._valid_family_path(child_path, {}, (), 12, tracks, 8, "other")
+    assert family_grid._valid_family_path(child_path, {}, (), 12, tracks, 0, "child")
+    rects = {"child": LayoutRect(83, 112.3, 40, 52)}
+    route = family_grid._route_to_child(
+        child_path[0], "child", rects, {"child"}, LayoutOptions(), tracks, "child")
+    assert route and route != child_path
+    assert family_grid._valid_family_path(route, {}, (), 12, tracks, 8, "child")
+    assert all(family_grid._route_step_is_clear(point, point, tracks, 8, "child")
+               for point in route)
+
+
+@pytest.mark.parametrize("indexed", [False, True])
+def test_right_angle_crossing_needs_room_from_the_ends_and_bends(indexed):
+    p = LayoutPoint
+    tracks = [
+        ("other", p(0, 20), p(100, 20)),
+        ("remote", p(0, 28), p(12, 28)),  # Adds y=20 to the search grid.
+    ]
+    if indexed:
+        tracks = IndexedLines(tracks)
+    split_through_crossing = (p(50, 0), p(50, 20), p(50, 45))
+    assert family_grid._valid_family_path(
+        split_through_crossing, {}, (), 12, tracks, 8, "child")
+    assert not family_grid._valid_family_path(
+        (p(50, 0), p(50, 24), p(80, 24)), {}, (), 12, tracks, 8, "child")
+    assert not family_grid._valid_family_path(
+        (p(98, 0), p(98, 45)), {}, (), 12, tracks, 8, "child")
+    assert family_grid._valid_family_path(
+        (p(92, 0), p(92, 45)), {}, (), 12, tracks, 8, "child")
+    # Force the visibility-grid search. Its internal vertices can lie on
+    # the crossing, while only its actual bends and path ends are checked.
+    route = family_grid._family_route_any_direction(
+        p(50, 0), p(50, 45), {}, (), 12, tracks, 8, "child")
+    assert route == (p(50, 0), p(50, 45))
+
+
+def test_partner_bus_tries_another_lane_if_the_first_has_no_clear_child_exit():
+    p = LayoutPoint
+    left = LayoutRect(0, 0, 40, 40)
+    right = LayoutRect(160, 0, 40, 40)
+    rects = {"left": left, "right": right, "child": LayoutRect(80, 170, 40, 52)}
+    foreign = [("other", p(-100, 64.3), p(300, 64.3))]
+    args = (left, right, p(100, 52.3), rects, {"left", "right"}, 12, foreign, 8, "pair")
+    first_path, first_hub = family_grid._lower_partner_bus(*args)
+    assert first_path and first_hub.y == pytest.approx(52.3)
+    assert family_grid._family_exit_on_partner_line(
+        first_hub, first_path, {"left", "right"}, {"child"}, rects, 12, foreign, 8, "pair"
+    ) is None
+    path, hub = family_grid._lower_partner_bus(*args, children=("child",))
+    assert path and hub.y >= 72.3
+    assert family_grid._family_exit_on_partner_line(
+        hub, path, {"left", "right"}, {"child"}, rects, 12, foreign, 8, "pair"
+    ) == hub
+
+
 @pytest.fixture
 def wide_sibling_placement(monkeypatch):
     """Simulate a wide Graphviz placement while keeping the real router."""

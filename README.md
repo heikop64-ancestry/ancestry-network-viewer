@@ -287,3 +287,13 @@ proportionally onto one vector PDF page with a maximum side of 14,400 points.
   junction sizes, and multiline print titles.
 - Sibling rules can include partners of siblings’ descendants and add biological
   children based on a parent birth-year threshold.
+
+## Linienabstände und Geschwisterlinien / Routing clearance and sibling branches
+
+Der parallele Linienabstand gilt zwischen verschiedenen Familien auch an
+Knickpunkten und Linienenden. Mit **Gültig auch für Geschwisterlinien** kann
+**Ehepartner einblenden** das Gen.-Limit auf ausgewählte Geschwisterzweige anwenden.
+
+Parallel line spacing now also applies to bends and endpoints between families.
+Under **Show partners**, **Also apply to sibling branches** extends the
+generation limit to selected sibling branches.

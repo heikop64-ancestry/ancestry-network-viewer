@@ -182,6 +182,9 @@ shared by everyone, also enable <b>MRCA of all starting people</b> in the left v
 <p><b>Show partners</b> adds recorded partners of suitable ancestors already in the selection.
 Its generation limit decides whose partners to add; it does not add more ancestor generations.
 <b>Only for people with ancestors enabled</b> limits this to the normal ancestor selection.</p>
+<p><b>Also apply to sibling branches</b> applies the same limit to selected siblings
+and their descendants. With −1, partners can be added for people in the parents'
+generation and younger generations, such as cousins in the starting person's generation.</p>
 <p><b>Own partners</b> separately adds partners of the starting people. A recorded partnership
 is sufficient; a marriage event is not required. <b>Dashed unmarried partnerships</b> optionally
 changes how couples without a marriage event are drawn.</p>
@@ -401,6 +404,12 @@ existing people are added; their own partners are not recursively expanded.</p>
 <p>Only for people with ancestors enabled restricts eligible ancestors to the normal individual
 selection. Own partners adds starting people's partners independently of this restriction and
 the generation limit. A family record with two partners is sufficient; a MARR event is not required.</p>
+<p><b>Also apply to sibling branches</b> extends <b>Show partners</b> to previously
+selected biological sibling branches. The limit refers to the generation of the person
+whose partner is added. A child of a sibling at level −2 is at level −1 and qualifies
+at a limit of −1. With <b>Only for people with ancestors enabled</b>, the ancestor
+from which the branch splits must be included by the individual ancestor rule.
+Selected own siblings also qualify. Partners included by other rules remain visible.</p>
 <p>Dashed unmarried partnerships treats the absence of a marriage event as a display property.
 It does not establish a historical fact about marital status.</p>
 <h2 id="kinship">10. Relationship information and connection lists</h2>
@@ -578,6 +587,9 @@ metadata and are not displayed as GEDCOM life data.</p>
 <p>Graphics → Spacing… configures object clearance, parallel line spacing and generation gaps.
 Dense regions may need extra routing space automatically. Unresolved routing produces an error.
 A spacing value does not guarantee a particular drawing size.</p>
+<p>Between different families, the parallel line spacing also applies from bends
+and endpoints to the other line. Right-angle crossings remain possible with
+enough clearance from these points.</p>
 <p>Fast attempt starts with limited searches; if a compliant result cannot be verified, the
 full engine takes the same person selection. Place additional partners directly alongside
 where possible checks free neighbour positions for extra partners without further visible

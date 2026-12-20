@@ -11,6 +11,7 @@ from gedcom.model import GedcomDocument
 from .exclusions import excluded_person_xrefs
 from .siblings import PartnerEdge
 from .relationships import ParentEdge, biological_ancestors
+from .start_rules import calculate_descendants
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class SpouseSettings:
     include_own: bool = False
     only_selected_ancestors: bool = False
     generation_limit: int | str = "all"
+    include_sibling_lines: bool = False
 
     def __post_init__(self):
         if self.generation_limit != "all" and self.generation_limit not in range(-1, -16, -1):
@@ -35,14 +37,39 @@ class SpouseResult:
     ancestor_generations: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
+def _sibling_line_targets(document, selected, visible, partnered, generation_limit,
+                          active_ancestors):
+    """Use only the displayed biological paths down from selected siblings."""
+    edges = [edge for edge in selected.parent_edges
+             if edge.parent_xref in visible and edge.child_xref in visible]
+    targets = set()
+    for sibling, sources in selected.provenance.items():
+        generation = max(
+            (source.ancestor_generation for source in sources
+             if source.selection_range == "own" or active_ancestors is None
+             or source.ancestor_xref in active_ancestors),
+            default=None,
+        )
+        if generation is None or sibling not in visible:
+            continue
+        branch = calculate_descendants(document, sibling, True, parent_edges=edges)
+        targets.update(person for person, depth in branch.generations.items()
+                       if person in partnered
+                       and (generation_limit == "all" or generation + depth >= generation_limit))
+    targets.discard(selected.start_xref)
+    return targets
+
+
 def calculate_ancestor_spouses(document, calculation, settings, ancestor_depths=None,
-                               visible_people=None):
+                               visible_people=None, *, siblings=None):
     """Add partners only for eligible people in the result before partner expansion.
 
     Ancestry supplies generation and scope information for filtering. It never
     contributes additional ancestor people or paths to the displayed result.
     """
     visible = set(calculation.people if visible_people is None else visible_people)
+    if visible_people is None and siblings is not None:
+        visible.update(siblings.people)
     roots = set(calculation.start_results) & visible if settings.include_own else set()
     ancestor_generations = {}
     ancestor_depths = ancestor_depths or {}
@@ -64,6 +91,15 @@ def calculate_ancestor_spouses(document, calculation, settings, ancestor_depths=
                        and pid in partnered and pid in visible}
             roots.update(targets)
             ancestor_generations[start] = {pid: graph.generations[pid] for pid in targets}
+        if settings.include_sibling_lines and siblings is not None:
+            for start, selected in siblings.start_results.items():
+                active_ancestors = None
+                if settings.only_selected_ancestors:
+                    traversal = calculation.start_results[start].traversals.get("ancestors")
+                    active_ancestors = traversal.generations if traversal else {}
+                roots.update(_sibling_line_targets(
+                    document, selected, visible, partnered, settings.generation_limit,
+                    active_ancestors))
     result = calculate_spouses(document, roots)
     result.ancestor_generations = ancestor_generations
     return result

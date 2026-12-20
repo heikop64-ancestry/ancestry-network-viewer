@@ -1698,7 +1698,7 @@ class LayoutSpacingDialog(QDialog):
         self.parallel_spacing.setSuffix(" pt")
         self.parallel_spacing.setValue(options.parallel_line_spacing)
         self.parallel_spacing.setToolTip(
-            tr('Mindestabstand unabhängiger paralleler Linien; gemeinsame Familienäste bleiben gebündelt.')
+            tr('Mindestabstand für parallele Linien verschiedener Familien und für deren Knicke und Linienenden. Rechtwinklige Kreuzungen bleiben mit genügend Abstand zu Knicken und Enden möglich.')
         )
         form.addRow(tr('Abstand paralleler Linien:'), self.parallel_spacing)
         self.vertical_gap = QDoubleSpinBox()
@@ -1936,7 +1936,7 @@ class CalculationWorker(QRunnable):
                     visible_people.update(mrca.people)
                 spouse_result = calculate_ancestor_spouses(
                     self.document, result, self.spouse_settings, sibling_ancestor_depths,
-                    visible_people=visible_people)
+                    visible_people=visible_people, siblings=siblings)
             if self.sibling_settings.always_children_from_year is not None:
                 extra_visible = {}
                 for start, base in result.start_results.items():
@@ -2032,6 +2032,9 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
         tr('Ehepartner von Vorfahren: {0}', f"{(tr('an') if always_show_spouses else tr('aus'))}"),
         (tr('Eigene Ehepartner={0}, nur aktivierte Vorfahren={1}, Gen.-Limit={2}', f"{(tr('an') if spouse_settings.include_own else tr('aus'))}", f"{(tr('an') if spouse_settings.only_selected_ancestors else tr('aus'))}", f'{spouse_settings.generation_limit}')
          if spouse_settings else ""),
+        tr('Partnerregel gilt auch für Geschwisterlinien: {0}',
+           tr('an') if spouse_settings and spouse_settings.enabled
+           and spouse_settings.include_sibling_lines else tr('aus')),
     ))
     if mrca_settings and mrca_settings.selected_connection:
         pin = mrca_settings.selected_connection
@@ -3078,7 +3081,11 @@ class MainWindow(QMainWindow):
         self.spouse_selected_ancestors_checkbox = QCheckBox(tr('Nur für Personen mit aktivierten Vorfahren'))
         self.spouse_selected_ancestors_checkbox.setToolTip(
             tr('Berücksichtigt je Startperson nur Vorfahren aus ihrer aktivierten Vorfahrenregel.'))
-        for checkbox in (self.own_spouses_checkbox, self.spouse_selected_ancestors_checkbox):
+        self.spouse_sibling_lines_checkbox = QCheckBox(tr('Gültig auch für Geschwisterlinien'))
+        self.spouse_sibling_lines_checkbox.setToolTip(tr(
+            'Ergänzt Partner bereits ausgewählter Geschwister und ihrer Nachfahren. Das Gen.-Limit gilt für die Generation der Person relativ zur Startperson. −1 umfasst die Elternebene und jüngere Generationen.'))
+        for checkbox in (self.spouse_sibling_lines_checkbox, self.own_spouses_checkbox,
+                         self.spouse_selected_ancestors_checkbox):
             checkbox.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             checkbox.toggled.connect(self._always_show_spouses_changed)
             spouse_layout.addRow(checkbox)
@@ -3231,6 +3238,7 @@ class MainWindow(QMainWindow):
         self.mrca_only_common_checkbox.setEnabled(
             has_mrca_pair and self.mrca_enabled_checkbox.isChecked()
         )
+        self.spouse_sibling_lines_checkbox.setEnabled(self.always_show_spouses_checkbox.isChecked())
         self.calculate_button.setEnabled(
             loaded and bool(self.selected_ids) and not self._calculation_in_progress
         )
@@ -3881,6 +3889,7 @@ class MainWindow(QMainWindow):
             (self.always_show_spouses_checkbox, self.spouse_settings.enabled),
             (self.own_spouses_checkbox, self.spouse_settings.include_own),
             (self.spouse_selected_ancestors_checkbox, self.spouse_settings.only_selected_ancestors),
+            (self.spouse_sibling_lines_checkbox, self.spouse_settings.include_sibling_lines),
         )
         combos = (
             (self.mrca_mode_combo, self.mrca_mode),
@@ -4161,13 +4170,15 @@ class MainWindow(QMainWindow):
                 bool(raw_spouses.get("enabled", legacy_spouses)),
                 bool(raw_spouses.get("include_own", legacy_spouses)),
                 bool(raw_spouses.get("only_selected_ancestors", False)),
-                raw_spouses.get("generation_limit", "all"))
+                raw_spouses.get("generation_limit", "all"),
+                include_sibling_lines=bool(raw_spouses.get("include_sibling_lines", False)))
         except ValueError:
             self.spouse_settings = SpouseSettings()
         for control, value in (
                 (self.always_show_spouses_checkbox, self.spouse_settings.enabled),
                 (self.own_spouses_checkbox, self.spouse_settings.include_own),
-                (self.spouse_selected_ancestors_checkbox, self.spouse_settings.only_selected_ancestors)):
+                (self.spouse_selected_ancestors_checkbox, self.spouse_settings.only_selected_ancestors),
+                (self.spouse_sibling_lines_checkbox, self.spouse_settings.include_sibling_lines)):
             control.blockSignals(True)
             control.setChecked(value)
             control.blockSignals(False)
@@ -4428,11 +4439,13 @@ class MainWindow(QMainWindow):
 
     def _always_show_spouses_changed(self, *_):
         self.always_show_spouses = self.always_show_spouses_checkbox.isChecked()
+        self.spouse_sibling_lines_checkbox.setEnabled(self.always_show_spouses)
         self.spouse_settings = SpouseSettings(
             self.always_show_spouses,
             self.own_spouses_checkbox.isChecked(),
             self.spouse_selected_ancestors_checkbox.isChecked(),
-            self.spouse_limit_combo.currentData())
+            self.spouse_limit_combo.currentData(),
+            include_sibling_lines=self.spouse_sibling_lines_checkbox.isChecked())
         self._mark_project_dirty()
 
     def _unmarried_dashed_changed(self, enabled):
@@ -4655,6 +4668,7 @@ class MainWindow(QMainWindow):
             "include_own": self.spouse_settings.include_own,
             "only_selected_ancestors": self.spouse_settings.only_selected_ancestors,
             "generation_limit": self.spouse_settings.generation_limit,
+            "include_sibling_lines": self.spouse_settings.include_sibling_lines,
         }
         previous_global["family_grid_engine_migrated"] = True
         previous_global["layout"] = {

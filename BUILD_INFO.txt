@@ -12,3 +12,4 @@ Local correction test: large MRCA groups and relationship panel; 359 tests passe
 Update: notes and place search, bilingual help; 362 tests passed.
 Update 2026.12.18.6: sibling placement and large single-page PDF export.
 Update 2026.12.19.7: indexed routing, layout progress and deadlines, print controls, and sibling rules.
+Update 2026.12.20.8: bend and endpoint clearance and generation-limited partners on sibling branches.

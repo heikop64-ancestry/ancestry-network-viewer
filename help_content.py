@@ -224,6 +224,10 @@ Für einen gemeinsamen Zweig aller Startpersonen aktiviere dort ebenfalls
 <p><b>Ehepartner einblenden</b> ergänzt dokumentierte Partner von bereits ausgewählten
 Vorfahren. <b>Gen.-Limit −3</b> berücksichtigt dafür höchstens die ersten drei Generationen.
 Ein höheres Limit erschließt keine zusätzlichen Ahnenlinien.</p>
+<p><b>Gültig auch für Geschwisterlinien</b> wendet dasselbe Limit auf bereits
+ausgewählte Geschwister und deren Nachfahren an. Mit −1 werden Partner von Personen
+auf der Elternebene und in jüngeren Generationen ergänzt, etwa die Partner von
+Cousinen und Cousins auf der Ebene der Startperson.</p>
 <p><b>Eigene Ehepartner</b> ergänzt die Partner der Startpersonen separat.
 <b>Nur für Personen mit aktivierten Vorfahren</b> berücksichtigt für die übrige
 Partnerergänzung nur die aktivierten Ahnenlinien.
@@ -505,6 +509,14 @@ auf die normale individuelle Ahnenauswahl ein. Eigene Ehepartner ergänzt die
 Partner der Startpersonen unabhängig davon und vom Gen.-Limit.
 Ein dokumentierter Familieneintrag mit zwei Partnern genügt. Ein MARR-Eintrag
 ist für die Verbindung nicht erforderlich.</p>
+<p><b>Gültig auch für Geschwisterlinien</b> erweitert <b>Ehepartner einblenden</b>
+auf ausgewählte biologische Geschwisterzweige. Das Limit bezieht sich auf die
+Generation der Person, deren Partner ergänzt wird. Ein Kind eines Geschwisters
+auf Ebene −2 liegt auf Ebene −1 und kann daher bei Limit −1 berücksichtigt werden.
+Bei <b>Nur für Personen mit aktivierten Vorfahren</b> muss der zugehörige Vorfahr
+aus der individuellen Vorfahrenregel stammen. Eigene Geschwister zählen, wenn
+sie über die Geschwisterregeln ausgewählt wurden. Bereits durch andere Regeln
+ausgewählte Partner bleiben sichtbar.</p>
 <p>Unehelich gestrichelt behandelt das Fehlen eines Heiratseintrags als
 Darstellungseigenschaft. Daraus folgt keine gesicherte historische Aussage
 über den Familienstand.</p>
@@ -712,6 +724,9 @@ und werden nicht als GEDCOM-Lebensdaten ausgegeben.</p>
 Generationsabstände eingestellt. Dichte Bereiche können automatisch mehr
 Routingraum verlangen. Die Engine liefert bei nicht gelöstem Routing eine
 Fehlermeldung. Ein Abstandswert garantiert keine bestimmte Zeichnungsgröße.</p>
+<p>Der parallele Linienabstand gilt zwischen verschiedenen Familien auch von
+Knickpunkten und Linienenden zur jeweils anderen Linie. Rechtwinklige Kreuzungen
+mit genügend Abstand zu solchen Punkten sind weiterhin möglich.</p>
 <p>Schnellversuch verwendet zuerst begrenzte Suchräume. Kann er keine regelkonforme
 Darstellung bestätigen, übernimmt die vollständige Engine dieselbe Personenauswahl.
 Zusatzpartner möglichst direkt daneben platzieren prüft freie Nachbarplätze für

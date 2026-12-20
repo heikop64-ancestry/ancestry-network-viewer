@@ -4,13 +4,14 @@ No complete relationship matrix is enumerated. Shared upper continuations do
 not qualify: both branches must be disjoint below their common ancestor.
 """
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
 
 from i18n import tr
 from .exclusions import excluded_person_xrefs
 from .kinship import KinshipConnection
+from .pedigree_relatedness import PedigreeRelatedness, pedigree_relatedness
 from .relationships import biological_parent_edges
 
 MAX_DEGREE = 30
@@ -45,6 +46,7 @@ class RelativeSearchSettings:
     last_degree: int = 1
     generation: int = 0
     both: bool = False
+    calculate_dna: bool = False
 
     def __post_init__(self):
         if self.kind not in {r[0] for r in RELATIONS}:
@@ -59,7 +61,13 @@ def search_relatives(doc, start, settings):
     degrees = (1,) if settings.kind in DIRECT else range(settings.first_degree,settings.last_degree+1)
     generation = 0 if settings.kind in COUSINS else settings.generation
     targets = tuple((degree,*relationship_steps(settings.kind,degree,generation)) for degree in degrees)
-    return search_relationship_paths(doc,start,targets,('M','F') if settings.both else (sex,))
+    hits = search_relationship_paths(doc, start, targets, ('M', 'F') if settings.both else (sex,))
+    return with_pedigree_relatedness(doc, start, hits) if settings.calculate_dna else hits
+
+
+def with_pedigree_relatedness(doc, start, hits):
+    coefficients = pedigree_relatedness(doc, start, (hit.person_xref for hit in hits))
+    return tuple(replace(hit, dna_relatedness=coefficients[hit.person_xref]) for hit in hits)
 
 
 @dataclass(frozen=True)
@@ -69,6 +77,7 @@ class RelativeSearchHit:
     up: int
     down: int
     connection: KinshipConnection
+    dna_relatedness: PedigreeRelatedness | None = None
 
 
 class _Witnesses:

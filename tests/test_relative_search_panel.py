@@ -5,10 +5,12 @@ import time
 from PySide6.QtCore import QObject, Signal, QUrl
 from PySide6.QtTest import QTest
 
+from gedcom.model import Person
 import main
 import relative_search_panel as panel_module
 from genealogy.relative_search import RelativeSearchSettings, search_relatives
 from genealogy.layout_engine import layout_graph
+from genealogy.pedigree_relatedness import PedigreeRelatedness
 from test_relative_search import document
 from test_relationship_view import window
 
@@ -178,3 +180,89 @@ def test_no_matches_are_a_valid_result(window):
     p._render_results()
     assert p.status.text()=='Keine passenden Verwandten gefunden.'
     assert p.calculate_button.isEnabled()
+
+
+def test_sorting_uses_each_persons_lowest_degree_and_keeps_unknown_births_last(window):
+    doc, panel = setup(window)
+    sample = search_relatives(doc, 's', RelativeSearchSettings('cousin_m'))[0]
+    people = (
+        ('a', 'Carlos /Zeller/', '1980', (3, 1)),
+        ('b', 'Bella /Adler/', '', (2,)),
+        ('c', 'Anna /Meyer/', '1970', (3,)),
+        ('d', 'Dora /Bender/', 'BET 1920 AND 1930', (4,)),
+    )
+    hits = []
+    for pid, name, born, degrees in people:
+        doc.people[pid] = Person(pid, name=name, birth_date=born, sex='F')
+        hits.extend(replace(sample, person_xref=pid, degree=degree, up=degree+1, down=degree+1)
+                    for degree in degrees)
+    panel._hits = tuple(hits)
+    for key, names in (
+        ('degree', ('Carlos', 'Bella', 'Anna', 'Dora')),
+        ('surname', ('Bella', 'Dora', 'Anna', 'Carlos')),
+        ('given', ('Anna', 'Bella', 'Carlos', 'Dora')),
+        ('birth', ('Anna', 'Carlos', 'Bella', 'Dora')),
+    ):
+        panel.sort_order.setCurrentIndex(panel.sort_order.findData(key))
+        panel._render_results()
+        text = panel.results.toPlainText()
+        positions = [text.index(name) for name in names]
+        assert positions == sorted(positions)
+        assert text.count('Carlos') == 1
+        assert panel._task is None and panel._hits == tuple(hits)
+    html = panel.results.toHtml()
+    assert html.index('relative-graph:1') < html.index('relative-graph:0')
+
+
+def test_dna_can_be_added_to_existing_results_in_the_background(window):
+    doc, panel = setup(window)
+    hits = search_relatives(doc, 's', RelativeSearchSettings('cousin_m'))
+    panel._show_hits(hits, False)
+    dna_index = panel.sort_order.findData('dna')
+    assert not panel.sort_order.model().item(dna_index).isEnabled()
+    assert 'DNA-Verwandtschaft' not in panel.results.toPlainText()
+    panel.calculate_dna.setChecked(True)
+    assert panel._task is not None
+    assert panel._task.request['kind'] == 'relative_dna'
+    assert not panel.calculate_dna.isEnabled()
+    assert not panel.sort_order.model().item(dna_index).isEnabled()
+    deadline = time.monotonic() + 15
+    while panel._task is not None and time.monotonic() < deadline:
+        QTest.qWait(20)
+    assert panel._task is None and panel._dna_ready, panel.status.text()
+    assert panel.sort_order.model().item(dna_index).isEnabled()
+    assert 'DNA-Verwandtschaft (Stammbaum): 12,5 %' in panel.results.toPlainText()
+    assert panel._hits[0].connection == hits[0].connection
+    panel.calculate_dna.setChecked(False)
+    assert 'DNA-Verwandtschaft' not in panel.results.toPlainText()
+    panel.calculate_dna.setChecked(True)
+    assert panel._task is None
+    window._set_language('en', persist=False)
+    assert panel.calculate_dna.text() == 'Calculate DNA relatedness'
+    assert panel.sort_order.itemText(dna_index) == 'DNA relatedness'
+    assert 'DNA relatedness (pedigree): 12.5%' in panel.results.toPlainText()
+
+
+def test_dna_sort_uses_numeric_descending_order_and_resets_with_query(window):
+    doc, panel = setup(window)
+    sample = search_relatives(doc, 's', RelativeSearchSettings('cousin_m'))[0]
+    people = (
+        ('a', 'Anna /Zeller/', PedigreeRelatedness(0.03)),
+        ('b', 'Bella /Meyer/', PedigreeRelatedness(0.05, partial=True)),
+        ('c', 'Carlos /Adler/', PedigreeRelatedness(0, partial=True)),
+        ('d', 'Dora /Bender/', PedigreeRelatedness(0.12)),
+    )
+    hits = []
+    for pid, name, relatedness in people:
+        doc.people[pid] = Person(pid, name=name)
+        hits.append(replace(sample, person_xref=pid, dna_relatedness=relatedness))
+    panel._show_hits(hits, True)
+    panel._controls()
+    panel.sort_order.setCurrentIndex(panel.sort_order.findData('dna'))
+    visible = panel.results.toPlainText()
+    positions = [visible.index(name) for name in ('Dora', 'Bella', 'Anna', 'Carlos')]
+    assert positions == sorted(positions)
+    assert panel.results.toHtml().index('relative-graph:3') < panel.results.toHtml().index('relative-graph:0')
+    choose(panel, 'cousin_m')
+    assert panel.sort_order.currentData() == 'degree'
+    assert not panel.sort_order.model().item(panel.sort_order.findData('dna')).isEnabled()

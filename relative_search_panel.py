@@ -2,6 +2,7 @@
 from collections import defaultdict
 import html
 import re
+import unicodedata
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -15,6 +16,38 @@ from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
     MAX_GENERATION, RelativeSearchSettings, relationship_steps)
 from i18n import tr, language
 from layout_process import LayoutCalculationDialog
+from search_filters import birth_year, name_parts
+
+
+_SORT_ORDERS = (
+    ('degree', 'Jüngster Grad'), ('surname', 'Nachname'),
+    ('given', 'Vorname'), ('birth', 'Geburtsjahr'), ('dna', 'DNA-Gleichheit'),
+)
+
+
+def _name_sort_key(name):
+    letters = unicodedata.normalize('NFKD', name.casefold())
+    return ''.join(letter for letter in letters if not unicodedata.combining(letter))
+
+
+def _dna_caption(relatedness):
+    if relatedness.coefficient == 0 and relatedness.partial:
+        return tr('DNA-Verwandtschaft: aus eindeutigen Linien nicht berechenbar')
+    percentage = 100 * relatedness.coefficient
+    digits = f'{percentage:.8f}'.rstrip('0').rstrip('.')
+    if 0 < percentage < 0.00000001:
+        digits = '<0.00000001'
+    if language() == 'de':
+        digits = digits.replace('.', ',')
+    if relatedness.partial:
+        return tr('DNA-Verwandtschaft (Teilwert aus eindeutigen Linien): {0} %', digits)
+    return tr('DNA-Verwandtschaft (Stammbaum): {0} %', digits)
+
+
+def _sortable_dna_value(relatedness):
+    if relatedness is None or relatedness.partial and relatedness.coefficient == 0:
+        return None
+    return relatedness.coefficient
 
 
 def generation_caption(kind, level):
@@ -48,6 +81,7 @@ class RelativeSearchPanel(QWidget):
         self._tasks = set()
         self._token = 0
         self._hits = None
+        self._dna_ready = False
         self._viewer = None
         self._current_graph = None
         self._graph_cache = {}
@@ -89,6 +123,15 @@ class RelativeSearchPanel(QWidget):
         grid.addWidget(self.degree,2,1)
         grid.addWidget(self.range,2,2)
         grid.addWidget(end,2,3)
+        self.sort_label = QLabel()
+        self.sort_order = QComboBox()
+        for value, caption in _SORT_ORDERS:
+            self.sort_order.addItem(tr(caption), value)
+        self.calculate_dna = QCheckBox()
+        self.calculate_dna.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        grid.addWidget(self.sort_label, 3, 0)
+        grid.addWidget(self.sort_order, 3, 1)
+        grid.addWidget(self.calculate_dna, 3, 2, 1, 2)
         grid.setColumnStretch(1,1)
         grid.setColumnStretch(3,1)
         actions = QHBoxLayout()
@@ -129,6 +172,8 @@ class RelativeSearchPanel(QWidget):
             combo.currentIndexChanged.connect(self._query_changed)
         self.range.toggled.connect(self._query_changed)
         self.both.toggled.connect(self._query_changed)
+        self.sort_order.currentIndexChanged.connect(self._render_results)
+        self.calculate_dna.toggled.connect(self._dna_changed)
         self.calculate_button.clicked.connect(self.calculate)
         self.cancel_button.clicked.connect(self.cancel)
         self.retranslate()
@@ -140,7 +185,7 @@ class RelativeSearchPanel(QWidget):
             1 if direct else self.degree.currentData(),
             1 if direct else self.until.currentData() if self.range.isChecked() else self.degree.currentData(),
             0 if kind in COUSINS else self.generation.currentData(),
-            self.both.isChecked())
+            self.both.isChecked(), calculate_dna=self.calculate_dna.isChecked())
 
     def _generation_items(self):
         previous = self.generation.currentData() or 0
@@ -169,6 +214,17 @@ class RelativeSearchPanel(QWidget):
         self.range.setEnabled(valid and not direct)
         self.until.setEnabled(valid and active_range)
         self.until_label.setEnabled(self.until.isEnabled())
+        self.sort_order.setEnabled(valid)
+        self.sort_label.setEnabled(valid)
+        dna_sort = self.sort_order.findData('dna')
+        dna_available = self._dna_ready and any(
+            _sortable_dna_value(hit.dna_relatedness) is not None for hit in self._hits or ()
+        )
+        self.sort_order.model().item(dna_sort).setEnabled(dna_available)
+        if not dna_available and self.sort_order.currentData() == 'dna':
+            with QSignalBlocker(self.sort_order):
+                self.sort_order.setCurrentIndex(self.sort_order.findData('degree'))
+        self.calculate_dna.setEnabled(valid and self._task is None)
         self.degree_label.setText(tr('von Grad:') if active_range else tr('Grad:'))
         if self.until.currentData() < self.degree.currentData():
             blocker = QSignalBlocker(self.until)
@@ -183,13 +239,16 @@ class RelativeSearchPanel(QWidget):
         self.cancel(silent=True)
         self.doc,self.start = doc,start
         self._hits = None
+        self._dna_ready = False
         self._clear_graph()
+        self.results.clear()
         self._set_message('Bitte eine Startperson markieren und Berechnen drücken.')
         self.retranslate()
 
     def _query_changed(self, *_):
         self.cancel(silent=True)
         self._hits = None
+        self._dna_ready = False
         self._clear_graph()
         self.results.clear()
         self._set_message('Suchauswahl geändert. Bitte Berechnen drücken.')
@@ -203,26 +262,48 @@ class RelativeSearchPanel(QWidget):
         if self.doc is None or self.start not in self.doc.people: return
         self.cancel(silent=True)
         self._hits = None
+        self._dna_ready = False
         self.results.clear()
         self._clear_graph()
+        settings = self.settings()
+        self._run_search(
+            {'kind': 'relatives', 'args': (self.doc, self.start, settings)},
+            'Verwandtensuche läuft im Hintergrund …',
+            lambda hits: self._show_hits(hits, settings.calculate_dna),
+        )
+
+    def _dna_changed(self, checked):
+        if checked and self._hits and not self._dna_ready and self._task is None:
+            self._run_search(
+                {'kind': 'relative_dna', 'args': (self.doc, self.start, self._hits)},
+                'DNA-Verwandtschaft wird berechnet …',
+                lambda hits: self._show_hits(hits, True),
+            )
+        elif self._hits is not None:
+            self._render_results()
+
+    def _show_hits(self, hits, dna_ready):
+        self._hits = tuple(hits)
+        self._dna_ready = dna_ready
+        self._render_results()
+
+    def _run_search(self, request, message, receive):
         token = self._token
-        task = AncestryTask({'kind':'relatives','args':(self.doc,self.start,self.settings())},self)
+        task = AncestryTask(request, self)
         self._task = task
         self._tasks.add(task)
-        self._set_message('Verwandtensuche läuft im Hintergrund …')
+        self._set_message(message)
         self._controls()
         def finish(result=None, error=None, cancelled=False):
             self._tasks.discard(task)
             task.deleteLater()
             if token != self._token: return
             self._task = None
-            self._controls()
             if error: self._set_message('Verwandtensuche fehlgeschlagen: {0}',error)
             elif cancelled: self._set_message('Verwandtensuche abgebrochen.')
             else:
-                self._hits = tuple(result)
-                self._render_results()
-                self._controls()
+                receive(result)
+            self._controls()
         task.succeeded.connect(finish)
         task.failed.connect(lambda error:finish(error=error))
         task.cancelled.connect(lambda:finish(cancelled=True))
@@ -242,24 +323,46 @@ class RelativeSearchPanel(QWidget):
             task.cancel()
             task.process.waitForFinished(1000)
 
-    def _render_results(self):
+    def _render_results(self, *_):
         if self._hits is None:
             self.results.clear()
             return
         grouped = defaultdict(list)
         for index,hit in enumerate(self._hits): grouped[hit.person_xref].append((index,hit))
+        order = self.sort_order.currentData()
+
+        def sort_key(pid):
+            person = self.doc.people[pid]
+            given, surname = map(_name_sort_key, name_parts(person))
+            surname_key = (not surname, surname, given, pid)
+            if order == 'given':
+                return (not given, given, *surname_key)
+            if order == 'birth':
+                year = birth_year(person.birth_date)
+                return (not year, int(year) if year else 0, *surname_key)
+            if order == 'dna':
+                value = _sortable_dna_value(grouped[pid][0][1].dna_relatedness)
+                return (value is None, -value if value is not None else 0, *surname_key)
+            if order == 'degree':
+                return (min(hit.degree for _, hit in grouped[pid]), *surname_key)
+            return surname_key
+
         sections = []
-        for pid in sorted(grouped,key=lambda p:(self.doc.people[p].name.casefold(),p)):
+        for pid in sorted(grouped, key=sort_key):
             sections.append('<p><b>'+html.escape(analysis_person_label(self.doc,pid))+'</b><br>')
             rows=[]
-            for index,hit in grouped[pid]:
+            relatedness = grouped[pid][0][1].dna_relatedness
+            if self.calculate_dna.isChecked() and relatedness is not None:
+                rows.append(html.escape(_dna_caption(relatedness)))
+            for index,hit in sorted(grouped[pid], key=lambda item: item[1].degree):
                 term=_term(hit.up,hit.down,self.doc.people[pid].sex.upper())
                 rows.append('<u>'+html.escape(term)+'</u> · '
                             f'<a href="relative-graph:{index}">'+html.escape(tr('Grafik anzeigen'))+'</a>')
             sections.append('<br>'.join(rows)+'</p><hr>')
         self.results.setHtml(''.join(sections))
-        if grouped: self._set_message('Treffer: {0} Personen · {1} Beziehungen',len(grouped),len(self._hits))
-        else: self._set_message('Keine passenden Verwandten gefunden.')
+        if self._task is None:
+            if grouped: self._set_message('Treffer: {0} Personen · {1} Beziehungen',len(grouped),len(self._hits))
+            else: self._set_message('Keine passenden Verwandten gefunden.')
 
     def _clear_graph(self):
         self.stack.setCurrentIndex(0)
@@ -326,8 +429,12 @@ class RelativeSearchPanel(QWidget):
             blocker=QSignalBlocker(self.kind)
             self.kind.setItemText(index,tr(caption))
             del blocker
+        with QSignalBlocker(self.sort_order):
+            for index, (_, caption) in enumerate(_SORT_ORDERS):
+                self.sort_order.setItemText(index, tr(caption))
         for widget,caption in ((self.kind_label,'Verwandtschaft:'),(self.generation_label,'Generationsstufe:'),
             (self.both,'Beide anzeigen'),(self.range,'Bereich'),(self.until_label,'bis Grad:'),
+            (self.sort_label,'Sortierung nach:'),(self.calculate_dna,'DNA-Gleichheit berechnen'),
             (self.calculate_button,'Berechnen'),(self.cancel_button,'Abbrechen'),
             (self.back_button,'Zurück zur Trefferliste'),(self.large_button,'Große Ansicht')):
             widget.setText(tr(caption))
@@ -338,6 +445,8 @@ class RelativeSearchPanel(QWidget):
             (self.until,'Oberer Grad des Suchbereichs, einschließlich. Die Generationsstufe bleibt dabei gleich.'),
             (self.range,'Sucht alle Grade von der unteren bis zur oberen Auswahl, einschließlich.'),
             (self.both,'Bezieht beide Geschlechter ein, etwa Opa und Oma oder Onkel und Tante. Personen mit unbekanntem Geschlecht werden nicht zugeordnet.'),
+            (self.sort_order,'Sortiert die fertige Trefferliste. Bei mehreren Graden zählt der niedrigste. Geburtsjahre stehen aufsteigend, fehlende Jahre zuletzt nach Nachnamen. Berechnete DNA-Werte stehen absteigend.'),
+            (self.calculate_dna,'Berechnet den erwarteten autosomalen Verwandtschaftskoeffizienten aus allen dokumentierten biologischen Linien. Der Wert kann von einem DNA-Test abweichen. Fehlende Eltern gelten als unverwandt.'),
             (self.calculate_button,'Startet die Suche erst auf Klick. Je Person und Grad wird ein passender biologischer Weg gespeichert; keine vollständige Verbindungsmatrix.'),
             (self.cancel_button,'Bricht die laufende Verwandtensuche ab. Eine erneute Berechnung kann anschließend gestartet werden.'),
             (self.results,'Jede Person erscheint einmal. Bei mehreren passenden Graden steht je Grad eine eigene Grafik zur Verfügung. Bloße gemeinsame obere Fortsetzungen zählen nicht zusätzlich.'),

@@ -52,6 +52,9 @@ Labels such as <b>MRCA−3A</b> and <b>MRCA−3B</b> distinguish paths at the sa
 The same ancestor couple can be reached through several family branches; each path remains
 selectable. Common parents with identical lower branches are grouped as one connection.
 Connection 4 of 13 shows the position.</p>
+<p><b>Overview</b> opens position 0 and lists the relationship degrees.
+Click a degree to jump to that specific connection. From the first connection,
+<b>Previous</b> returns to the overview.</p>
 <p><b>Complete connection matrix</b> is off by default. Each ancestor group is represented
 by its shortest valid path. <b>Max. kinship degree</b> starts at All and <b>Max. paths per
 degree</b> at 3. This is an underlying cousin-degree filter, not a generation-depth
@@ -556,6 +559,11 @@ Checking it displays all new paths of the current level together; navigation the
 between such levels and the counter shows Level i of N. Each view remembers its position.
 Empty and repeated levels are skipped. Previous is disabled at the beginning and Next at
 the end, where the last connection remains visible.</p>
+<p>Position 0 is the <b>Connection overview</b>. It follows the active comparison
+and view filters. Each row gives the number and degree of one path. Clicking a
+row selects its comparison person and switches to that individual path. With
+MRCA of all starting people, the full group remains the basis of the calculation.
+Long overviews are split into pages.</p>
 <p>The comparison selector also limits navigation. With All, matching labels for the pairs
 are traversed together. A pair without a path at that position shows a message instead of
 repeating an earlier connection. Counts within each section belong to that pair.
@@ -766,9 +774,34 @@ search, for example, <b>from degree 4 to degree 6</b>, including both limits.</p
 <b>Show diagram</b> draws a matching path only on click. Multiple matching degrees
 have separate diagram links. Back to results retains the list; Large view offers
 SVG/PDF export. Search can be cancelled and changes no starting people or network rules.</p>
+<p><b>Sort by</b> rearranges the current list by closest degree, surname, given name
+or birth year. The lowest matching degree is used. Birth years are ascending,
+with missing years sorted by surname at the end. Once calculated, <b>DNA relatedness</b>
+can also be sorted highest first.</p>
+<p><b>Calculate DNA relatedness</b> shows the expected autosomal relationship
+value from the pedigree. Additional biological lines can raise the value,
+including relationships outside the searched degrees. The inherited amount may vary.</p>
 """
 _RELATIVE_SEARCH_COMPLEX_EN = """
 <h2>Relative search: scope, generations and degrees</h2>
+<p>Sorting immediately changes the display order. <b>Closest degree</b> uses
+each person's lowest matching degree. <b>Year of birth</b> uses the recorded
+birth year. Missing or ambiguous years sort last, alphabetically by surname.</p>
+<p>After calculating DNA values, <b>DNA relatedness</b> is available as a sort order.
+The highest displayed values come first, and unavailable values sort last.
+Partial values are sorted by their calculated amount.</p>
+<p><b>Calculate DNA relatedness</b> runs a background calculation of the
+autosomal additive relationship coefficient between the reference person and each
+match. It expresses twice the kinship coefficient as a percentage. The recurrence
+uses the recorded biological parents of both people and their full ancestry,
+including older and additional maternal or paternal paths. Shared extensions
+are not counted as separate connections. Relatedness between parents is included.</p>
+<p>Unknown parents are treated as independent unrelated founders. When biological
+parentage conflicts, the disputed parent slot is omitted and the estimate is
+labelled as a partial value from unambiguous lines. These are pedigree
+expectations. With extensive pedigree inbreeding the additive coefficient can
+exceed 100%. The method is described in
+<a href="https://doi.org/10.1186/s12711-015-0108-6">García-Cortés (2015), Equation 1</a>.</p>
 <p>The highlighted starting person is the sole reference person. The search covers
 biological relationships throughout the loaded GEDCOM, regardless of other starting
 people, MRCA controls or network rules. Changing the reference or search controls

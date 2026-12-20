@@ -11,7 +11,8 @@ def browser_text(browser):
         iterator=block.begin()
         while not iterator.atEnd():
             fragment=iterator.fragment()
-            if fragment.isValid() and fragment.charFormat().anchorHref().startswith(('kinship-graph:','relative-graph:')):
+            if fragment.isValid() and fragment.charFormat().anchorHref().startswith(
+                    ('kinship-graph:', 'relative-graph:', 'kinship-overview-page:')):
                 spans.append((fragment.position(),fragment.length()))
             iterator+=1
         block=block.next()

@@ -65,6 +65,9 @@ A und B sind unterschiedliche Wege derselben Ebene. Dasselbe Vorfahrenpaar kann 
 mehrere Familienzweige erreichbar sein; diese Wege bleiben einzeln auswählbar. Bei gleichen
 unteren Zweigen werden beide gemeinsamen Eltern als eine Verbindung zusammengefasst.
 Ein Zähler wie Verbindung 4 von 13 zeigt die Position.</p>
+<p><b>Übersicht</b> öffnet Position 0 und listet die Grade untereinander.
+Klicke auf einen Grad, um direkt zu dieser Verbindung zu springen. Von der
+ersten Verbindung führt <b>Vorherige</b> zurück zur Übersicht.</p>
 <p>Standardmäßig bleibt <b>Vollständige Verbindungsmatrix</b> ausgeschaltet:
 Pro Vorfahrengruppe erscheint der kürzeste gültige Weg. <b>Max. Grad-Tiefe</b>
 steht auf Alle, <b>Max. Pfade pro Grad</b> auf 3. Die Grad-Tiefe begrenzt den
@@ -684,6 +687,11 @@ dann wechseln die Knöpfe zwischen solchen Ebenen und der Zähler nennt Ebene i 
 Die getrennten Ansichten merken sich ihre jeweilige Position. Leere und ausschließlich
 wiederholte Ebenen werden übersprungen. Am Anfang beziehungsweise Ende ist der jeweilige
 Navigationsknopf deaktiviert; am Ende bleibt die letzte Verbindung sichtbar.</p>
+<p>Position 0 ist die <b>Verbindungsübersicht</b>. Sie übernimmt die aktuellen
+Vergleichs- und Ansichtsfilter. Jede Zeile nennt Nummer und Grad eines Wegs.
+Ein Klick wählt die betreffende Vergleichsperson aus und wechselt zur
+Einzelverbindung. Bei MRCA aller Startpersonen bleibt die gesamte Gruppe
+Berechnungsgrundlage. Lange Übersichten werden seitenweise angezeigt.</p>
 <p>Die Vergleichsperson beschränkt auch die angebotenen Navigationsschritte. Bei Alle
 werden passende Kennzeichnungen der verglichenen Paare gemeinsam durchlaufen. Hat ein
 Paar an dieser Position keinen Weg, erscheint in seinem Abschnitt ein Hinweis statt
@@ -928,9 +936,35 @@ Sterbejahr, soweit bekannt. <b>Grafik anzeigen</b> zeichnet den passenden Weg er
 auf Klick. Bei mehreren passenden Graden gibt es mehrere Grafiklinks. Zurück zur
 Trefferliste erhält die Liste. Große Ansicht bietet SVG/PDF-Export. Die Suche ist
 abbrechbar und verändert weder Startpersonen noch Netzwerkregeln.</p>
+<p>Mit <b>Sortierung nach</b> ordnest du die fertige Liste nach jüngstem Grad,
+Nachname, Vorname oder Geburtsjahr. Bei mehreren Graden zählt der niedrigste.
+Geburtsjahre stehen aufsteigend. Fehlende Jahre stehen am Ende, nach Nachname sortiert.
+Berechnete Werte lassen sich auch nach <b>DNA-Gleichheit</b> sortieren, höchste zuerst.</p>
+<p><b>DNA-Gleichheit berechnen</b> zeigt je Person den erwarteten autosomalen
+Verwandtschaftswert aus dem Stammbaum. Weitere biologische Linien können den Wert
+erhöhen, auch außerhalb der gesuchten Grade. Der tatsächlich geerbte Anteil kann abweichen.</p>
 """
 _RELATIVE_SEARCH_COMPLEX = """
 <h2>Verwandtensuche: Suchraum, Generationen und Grade</h2>
+<p>Die Sortierung verändert die Anzeige sofort. <b>Jüngster Grad</b> verwendet je
+Person den kleinsten gefundenen Grad. <b>Geburtsjahr</b> verwendet das dokumentierte
+Geburtsjahr. Fehlende oder mehrdeutige Jahre stehen zuletzt, alphabetisch nach Nachname.</p>
+<p>Nach der DNA-Berechnung steht <b>DNA-Gleichheit</b> als Sortierung zur Verfügung.
+Die höchsten angezeigten Werte stehen zuerst, unberechenbare Werte zuletzt.
+Gekennzeichnete Teilwerte werden nach ihrem berechneten Zahlenwert einsortiert.</p>
+<p><b>DNA-Gleichheit berechnen</b> ermittelt im Hintergrund den autosomalen additiven
+Verwandtschaftskoeffizienten zwischen der Bezugsperson und jedem Treffer. Angezeigt
+wird der doppelte Kinship-Koeffizient in Prozent. Er wird rekursiv über die
+biologischen Eltern beider Personen berechnet. Die Berechnung verwendet die
+gesamte dokumentierte Abstammung, auch ältere und zusätzliche mütterliche oder
+väterliche Pfade. Gemeinsame obere Fortsetzungen werden nicht als neue Verbindung
+addiert. Verwandtschaft der Eltern untereinander wird mitgerechnet.</p>
+<p>Fehlende Eltern werden als voneinander unabhängige Stammeltern behandelt.
+Bei widersprüchlichen biologischen Elternangaben wird der betroffene Anschluss
+ausgelassen und der Wert als Teilwert aus eindeutigen Linien gekennzeichnet.
+Die Werte sind Stammbaumerwartungen. Bei starkem Ahnenverlust kann der
+additive Koeffizient über 100 % liegen. Die Methode ist in
+<a href="https://doi.org/10.1186/s12711-015-0108-6">García-Cortés (2015), Gleichung 1</a> beschrieben.</p>
 <p>Der Reiter verwendet ausschließlich die rechts markierte Startperson als Bezug
 und sucht biologische Verwandte im gesamten importierten GEDCOM. Andere ausgewählte
 Startpersonen, MRCA-Optionen und Netzwerkregeln begrenzen diese Suche nicht. Ein

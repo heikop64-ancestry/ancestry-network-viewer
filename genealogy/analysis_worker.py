@@ -27,7 +27,7 @@ def main():
         from i18n import set_language
         from .ancestry_analysis import analyze_ancestry, analyze_circles, ancestor_paths
         from .kinship import KinshipIndex
-        from .relative_search import search_relationship_paths, search_relatives
+        from .relative_search import search_relationship_paths, search_relatives, with_pedigree_relatedness
         from .person_groups import find_person_groups
         from .analysis_text import analysis_text
         with (directory / 'input.pickle').open('rb') as stream:
@@ -38,6 +38,7 @@ def main():
                      'relationships': relationship_catalog,
                      'relative_paths': search_relationship_paths,
                      'relatives': search_relatives,
+                     'relative_dna': with_pedigree_relatedness,
                      'person_groups': find_person_groups,
                      'analysis_text': analysis_text}
         result = functions[request['kind']](*request['args'])

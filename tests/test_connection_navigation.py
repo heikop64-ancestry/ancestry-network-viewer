@@ -1,5 +1,8 @@
 from copy import deepcopy
 
+from PySide6.QtCore import QUrl
+
+import main
 from gedcom.model import Person
 from test_connection_layers import layered_document
 from test_relationship_view import global_document, window
@@ -25,7 +28,12 @@ def test_next_previous_visit_each_connection_once_and_skip_old_continuations(win
     for label in reversed(labels[:-1]):
         w.kinship_younger_button.click()
         assert w.kinship_generation_label.text() == label
+    w.kinship_younger_button.click()
+    assert w.kinship_generation_label.text() == 'Übersicht'
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 4'
     assert not w.kinship_younger_button.isEnabled()
+    assert w.kinship_older_button.isEnabled()
+    w.kinship_older_button.click()
     assert w.start_rules == rules
     w._set_language('en', persist=False)
     assert w.kinship_younger_button.text() == 'Previous'
@@ -91,3 +99,47 @@ def test_all_start_navigation_uses_full_selection_while_filtering_only_the_list(
         assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
         assert 'Gemeinsames Elternpaar:\nX\nY' in w.start_person_info.toPlainText()
         assert 'Older' not in w.start_person_info.toPlainText()
+
+
+def test_overview_pages_list_degrees_and_links_jump_to_exact_connection(window, monkeypatch):
+    monkeypatch.setattr(main, '_KINSHIP_OVERVIEW_PAGE_SIZE', 2)
+    w = window
+    w._apply_document(layered_document(), None, ['a', 'b'])
+    w.show_kinship_path.setChecked(True)
+    w.kinship_overview_button.click()
+    assert w.kinship_connection_counter.text() == 'Verbindung 0 von 4'
+    assert 'Seite 1 von 2' in w.start_person_info.toPlainText()
+    assert 'Gemeinsames Elternpaar' not in w.start_person_info.toPlainText()
+    assert 'kinship-graph:' not in w.start_person_info.toHtml()
+    assert w.start_person_info.toHtml().count('href="kinship-connection:') == 2
+    w.start_person_info.anchorClicked.emit(QUrl('kinship-overview-page:1'))
+    assert 'Seite 2 von 2' in w.start_person_info.toPlainText()
+    entry = w._kinship_view_catalog(('a', 'b'))[2]
+    degree = w._kinship_index.describe_path_connection('a', 'b', w.doc.people['b'].sex, entry)
+    assert degree in w.start_person_info.toPlainText()
+    w.start_person_info.anchorClicked.emit(QUrl('kinship-connection:0'))
+    assert w.kinship_connection_counter.text() == 'Verbindung 3 von 4'
+    assert w.kinship_generation_label.text() == 'MRCA−1'
+    assert 'kinship-graph:' in w.start_person_info.toHtml()
+    w.kinship_overview_button.click()
+    assert 'Seite 2 von 2' in w.start_person_info.toPlainText()
+    w._set_language('en', persist=False)
+    assert w.kinship_overview_button.text() == 'Overview'
+    assert w.kinship_connection_counter.text() == 'Connection 0 of 4'
+    assert 'Connection overview' in w.start_person_info.toPlainText()
+
+
+def test_overview_link_picks_exact_all_start_path_from_combined_view(window):
+    w = window
+    w._apply_document(global_document(), None, ['a', 'b', 'c'])
+    w.show_kinship_path.setChecked(True)
+    w.kinship_all_checkbox.setChecked(True)
+    w.kinship_matrix_checkbox.setChecked(True)
+    w.kinship_equivalent_checkbox.setChecked(True)
+    w.kinship_overview_button.click()
+    assert w.kinship_connection_counter.text() == 'Ebene 0 von 1'
+    w.start_person_info.anchorClicked.emit(QUrl('kinship-connection:3'))
+    assert w.kinship_compare_combo.currentData() == 'c'
+    assert w.kinship_all_checkbox.isChecked()
+    assert not w.kinship_equivalent_checkbox.isChecked()
+    assert w.kinship_connection_counter.text() == 'Verbindung 2 von 2'

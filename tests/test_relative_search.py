@@ -1,6 +1,7 @@
 from copy import deepcopy
 import pytest
 from gedcom.model import GedcomDocument, Person, Family, ChildRelationship
+from genealogy.pedigree_relatedness import PedigreeRelatedness, pedigree_relatedness
 from genealogy.relative_search import (search_relationship_paths, search_relatives,
     RelativeSearchSettings, relationship_steps)
 
@@ -103,3 +104,62 @@ def test_generation_and_degree_are_separate_and_direct_degree_is_ignored():
     assert {h.person_xref for h in hits}=={'G','H'}
     assert {h.degree for h in hits}=={1}
     with pytest.raises(ValueError): RelativeSearchSettings('cousin_m',6,4)
+
+
+def _cousin_line(doc, line, degree, mother=False):
+    """Connect s and t through a founder couple on one side of their pedigree."""
+    for leaf in ('s', 't'):
+        start = f'{line}-{leaf}-1'
+        family(doc, f'{line}-{leaf}-origin', None if mother else start,
+               start if mother else None, [leaf])
+        for generation in range(2, degree + 1):
+            parent = f'{line}-{leaf}-{generation}'
+            family(doc, parent, parent, None, [f'{line}-{leaf}-{generation - 1}'])
+    family(doc, f'{line}-founders', f'{line}-father', f'{line}-mother',
+           [f'{line}-s-{degree}', f'{line}-t-{degree}'])
+
+
+@pytest.mark.parametrize(('other_degree', 'expected'), [(2, 0.0625), (3, 0.0390625)])
+def test_dna_counts_parallel_and_older_lines_outside_requested_degrees(other_degree, expected):
+    doc = GedcomDocument()
+    _cousin_line(doc, 'paternal', 2)
+    _cousin_line(doc, 'maternal', other_degree, mother=True)
+    family(doc, 'upper-link', 'older-founder', None, ['paternal-father'])
+    # This duplicate family record must not add another biological parent slot.
+    family(doc, 'duplicate', 'paternal-t-1', None, ['t'])
+    settings = RelativeSearchSettings('cousin_m', 2, 2, calculate_dna=True)
+    hits = search_relatives(doc, 's', settings)
+    matched = [hit for hit in hits if hit.person_xref == 't']
+    assert len(matched) == 1
+    assert matched[0].dna_relatedness == PedigreeRelatedness(expected)
+    assert pedigree_relatedness(doc, 't', ['s']) == {'s': PedigreeRelatedness(expected)}
+    unscored = search_relatives(doc, 's', RelativeSearchSettings('cousin_m', 2, 2))
+    assert all(hit.dna_relatedness is None for hit in unscored)
+
+
+def test_dna_includes_the_relatedness_of_a_common_ancestors_parents():
+    doc = GedcomDocument()
+    family(doc, 'founders', 'grandfather', 'grandmother', ['father', 'mother'])
+    family(doc, 'inbred', 'father', 'mother', ['common'])
+    family(doc, 'half-siblings', 'common', None, ['left', 'right'])
+    family(doc, 'left-family', 'left', None, ['s'])
+    family(doc, 'right-family', 'right', None, ['t'])
+    # One shared grandparent with F=1/4 contributes (1 + F) times 1/16.
+    assert pedigree_relatedness(doc, 's', ['t']) == {'t': PedigreeRelatedness(0.078125)}
+
+
+def test_conflicting_parent_slots_are_excluded_and_remaining_scores_marked_partial():
+    doc = document()
+    family(doc, 'other-record', 'conflicting-father', None, ['cousin'])
+    scores = pedigree_relatedness(doc, 's', ['cousin', 'female-cousin', 'brother'])
+    assert scores == {
+        'cousin': PedigreeRelatedness(0.0, partial=True),
+        'female-cousin': PedigreeRelatedness(0.125),
+        'brother': PedigreeRelatedness(0.5),
+    }
+
+    doc = GedcomDocument()
+    _cousin_line(doc, 'paternal', 2)
+    _cousin_line(doc, 'maternal', 2, mother=True)
+    family(doc, 'disputed-record', 'other-father', None, ['t'])
+    assert pedigree_relatedness(doc, 's', ['t']) == {'t': PedigreeRelatedness(0.03125, partial=True)}

@@ -2122,6 +2122,10 @@ class _KinshipGraphLink:
     caption: str
 
 
+_KINSHIP_OVERVIEW = (-1, 0)
+_KINSHIP_OVERVIEW_PAGE_SIZE = 200
+
+
 class _StartPersonInfo(QTextBrowser):
     separator = "<!--ancestor-separator-->"
     path_separator = "<!--path-separator-->"
@@ -2290,6 +2294,8 @@ class MainWindow(QMainWindow):
         self._kinship_catalog_tasks = set()
         self._kinship_catalog_epoch = 0
         self._kinship_search_keys = ()
+        self._kinship_overview_page = 0
+        self._kinship_overview_links = {}
         self._kinship_graph_links = {}
         self._kinship_graph_cache = OrderedDict()
         self._kinship_graph_states = {}
@@ -2690,7 +2696,7 @@ class MainWindow(QMainWindow):
         person_form.addLayout(self.kinship_controls)
         self.show_kinship_path = QCheckBox(tr('Verbindung anzeigen'))
         self.show_kinship_path.setToolTip(
-            tr('Zeigt tatsächliche Verbindungswege über gemeinsame Vorfahren. Vorherige und Nächste wechseln direkt zwischen unterschiedlichen Verbindungen.')
+            tr('Zeigt tatsächliche Verbindungswege über gemeinsame Vorfahren. Die Übersicht auf Position 0 listet die Grade und verlinkt auf die einzelnen Verbindungen.')
         )
         self.show_kinship_path.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.kinship_controls.addWidget(self.show_kinship_path, 0, 0)
@@ -2703,7 +2709,7 @@ class MainWindow(QMainWindow):
         self.kinship_generation_label.setToolTip(
             tr('MRCA−n folgt der längeren tatsächlichen Weglänge relativ zur Ausgangstiefe des jüngsten MRCA. A, B, C unterscheiden verschiedene Personenfolgen derselben Ebene, auch zum selben Vorfahrenpaar. Gemeinsame obere Elternfortsetzungen erzeugen keinen weiteren Eintrag.')
         )
-        self.kinship_younger_button.setToolTip(tr('Vorherige tatsächliche Verbindung; bei gemeinsamer Ebenenansicht zur vorherigen Ebene mit neuen Wegen.'))
+        self.kinship_younger_button.setToolTip(tr('Wechselt zur vorherigen Verbindung oder Ebene. Vor der ersten Verbindung steht die Übersicht.'))
         self.kinship_older_button.setToolTip(tr('Nächste tatsächliche Verbindung; leere und bereits bekannte Ebenen werden übersprungen.'))
         generation_row.addWidget(self.kinship_generation_caption)
         generation_row.addWidget(self.kinship_younger_button)
@@ -2715,6 +2721,10 @@ class MainWindow(QMainWindow):
         self.kinship_connection_counter = QLabel()
         search_row = QHBoxLayout()
         search_row.addWidget(self.kinship_connection_counter)
+        self.kinship_overview_button = QPushButton(tr('Übersicht'))
+        self.kinship_overview_button.setToolTip(tr('Zeigt die Grade der gefundenen Verbindungen. Ein Klick auf einen Grad öffnet genau diesen Weg als Einzelverbindung.'))
+        self.kinship_overview_button.clicked.connect(lambda: self._set_kinship_key(_KINSHIP_OVERVIEW))
+        search_row.addWidget(self.kinship_overview_button)
         self.kinship_search_button = QPushButton(tr('Abbrechen'))
         self.kinship_search_button.clicked.connect(self._kinship_search_action)
         self.kinship_search_button.setToolTip(tr('Bricht die Suche nach weiteren Verbindungswegen ab. Bereits abgeschlossene Suchen bleiben erhalten. Nach einem Abbruch kann die Suche erneut gestartet werden.'))
@@ -2799,6 +2809,7 @@ class MainWindow(QMainWindow):
             'angezeigten Weg; die nächste Beziehung bleibt bei weiteren Verbindungen grau darüber stehen.'))
         self.start_person_info.setPlaceholderText(tr('Startperson auswählen'))
         self.start_person_info.anchorClicked.connect(self._open_kinship_graph_link)
+        self.start_person_info.anchorClicked.connect(self._open_kinship_overview_link)
         self.kinship_content_stack = QStackedWidget()
         self.kinship_content_stack.addWidget(self.start_person_info)
         self.kinship_graph_page = QWidget()
@@ -3273,9 +3284,44 @@ class MainWindow(QMainWindow):
             return
         index = self._kinship_navigation_keys.index(self._kinship_active_key)
         index = max(0, min(len(self._kinship_navigation_keys) - 1, index + step))
-        self._kinship_active_key = self._kinship_navigation_keys[index]
-        self._kinship_navigation_positions[self._kinship_scope] = self._kinship_active_key
+        self._set_kinship_key(self._kinship_navigation_keys[index])
+
+    def _set_kinship_key(self, key):
+        if key not in self._kinship_navigation_keys:
+            return
+        touches_overview = _KINSHIP_OVERVIEW in (self._kinship_active_key, key)
+        self._kinship_active_key = key
+        self._kinship_navigation_positions[self._kinship_scope] = key
         self._refresh_start_person_info()
+        if touches_overview:
+            self.start_person_info.verticalScrollBar().setValue(0)
+
+    def _open_kinship_overview_link(self, url):
+        if self._kinship_active_key != _KINSHIP_OVERVIEW or not self._kinship_navigation_keys:
+            return
+        if url.scheme() == 'kinship-overview-page' and url.path().isdecimal():
+            self._kinship_overview_page = int(url.path())
+            marked = self.selected_ids[self.selected_list.currentRow()]
+            self.start_person_info.show_info(self._kinship_overview_html(marked))
+            self.start_person_info.verticalScrollBar().setValue(0)
+            return
+        if url.scheme() != 'kinship-connection':
+            return
+        link = self._kinship_overview_links.get(url.path())
+        if link is None:
+            return
+        other, key = link
+        compare = self.kinship_compare_combo
+        together = self.kinship_equivalent_checkbox
+        pick_pair = compare.currentData() is None and compare.count() > 2
+        if pick_pair or together.isChecked():
+            with QSignalBlocker(compare), QSignalBlocker(together):
+                if pick_pair:
+                    compare.setCurrentIndex(compare.findData(other))
+                together.setChecked(False)
+            self._update_kinship_navigation()
+        self._set_kinship_key(key)
+        self.start_person_info.verticalScrollBar().setValue(0)
 
     def _get_kinship_catalog(self, starts):
         key = tuple(sorted(set(starts)))
@@ -3470,6 +3516,8 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
 
     def _selected_kinship_connections(self, starts):
+        if self._kinship_active_key == _KINSHIP_OVERVIEW:
+            return ()
         offset, position = self._kinship_active_key
         together = self.kinship_equivalent_checkbox.isChecked()
         return tuple(entry for entry in self._kinship_view_catalog(starts)
@@ -3556,12 +3604,15 @@ class MainWindow(QMainWindow):
             preferred = self._kinship_navigation_positions.get(scope, fallback)
             if together:
                 preferred = (preferred[0], 0)
-            selected = max((key for key in keys if key <= preferred), default=keys[0] if keys else (0, 0))
+            selected = (_KINSHIP_OVERVIEW if preferred == _KINSHIP_OVERVIEW and keys else
+                        max((key for key in keys if key <= preferred), default=keys[0] if keys else (0, 0)))
+            if scope != self._kinship_scope:
+                self._kinship_overview_page = 0
             self._kinship_active_key = selected
-            self._kinship_navigation_keys = keys
+            self._kinship_navigation_keys = (_KINSHIP_OVERVIEW, *keys) if keys else ()
             self._kinship_scope = scope
             self._kinship_navigation_positions[scope] = selected
-            self.kinship_generation_offset = selected[0]
+            self.kinship_generation_offset = max(0, selected[0])
         else:
             self._kinship_navigation_keys = ()
             if self._kinship_catalog_pending:
@@ -3572,6 +3623,7 @@ class MainWindow(QMainWindow):
         position = keys.index(self._kinship_active_key) if keys else -1
         self.kinship_younger_button.setEnabled(enabled and not pending and position > 0)
         self.kinship_older_button.setEnabled(enabled and not pending and 0 <= position < len(keys) - 1)
+        self.kinship_overview_button.setEnabled(enabled and not pending and position > 0)
         self.kinship_equivalent_checkbox.setEnabled(enabled)
         self.kinship_matrix_checkbox.setEnabled(enabled)
         self.kinship_level_limit_caption.setEnabled(enabled and self.kinship_all_checkbox.isChecked())
@@ -3592,17 +3644,18 @@ class MainWindow(QMainWindow):
             self.kinship_connection_counter.setText(tr('Verbindungen werden gesucht …') if pending
                 else tr('Suche nicht abgeschlossen'))
         elif catalogs and keys:
-            entries = [entry for catalog in catalogs for entry in catalog
-                       if (entry.offset, 0 if together else entry.position) == self._kinship_active_key]
-            label = entries[0].label if not together else (
-                f'MRCA−{self.kinship_generation_offset}' if self.kinship_generation_offset else 'MRCA')
-            # With All comparison people, some pairs can have fewer alternatives.
-            # Individual sections retain their own exact labels and counts.
-            if not together:
-                label = max((entry.label for entry in entries), key=len)
+            if self._kinship_active_key == _KINSHIP_OVERVIEW:
+                label = tr('Übersicht')
+            elif together:
+                label = f'MRCA−{self.kinship_generation_offset}' if self.kinship_generation_offset else 'MRCA'
+            else:
+                # With All comparison people, some pairs have fewer alternatives.
+                labels = (entry.label for catalog in catalogs for entry in catalog
+                          if (entry.offset, entry.position) == self._kinship_active_key)
+                label = max(labels, key=len)
             self.kinship_generation_label.setText(label)
             self.kinship_connection_counter.setText(tr(
-                'Ebene {0} von {1}' if together else 'Verbindung {0} von {1}', position + 1, len(keys)))
+                'Ebene {0} von {1}' if together else 'Verbindung {0} von {1}', position, len(keys) - 1))
         elif enabled:
             self.kinship_generation_label.setText('—')
             limited = any(self._kinship_catalog_cache.get(key) for key in self._kinship_search_keys)
@@ -3616,6 +3669,7 @@ class MainWindow(QMainWindow):
         self._kinship_adoption_choice = None
         self._return_to_kinship_list()
         self._kinship_graph_links.clear()
+        self._kinship_overview_links.clear()
         self._update_kinship_navigation()
         row = self.selected_list.currentRow()
         self.relative_search_panel.set_context(self.doc,
@@ -3629,6 +3683,11 @@ class MainWindow(QMainWindow):
         person = self.doc.people.get(xref)
         if not person:
             self.start_person_info.show_info(tr('{0} fehlt in dieser GEDCOM-Datei.', f'{html.escape(xref)}'))
+            return
+        if (self.show_kinship_path.isChecked() and self._kinship_navigation_keys
+                and self._kinship_active_key == _KINSHIP_OVERVIEW):
+            self.start_person_info.show_info(self._kinship_overview_html(xref))
+            self._update_mrca_adoption_ui()
             return
         lines = [person.name.replace("/", "").strip(), xref]
         for label, date, place in ((tr('Geboren'), person.birth_date, person.birth_place),
@@ -3702,6 +3761,51 @@ class MainWindow(QMainWindow):
                 sections.append(self._all_common_connections_html(visible))
         self.start_person_info.show_info("".join(sections))
         self._update_mrca_adoption_ui()
+
+    def _kinship_overview_html(self, marked):
+        self._kinship_overview_links.clear()
+        comparison = self.kinship_compare_combo.currentData()
+        all_common = self.kinship_all_checkbox.isChecked()
+        options = self.selected_ids if comparison is None else (comparison,)
+        groups = [(other, self._kinship_view_catalog(self.selected_ids if all_common else (marked, other)))
+                  for other in options if other != marked and other in self.doc.people]
+        page_size = _KINSHIP_OVERVIEW_PAGE_SIZE
+        row_count = sum(len(catalog) for _, catalog in groups)
+        pages = max(1, (row_count + page_size - 1) // page_size)
+        page = min(self._kinship_overview_page, pages - 1)
+        self._kinship_overview_page = page
+        first_row, last_row = page * page_size, (page + 1) * page_size
+        sections = ['<p><b>' + html.escape(tr('Verbindungsübersicht')) + '</b></p>']
+        if pages > 1:
+            navigation = [html.escape(tr('Seite {0} von {1}', page + 1, pages))]
+            for destination, caption in ((page - 1, 'Vorherige Seite'), (page + 1, 'Nächste Seite')):
+                if 0 <= destination < pages:
+                    navigation.append(
+                        f'<a href="kinship-overview-page:{destination}">{html.escape(tr(caption))}</a>')
+            sections.append('<p>' + ' · '.join(navigation) + '</p>')
+        if all_common:
+            sections.append('<p>' + html.escape(tr('MRCA aller Startpersonen')) + '</p>')
+
+        group_start = 0
+        for other, catalog in groups:
+            entries = catalog[max(0, first_row - group_start):max(0, last_row - group_start)]
+            group_start += len(catalog)
+            if not entries:
+                continue
+            person = self.doc.people[other]
+            name = person.name.replace('/', '').strip() or other
+            sections.append('<p><b>' + html.escape(name) + '</b></p>')
+            sections.append('<table cellspacing="0" cellpadding="4">')
+            for entry in entries:
+                token = str(len(self._kinship_overview_links))
+                self._kinship_overview_links[token] = (other, (entry.offset, entry.position))
+                degree = self._kinship_index.describe_path_connection(marked, other, person.sex, entry)
+                sections.append(f'<tr><td>{entry.number}.</td><td>'
+                                f'<a href="kinship-connection:{token}">{html.escape(degree)}</a></td></tr>')
+            sections.append('</table>')
+        if not row_count:
+            sections.append('<p>' + html.escape(tr('Keine Verbindung')) + '</p>')
+        return ''.join(sections)
 
     def _kinship_lines_html(self, lines):
         def line_html(line):
@@ -4075,6 +4179,7 @@ class MainWindow(QMainWindow):
         self._kinship_navigation_keys = ()
         self._kinship_active_key = (0, 0)
         self._kinship_scope = None
+        self._kinship_overview_page = 0
         self.current_path = Path(display_path) if display_path else None
         self.selected_ids = []
         selected_rules = selected_rules if isinstance(selected_rules, dict) else {}

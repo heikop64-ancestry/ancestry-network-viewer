@@ -56,7 +56,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     w.show_kinship_path.setChecked(True)
     assert w.kinship_generation_label.text() == "MRCA-A"
     assert w.kinship_connection_counter.text() == 'Verbindung 1 von 2'
-    assert not w.kinship_younger_button.isEnabled()
+    assert w.kinship_younger_button.isEnabled()
     assert w.kinship_older_button.isEnabled()
     text = w.start_person_info.toPlainText()
     assert text.count("Gemeinsames Elternpaar:") == 2
@@ -83,7 +83,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert w.kinship_connection_counter.text() == 'Ebene 1 von 1'
     assert w.start_person_info.toPlainText().count("Gemeinsames Elternpaar:") == 4
     assert 'Grand' not in w.start_person_info.toPlainText()
-    assert not w.kinship_younger_button.isEnabled()
+    assert w.kinship_younger_button.isEnabled()
     w.show_kinship_path.setChecked(False)
     assert not w.kinship_generation_label.isEnabled()
     assert not w.kinship_older_button.isEnabled()
@@ -95,7 +95,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert w.kinship_generation_label.text() == 'MRCA-B'
     w.kinship_younger_button.click()
     assert w.kinship_generation_label.text() == "MRCA-A"
-    assert not w.kinship_younger_button.isEnabled()
+    assert w.kinship_younger_button.isEnabled()
     for _ in range(3):
         w.kinship_older_button.click()
     assert w.kinship_generation_label.text() == "MRCA-B"

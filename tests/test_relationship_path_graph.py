@@ -7,9 +7,10 @@ from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtTest import QTest
 
 import main
-from gedcom.model import Family
+from gedcom.model import Family, GedcomDocument, Person
 from genealogy.analysis_graph import build_connection_layout
-from genealogy.kinship import KinshipIndex
+from genealogy.kinship import KinshipConnection, KinshipIndex
+from genealogy.layout_engine import layout_graph
 from genealogy.layout_model import LayoutOptions
 from layout_process import LayoutCalculationDialog
 from test_all_relationship_paths import alternate_document
@@ -57,6 +58,31 @@ def test_layout_uses_actual_stored_alternative_and_only_its_family_links():
     assert not layout.options.debug_info and doc == before
     with pytest.raises(ValueError):
         build_connection_layout(doc, entry, LayoutOptions(), ('missing',))
+
+
+@pytest.mark.parametrize('engine', ['family_grid', 'family_grid_fast'])
+def test_combined_connection_routes_visible_parents_separately_within_one_family(engine):
+    people = ('root', 'left', 'middle', 'right', 'a', 'b')
+    doc = GedcomDocument(people={pid: Person(pid, name=pid) for pid in people}, families={
+        '@F1@': Family('@F1@', husband_xref='root', child_xrefs=['left', 'middle']),
+        '@F2@': Family('@F2@', wife_xref='middle', child_xrefs=['right']),
+        '@F3@': Family('@F3@', husband_xref='left', wife_xref='right', child_xrefs=['a', 'b']),
+    })
+    entry = KinshipConnection(0, 0, 1, 1, ('root',), ('a', 'b'),
+                              (('a', 'left', 'root'), ('b', 'right', 'middle', 'root')))
+    layout = build_connection_layout(doc, entry, LayoutOptions(engine=engine))
+    result = layout_graph(layout)
+    assert {(junction.parent_xrefs, junction.child_xrefs) for junction in result.family_junctions
+            if junction.family_xref == '@F3@'} == {(('left',), ('a',)), (('right',), ('b',))}
+    assert len(result.routes) == len(layout.edges) == 5
+    rects = dict(result.node_rects)
+    edge_by_id = {edge.edge_id: edge for edge in layout.edges}
+    for route in result.routes:
+        edge = edge_by_id[route.edge_id]
+        source, target = rects[edge.source_xref], rects[edge.target_xref]
+        assert route.points[0].y == pytest.approx(source.y + source.height)
+        assert route.points[-1].y == pytest.approx(target.y)
+        assert all(first.y <= second.y for first, second in zip(route.points, route.points[1:]))
 
 
 def test_native_link_click_builds_embedded_graph_and_return_preserves_list(window, monkeypatch):

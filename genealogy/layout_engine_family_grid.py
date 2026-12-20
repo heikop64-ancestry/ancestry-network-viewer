@@ -1505,7 +1505,7 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
     for edge in parent_edges:
         records[edge.family_xref or f"__edge__:{edge.edge_id}"].append(edge)
     pair_children = defaultdict(lambda: defaultdict(list))
-    single_families = {}
+    single_families = defaultdict(list)
     for family_id, edges in records.items():
         parents = tuple(sorted({edge.source_xref for edge in edges}))
         pair = partner_pair_by_family.get(family_id)
@@ -1516,8 +1516,15 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
             for edge in edges:
                 pair_children[parents][edge.target_xref].append(edge)
         else:
-            key = (family_id, parents)
-            single_families[key] = edges
+            by_child = defaultdict(list)
+            for edge in edges:
+                by_child[edge.target_xref].append(edge)
+            # A focused view can show one parent's path to one child and the
+            # other parent's path to a sibling. A shared hub would require
+            # both parents to precede every child, which can contradict ranks.
+            for child_edges in by_child.values():
+                visible_parents = tuple(sorted({edge.source_xref for edge in child_edges}))
+                single_families[(family_id, visible_parents)].extend(child_edges)
 
     ranks, diagnostics, cycle_nodes = _family_generation_ranks(layout)
     opts = layout.options

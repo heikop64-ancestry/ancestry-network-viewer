@@ -6,6 +6,7 @@ from PySide6.QtGui import QAbstractTextDocumentLayout, QPalette, QTextDocument, 
 from PySide6.QtWidgets import QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView
 
 from i18n import tr
+from inbreeding_display import UNAVAILABLE
 
 
 COLUMNS = (
@@ -43,8 +44,8 @@ class RelativeResultsModel(QAbstractTableModel):
         if role == Qt.DisplayRole:
             return content
         if content and role in (Qt.ToolTipRole, Qt.AccessibleTextRole):
-            if content == '-' and COLUMNS[index.column()][0].endswith('inbreeding'):
-                return tr('Inzuchtkoeffizient: nicht berechenbar')
+            if content == UNAVAILABLE and COLUMNS[index.column()][0].endswith('inbreeding'):
+                return tr('Inzuchtkoeffizient: {0}', UNAVAILABLE)
             document = QTextDocument()
             document.setHtml(content)
             return document.toPlainText()

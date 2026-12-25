@@ -839,7 +839,7 @@
   "Zeigt den Inzuchtkoeffizienten jeder dargestellten Person aus den biologischen Elternlinien im gesamten GEDCOM. Fehlende ältere Einträge können den Wert verringern. Bei fehlenden oder uneindeutigen biologischen Eltern ist er nicht berechenbar.": "Shows each displayed person's inbreeding coefficient from their biological parents' ancestry in the entire GEDCOM. Missing older records can reduce the estimate. The value is unavailable if the biological parents are missing or ambiguous.",
   "Inzuchtkoeffizient: Berechnung fehlgeschlagen": "Inbreeding coefficient: calculation failed",
   "Inzuchtkoeffizient: wird berechnet …": "Inbreeding coefficient: calculating …",
-  "Inzuchtkoeffizient: nicht berechenbar": "Inbreeding coefficient: unavailable",
+  "Inzuchtkoeffizient: {0}": "Inbreeding coefficient: {0}",
   "Inzuchtkoeffizient (Teilwert): {0} %": "Inbreeding coefficient (partial): {0}%",
   "Inzuchtkoeffizient: {0} %": "Inbreeding coefficient: {0}%",
   "DNA-Verwandtschaft wird berechnet …": "Calculating DNA relatedness …",

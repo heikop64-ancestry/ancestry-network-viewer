@@ -50,5 +50,6 @@ jobs:
         run: >-
           xvfb-run -a .venv/bin/python -m pytest -q --tb=short
           tests/test_linux_smoke.py
+          tests/test_help_index.py
           tests/test_relative_search.py
           tests/test_relative_search_panel.py::test_result_window_header_follows_the_completed_search_and_display_options

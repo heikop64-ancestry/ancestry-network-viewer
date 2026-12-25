@@ -1,5 +1,6 @@
 """English offline documentation for Ancestry-Network-Viewer."""
 from help_content import STYLE
+from help_index import index_help
 
 EASY_EN = STYLE + """
 <h1>Easy – the main features</h1>
@@ -43,6 +44,7 @@ Double-click a person to open their details.</p>
 list, including when opened from a diagram. Existing starting people are not added
 twice. Afterwards, click <b>Calculate Ancestry Network</b> when needed; the currently
 open diagram is retained until you calculate again.</p>
+<h3 id="kinship">Relationships</h3>
 <p><b>Highlighted starting person – Relationships</b> shows the person selected on the right and their nearest
 relationship to the other starting people. <b>Show connection</b> displays a path through their
 nearest common ancestors, with one person per line. Common parents are grouped as a couple.
@@ -645,7 +647,7 @@ source data are never translated. Both Easy and Complex help are available offli
 
 EASY_EN += """
 <h2 id="analysis">9. Pedigree collapse, related partnerships and marriage loops</h2>
-<p>The highlighted-person frame has four tabs. Relationships works as before. The three
+<p>The highlighted-person frame contains Relationships, Relative search and three analysis tabs. The three
 analysis tabs examine the highlighted starting person's loaded biological ancestry,
 independently of main network rules.</p>
 <table><tr><th>Tab</th><th>Which question does it answer?</th></tr>
@@ -656,15 +658,15 @@ independently of main network rules.</p>
 Analyze, Ancestry depth and the status display also have view-specific explanations.
 Analyze prepares the respective list; a diagram is created only through Show paths
 or Show loop.</p>
-<ul><li><b>Pedigree collapse:</b> lists ancestors reached through multiple descent paths.
+<ul><li><a name="implex"></a><b>Pedigree collapse:</b> lists ancestors reached through multiple descent paths.
 An ancestor position is a place in the pedigree: two parents, four grandparents, eight
 great-grandparents. One person can occupy multiple places. The generation table separates
 possible and known positions, distinct people, repeated positions and unknown positions.
 Research gaps are not proven pedigree collapse.</li>
-<li><b>Related partnerships:</b> lists biologically related ancestral partners and the
+<li><a name="related-partners"></a><b>Related partnerships:</b> lists biologically related ancestral partners and the
 starting person's own related partners, including without a marriage event.
 Find connections opens the corresponding marriage-loop list.</li>
-<li><b>Marriage loops:</b> expand a partnership to examine its connections. Select a child
+<li><a name="marriage-loops"></a><b>Marriage loops:</b> expand a partnership to examine its connections. Select a child
 entry and click Show loop. Its diagram is created only now, inside the frame. Back to list,
 Previous/Next loop and Large view help explore the results. Large view offers SVG and PDF.</li></ul>
 <p>The separate ancestry depth affects only this analysis. All examines reachable ancestry.
@@ -693,7 +695,7 @@ Analyze explains the counts, partnership list or preparation of loop discovery f
 Ancestry depth and status explain their meaning in the current analysis. Field-specific
 tooltips on tables, columns and buttons add detail; a generic relationship explanation
 is not inherited by the analysis pages.</p>
-<h3>Ancestor positions and research gaps</h3>
+<h3 id="implex">Pedigree collapse – ancestor positions and research gaps</h3>
 <p>Position counts are passed to biological parents generation by generation. Multiple
 paths to one GEDCOM ID occupy multiple positions. Duplicate FAM records of the same
 biological link do not multiply counts. Known positions minus distinct people are repeated
@@ -706,11 +708,12 @@ For partnerships, the limit selects the ancestry scope by shortest distance from
 starting person. A loop can have unequal path lengths inside this scope. Own partners
 are examined with their correspondingly limited ancestry. Adoptive and foster links
 are excluded from biological ancestry. An ancestry cycle produces an explanatory error.</p>
-<h3>Related partners and independent marriage loops</h3>
+<h3 id="related-partners">Related partnerships</h3>
 <p>Recorded partnerships are included when both people belong to the examined ancestry,
 along with the starting person's own partnerships. A marriage event is not required.
 Multiple family IDs for the same pair are grouped. The pair row gives the nearest known
 biological relationship.</p>
+<h3 id="marriage-loops">Marriage loops</h3>
 <p>Concrete loops are examined only when expanding a pair. For each common ancestor,
 the analysis checks whether two descent paths exist that share no person below that
 ancestor. Shared upper parent continuations are therefore not counted again. An older
@@ -742,7 +745,7 @@ EASY_EN = EASY_EN.replace('<a href="#project">Projects</a>', '<a href="#project"
 COMPLEX_EN = COMPLEX_EN.replace('<a href="#debug">Diagnostics</a>', '<a href="#debug">Diagnostics</a> · <a href="#analysis">Analysis</a>', 1)
 
 _LEGAL_HELP_EN = """
-<h2>License and contact</h2>
+<h2 id="legal">License and contact</h2>
 <p><b>Help → Legal notice and licenses…</b> displays contact details, the project license
 and third-party notices. The program source code and its own documentation use the
 <b>MIT License</b>, Copyright © 2026 Heiko Plaas. The complete English license text is
@@ -775,11 +778,11 @@ biological relationship to the highlighted reference person, even outside the de
 selected for the search. A diagram is available when a path is found. The DNA relatedness
 and inbreeding options also apply to partners. List view has separate partner columns for name,
 relationship, DNA and F. For multiple partners, values appear in the same order down each column.
-Partner columns sort by the first displayed partner. A dash in an F column means the value
-is unavailable. The match count reflects the search.</p>
+Partner columns sort by the first displayed partner. <b>n/a</b> indicates an unavailable
+F coefficient. The match count reflects the search.</p>
 """
 _RELATIVE_SEARCH_EASY_EN = """
-<h2>Relative search</h2>
+<h2 id="relatives">Relative search</h2>
 <p>Highlight a starting person on the right, then open <b>Relative search</b> on
 the left. Select a relationship and click <b>Calculate</b>. The search covers the
 entire loaded GEDCOM, independently of ancestry-network rules.</p>
@@ -806,7 +809,7 @@ value from the pedigree. Additional biological lines can raise the value,
 including relationships outside the searched degrees. The inherited amount may vary.</p>
 """
 _RELATIVE_SEARCH_COMPLEX_EN = """
-<h2>Relative search: scope, generations and degrees</h2>
+<h2 id="relatives">Relative search: scope, generations and degrees</h2>
 <p>Sorting immediately changes the display order. <b>Closest degree</b> uses
 each person's lowest matching degree. <b>Year of birth</b> uses the recorded
 birth year. Missing or ambiguous years sort last, alphabetically by surname.</p>
@@ -871,7 +874,7 @@ EASY_EN += _RELATIVE_SEARCH_EASY_EN + _RELATIVE_SEARCH_PARTNERS_EN
 COMPLEX_EN += _RELATIVE_SEARCH_COMPLEX_EN + _RELATIVE_SEARCH_PARTNERS_EN
 
 EASY_EN += """
-<h2>Global Group search</h2>
+<h2 id="groups">Global Group search</h2>
 <p>In <b>Person search</b>, switch between the <b>Individuals</b> and <b>Group search</b>
 tabs. Group search works independently of starting people. Choose a birth-year range
 and <b>All</b>, <b>Cousins</b> or <b>Uncle / nephew</b>.
@@ -897,7 +900,7 @@ their rules. You can then adjust rules on the right and press <b>Calculate Ances
 Network</b>. Switching between search tabs preserves filters and results.</p>
 """
 COMPLEX_EN += """
-<h2>Global Group search: birth cohorts and grouping</h2>
+<h2 id="groups">Global Group search: birth cohorts and grouping</h2>
 <p><b>Person search</b> contains <b>Individuals</b> and <b>Group search</b> tabs.
 No starting people are required; name, note and other Individuals filters do not apply
 to Group search. Switching tabs preserves criteria and results. Group criteria are
@@ -948,12 +951,13 @@ only when a group is expanded. Column widths are adjustable;
 double-clicking a member opens the existing person details.</p>
 """
 
-_COPY_HELP = "\n<h2>Copying analysis results to the clipboard</h2>\n<p>Every tab under <b>Highlighted starting person – Relationships</b> has <b>Copy contents</b>.\nIt copies the complete result text, not just selected or visible rows, omitting diagram links.\nRelationships and Relative search export their current calculated view and filters. Pedigree collapse\nincludes repeated ancestors and the generation table; Related partnerships includes the entire pair list.\nMarriage loops includes every pair's child entries, even if never expanded. Missing entries are computed\nin a cancellable background process; cancellation or failure preserves the previous clipboard.\nThe selected ancestor depth still applies. No new diagrams are generated.</p>\n"
+_COPY_HELP = "\n<h2 id=\"copy-results\">Copying analysis results to the clipboard</h2>\n<p>Every tab under <b>Highlighted starting person – Relationships</b> has <b>Copy contents</b>.\nIt copies the complete result text, not just selected or visible rows, omitting diagram links.\nRelationships and Relative search export their current calculated view and filters. Pedigree collapse\nincludes repeated ancestors and the generation table; Related partnerships includes the entire pair list.\nMarriage loops includes every pair's child entries, even if never expanded. Missing entries are computed\nin a cancellable background process; cancellation or failure preserves the previous clipboard.\nThe selected ancestor depth still applies. No new diagrams are generated.</p>\n"
 EASY_EN += _COPY_HELP
 COMPLEX_EN += _COPY_HELP
 
 _INBREEDING_EASY_EN = """
-<h3>Inbreeding coefficient</h3>
+<h3 id="coefficient">Inbreeding coefficient</h3>
+<p>Values are displayed to three decimal places. Zero appears as 0.0%. An unavailable value appears as n/a.</p>
 <p>In Marriage loops, the <b>F</b> column shows inbreeding coefficients in the order
 of the names. In a couple row they refer to the two partners. In a loop row they refer
 to the common ancestors. Select a loop to see the <b>F</b> column for every person in
@@ -979,7 +983,7 @@ is marked as partial when older parent records conflict. The DNA relatedness
 value in Relative search compares the reference person directly with each match.</p>
 """
 
-_LARGE_SEARCH_HELP = '<h2>Many starting people and limited screen height</h2>\n<p>For large search spaces the reduced relationship view finds the shortest independent connections directly,\nwithout storing every combination of individual ancestry paths first. Degree and path filters still apply.\nCommon upper parent continuations do not create extra connections.</p>\n<p>The complete connection matrix can grow extremely large for many starting people. Search spaces exceeding\n500,000 theoretically possible path combinations are rejected with an explanatory message; the reduced view\nremains available. A partial matrix is never presented as complete. Turning the matrix off restarts the reduced\nsearch. Background searches remain cancellable.</p>\n<p>If the left search and relationship area does not fit the window, scrollbars make it accessible.\nSplitters and search collapse/enlarge controls remain available.</p>'
+_LARGE_SEARCH_HELP = '<h2 id="large-search">Many starting people and limited screen height</h2>\n<p>For large search spaces the reduced relationship view finds the shortest independent connections directly,\nwithout storing every combination of individual ancestry paths first. Degree and path filters still apply.\nCommon upper parent continuations do not create extra connections.</p>\n<p>The complete connection matrix can grow extremely large for many starting people. Search spaces exceeding\n500,000 theoretically possible path combinations are rejected with an explanatory message; the reduced view\nremains available. A partial matrix is never presented as complete. Turning the matrix off restarts the reduced\nsearch. Background searches remain cancellable.</p>\n<p>If the left search and relationship area does not fit the window, scrollbars make it accessible.\nSplitters and search collapse/enlarge controls remain available.</p>'
 EASY_EN += _LARGE_SEARCH_HELP
 COMPLEX_EN += _LARGE_SEARCH_HELP
 
@@ -987,7 +991,7 @@ _RELATIONSHIP_MAX_HELP = '<p>The maximize button at the top right of the highlig
 EASY_EN += _RELATIONSHIP_MAX_HELP
 COMPLEX_EN += _RELATIONSHIP_MAX_HELP
 
-_NOTE_PLACE_SEARCH_HELP = '<h2>Search notes and places</h2><p>In Person search, <b>Notes</b> searches personal note text, including linked GEDCOM notes. <b>Place</b> searches birth and death places and other personal event places, including baptism, burial and residence. A text fragment is sufficient; matching is case-insensitive. Both fields are AND-combined with all other populated search fields. “Only people with notes” remains available as an additional filter. Resetting search fields clears these fields too. Changing the interface language preserves search terms.</p>'
+_NOTE_PLACE_SEARCH_HELP = '<h2 id="notes-search">Search notes and places</h2><p>In Person search, <b>Notes</b> searches personal note text, including linked GEDCOM notes. <b>Place</b> searches birth and death places and other personal event places, including baptism, burial and residence. A text fragment is sufficient; matching is case-insensitive. Both fields are AND-combined with all other populated search fields. “Only people with notes” remains available as an additional filter. Resetting search fields clears these fields too. Changing the interface language preserves search terms.</p>'
 _NOTE_PLACE_SEARCH_HELP += """
 <h3>Search alternatives and wildcards</h3>
 <p>Separate alternatives within any search field with <b>OR</b>, for example
@@ -1002,12 +1006,12 @@ recorded place separately.</p>
 EASY_EN += _NOTE_PLACE_SEARCH_HELP
 COMPLEX_EN += _NOTE_PLACE_SEARCH_HELP
 
-_LARGE_PDF_HELP = '<h2>Very large PDF drawings</h2><p>PDF export remains on one page. Very large drawings are uniformly reduced so that neither page dimension exceeds14,400 PDF points, allowing common PDF viewers to display the entire page. Text, lines and boxes remain vector graphics and can be zoomed. Routes, dots and boxes outside the reported canvas are included in the page bounds. Small drawings retain their scale. Preview geometry and the actual layout are unchanged.</p>'
+_LARGE_PDF_HELP = '<h2 id="large-pdf">Very large PDF drawings</h2><p>PDF export remains on one page. Very large drawings are uniformly reduced so that neither page dimension exceeds14,400 PDF points, allowing common PDF viewers to display the entire page. Text, lines and boxes remain vector graphics and can be zoomed. Routes, dots and boxes outside the reported canvas are included in the page bounds. Small drawings retain their scale. Preview geometry and the actual layout are unchanged.</p>'
 EASY_EN += _LARGE_PDF_HELP
 COMPLEX_EN += _LARGE_PDF_HELP
 
 _LAYOUT_PROGRESS_HELP = '''
-<h2>Layout progress and time limit</h2>
+<h2 id="layout-progress">Layout progress and time limit</h2>
 <p>The progress window shows the placement attempt and the current step.
 During partner and child routing it displays which connection is being processed.
 That counter restarts on each new attempt.</p>
@@ -1019,3 +1023,6 @@ selection and network calculation are retained.</p>
 '''
 EASY_EN += _LAYOUT_PROGRESS_HELP
 COMPLEX_EN += _LAYOUT_PROGRESS_HELP
+
+EASY_EN = index_help(EASY_EN, english=True)
+COMPLEX_EN = index_help(COMPLEX_EN, english=True)

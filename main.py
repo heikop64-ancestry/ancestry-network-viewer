@@ -38,7 +38,7 @@ from relative_search_panel import RelativeSearchPanel
 from person_group_panel import PersonGroupPanel
 from ancestry_task import AncestryTask
 from clipboard_export import copy_browser
-from inbreeding_display import CHECKBOX, TOOLTIP, InbreedingDisplay, inbreeding_digits, inbreeding_number
+from inbreeding_display import CHECKBOX, TOOLTIP, UNAVAILABLE, InbreedingDisplay, inbreeding_digits, inbreeding_number
 from genealogy.route_rendering import (mrca_route_edge_ids,
                                        mrca_secondary_route_edge_ids,
                                        mrca_partner_segment_styles,
@@ -238,7 +238,7 @@ class PeopleTableModel(QAbstractTableModel):
                 return tr(TOOLTIP)
             if role == Qt.DisplayRole and p.xref in self.inbreeding:
                 if coefficient is None:
-                    return tr('Nicht berechenbar')
+                    return UNAVAILABLE
                 return tr('{0} % (Teilwert)' if result.partial else '{0} %', inbreeding_digits(coefficient))
             return None
         notes = self.notes_for(p)

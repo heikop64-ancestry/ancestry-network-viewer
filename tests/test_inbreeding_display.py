@@ -35,12 +35,12 @@ def test_relationship_checkbox_includes_people_along_the_visible_path(window):
     window.kinship_show_inbreeding.setChecked(True)
     window.show_kinship_path.setChecked(True)
     window.kinship_older_button.click()
-    wait_until(lambda: 'Inzuchtkoeffizient: 12,5 %' in window.start_person_info.toPlainText())
+    wait_until(lambda: 'Inzuchtkoeffizient: 12,500 %' in window.start_person_info.toPlainText())
     text = window.start_person_info.toPlainText()
-    assert 'a →' in text and 'Inzuchtkoeffizient: 0,00 %' in text
+    assert 'a →' in text and 'Inzuchtkoeffizient: 0,0 %' in text
     window._set_language('en', persist=False)
     assert window.kinship_show_inbreeding.text() == 'Show inbreeding coefficient'
-    assert 'Inbreeding coefficient: 12.5%' in window.start_person_info.toPlainText()
+    assert 'Inbreeding coefficient: 12.500%' in window.start_person_info.toPlainText()
     window.kinship_show_inbreeding.setChecked(False)
     assert 'Inbreeding coefficient' not in window.start_person_info.toPlainText()
 
@@ -57,8 +57,8 @@ def test_relative_search_displays_result_coefficients_independently_of_dna_sort(
     panel.calculate_button.click()
     wait_until(lambda: panel._hits is not None)
     panel.show_inbreeding.setChecked(True)
-    wait_until(lambda: 'Inzuchtkoeffizient: 6,25 %' in panel.results.toPlainText())
-    assert 'Inzuchtkoeffizient: 0,00 %' in panel.start_label.text()
+    wait_until(lambda: 'Inzuchtkoeffizient: 6,250 %' in panel.results.toPlainText())
+    assert 'Inzuchtkoeffizient: 0,0 %' in panel.start_label.text()
     assert not panel.sort_order.model().item(panel.sort_order.findData('dna')).isEnabled()
     panel.show_inbreeding.setChecked(False)
     assert 'Inzuchtkoeffizient' not in panel.results.toPlainText()
@@ -87,8 +87,8 @@ def test_selected_circle_coefficient_list_contains_every_person_once(window):
     assert lines[:2] == ['Person', 'F']
     assert len(lines[2:]) == 2 * len(people)
     assert set(lines[2::2]) == people
-    assert any(line.endswith('0,00 %') for line in lines)
-    assert any(line.endswith('nicht berechenbar') for line in lines)
+    assert any(line.endswith('0,0 %') for line in lines)
+    assert 'n/a' in lines
 
     window.resize(1600, 950)
     window.show()
@@ -145,7 +145,7 @@ def test_person_search_calculates_explicitly_for_the_whole_gedcom(window):
     assert set(window.model.inbreeding) == set(doc.people)
     assert window.model.inbreeding['helper'] is None
     assert all(person.xref != 'helper' for person in window.model.people)
-    assert window.proxy.data(window.proxy.index(0, column)) == '12,5 %'
+    assert window.proxy.data(window.proxy.index(0, column)) == '12,500 %'
     assert window.search_fields['given'].text() == 'Start'
     window.search_fields['given'].clear()
     for order in (Qt.DescendingOrder, Qt.AscendingOrder):
@@ -154,13 +154,13 @@ def test_person_search_calculates_explicitly_for_the_whole_gedcom(window):
         numeric = [value for value in values if value is not None]
         assert numeric == sorted(numeric, reverse=order == Qt.DescendingOrder)
         assert values[:len(numeric)] == numeric
-        assert window.proxy.index(window.proxy.rowCount() - 1, column).data() == 'Nicht berechenbar'
+        assert window.proxy.index(window.proxy.rowCount() - 1, column).data() == 'n/a'
     window._set_language('en', persist=False)
     assert window.model.headerData(column, Qt.Horizontal) == 'Inbreeding coeff.'
     assert button.toolTip().startswith('Calculate inbreeding coefficients for all')
     assert button.accessibleName() == 'Calculate inbreeding coefficients for all'
     window.search_fields['given'].setText('Start')
-    assert window.proxy.data(window.proxy.index(0, column)) == '12.5%'
+    assert window.proxy.data(window.proxy.index(0, column)) == '12.500%'
 
 
 def test_person_search_discards_a_cancelled_job_when_loading_another_document(window, monkeypatch):

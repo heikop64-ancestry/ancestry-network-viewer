@@ -174,7 +174,7 @@ def test_list_headers_resize_and_sort_in_both_windows_and_f_dropdown(window):
     assert names() == ('Beta', 'Alpha', 'Gamma')
     click_header(panel._window_table, 2)
     assert names() == ('Alpha', 'Beta', 'Gamma')
-    assert model.index(2, 3).data() == '-'
+    assert model.index(2, 3).data() == 'n/a'
     f_sort = panel.sort_order.findData('inbreeding')
     assert panel.sort_order.model().item(f_sort).isEnabled()
     panel.sort_order.setCurrentIndex(f_sort)
@@ -187,7 +187,7 @@ def test_list_headers_resize_and_sort_in_both_windows_and_f_dropdown(window):
     assert panel._window_table.columnWidth(0) == detached_width
     panel._window_copy.click()
     lines = QApplication.clipboard().text().splitlines()
-    assert lines[1].startswith('Beta\t') and lines[-1].endswith('\t-')
+    assert lines[1].startswith('Beta\t') and lines[-1].endswith('\tn/a')
 
 
 def test_real_background_search_is_lazy_read_only_and_returns_both_sexes(window):
@@ -245,7 +245,7 @@ def test_spouses_are_a_separate_column_with_relationships_and_optional_coefficie
     partner_cell.setPosition(table.cellAt(1, 1).lastCursorPosition().position(), QTextCursor.KeepAnchor)
     right = partner_cell.selectedText()
     assert right.count('related-partner') == 1 and '1955' in right and '2020' in right
-    assert 'Cousine 1. Grades' in right and '12,5 %' in right and '0,00 %' in right
+    assert 'Cousine 1. Grades' in right and '12,5 %' in right and '0,0 %' in right
     assert 'wife' in right and 'Keine biologische Verwandtschaft zur Bezugsperson ermittelt' in right
     copied = browser_text(panel.results)
     assert 'related-partner' in copied and 'Grafik anzeigen' not in copied
@@ -255,7 +255,7 @@ def test_spouses_are_a_separate_column_with_relationships_and_optional_coefficie
     assert 'related-partner' in model.index(0, 4).data() and 'wife' in model.index(0, 4).data()
     assert 'Cousine 1. Grades' in model.index(0, 5).data()
     assert model.index(0, 6).data().split('<br>')[0] == '12,5 %'
-    assert model.index(0, 7).data() == '0,00 %<br>-'
+    assert model.index(0, 7).data() == '0,0 %<br>n/a'
     panel.copy_button.click()
     assert 'Verwandtschaft (Partner)\tDNA (Partner)\tF (Partner)' in QApplication.clipboard().text()
     panel.result_view.setCurrentIndex(panel.result_view.findData('text'))

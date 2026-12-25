@@ -617,7 +617,7 @@ class RelativeSearchPanel(QWidget):
         name = '<b>' + html.escape(analysis_person_label(self.doc, pid)) + '</b>'
         dna = _dna_caption(relatedness, compact=compact) if self.calculate_dna.isChecked() and relatedness else ''
         value = self._inbreeding.caption(pid, compact=compact) if self.show_inbreeding.isChecked() else ''
-        return name, html.escape(dna), html.escape('-' if value == '—' else value)
+        return name, html.escape(dna), html.escape(value)
 
     def _partner_result_cells(self, partner, links, *, compact=False):
         pid = partner.person_xref

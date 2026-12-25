@@ -10,6 +10,7 @@ from i18n import language, tr
 
 
 CHECKBOX = 'Inzest-Coeff. anzeigen'
+UNAVAILABLE = 'n/a'
 TOOLTIP = ('Zeigt den Inzuchtkoeffizienten jeder dargestellten Person aus den biologischen '
            'Elternlinien im gesamten GEDCOM. Fehlende ältere Einträge können den Wert verringern. '
            'Bei fehlenden oder uneindeutigen biologischen Eltern ist er nicht berechenbar.')
@@ -22,11 +23,9 @@ def inbreeding_number(result):
 
 
 def inbreeding_digits(coefficient):
-    percent = coefficient * 100
-    if 0 < percent < 0.00000001:
-        digits = '<0.00000001'
-    else:
-        digits = f'{percent:.8f}'.rstrip('0').rstrip('.') if percent else '0.00'
+    digits = f'{coefficient * 100:.3f}'
+    if digits == '0.000':
+        digits = '0.0'
     return digits.replace('.', ',') if language() == 'de' else digits
 
 
@@ -105,7 +104,7 @@ class InbreedingDisplay(QObject):
         result = self._values[pid]
         coefficient = inbreeding_number(result)
         if coefficient is None:
-            return '—' if compact else tr('Inzuchtkoeffizient: nicht berechenbar')
+            return UNAVAILABLE if compact else tr('Inzuchtkoeffizient: {0}', UNAVAILABLE)
         digits = inbreeding_digits(coefficient)
         if result.partial:
             return tr('{0} % (Teilwert)' if compact else 'Inzuchtkoeffizient (Teilwert): {0} %', digits)
@@ -130,7 +129,7 @@ class InbreedingDisplay(QObject):
                 rows = [f'<tr><th width="75%">{heading}</th><th width="25%">F</th></tr>']
                 for pid in people:
                     name = html.escape(analysis_person_label(document, pid))
-                    value = html.escape(self.caption(pid))
+                    value = html.escape(self.caption(pid, compact=True))
                     rows.append(f'<tr><td>{name}</td><td>{value}</td></tr>')
                 browser.setHtml('<table width="100%" cellspacing="0" cellpadding="3">' + ''.join(rows) + '</table>')
             else:

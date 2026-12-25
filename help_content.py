@@ -1,5 +1,7 @@
 """Offline help for the application's current calculation and display controls."""
 
+from help_index import index_help
+
 STYLE = """
 <style>
 body { font-family: sans-serif; font-size: 11pt; }
@@ -54,6 +56,7 @@ um ihre Breite zu ändern. Ein Doppelklick auf eine Person öffnet ihre Details.
 in die Startpersonenliste. Das funktioniert auch aus einer Grafik heraus. Bereits
 ausgewählte Personen werden nicht doppelt hinzugefügt. Anschließend bei Bedarf
 <b>Ahnen-Netzwerk Berechnen</b> drücken; die geöffnete Grafik bleibt zunächst erhalten.</p>
+<h3 id="kinship">Beziehungen</h3>
 <p>Die Box <b>Markierte Startperson – Beziehungen</b> zeigt Informationen zur rechts angeklickten
 Startperson und ihre nächste Beziehung zu den anderen Startpersonen.
 <b>Verbindung anzeigen</b> zeigt den Weg über die jüngsten gemeinsamen Vorfahren.
@@ -796,7 +799,7 @@ bei Auswahlwechsel frisch aus der importierten Abstammung ermittelt.</p>
 
 EASY += """
 <h2 id="analysis">9. Ahnenimplex, Verwandtenpartnerschaften und Heiratskreise</h2>
-<p>Im Frame Markierte Startperson – Beziehungen gibt es vier Reiter. Beziehungen bleibt
+<p>Im Frame Markierte Startperson – Beziehungen gibt es fünf Reiter. Beziehungen bleibt
 wie bisher. Die drei Analyse-Reiter gehören zur gerade markierten Startperson und
 untersuchen die geladene GEDCOM-Abstammung unabhängig von den Netzwerkregeln.</p>
 <table><tr><th>Reiter</th><th>Welche Frage beantwortet er?</th></tr>
@@ -807,16 +810,16 @@ untersuchen die geladene GEDCOM-Abstammung unabhängig von den Netzwerkregeln.</
 Ansicht. Auch Untersuchen, Vorfahrentiefe und Status haben passende Hinweise.
 Untersuchen bereitet die jeweilige Liste vor; eine Grafik wird erst über Wege anzeigen
 oder Kreis anzeigen erzeugt.</p>
-<ul><li><b>Ahnenimplex:</b> listet Vorfahren, die über mehrere Abstammungswege vorkommen.
+<ul><li><a name="implex"></a><b>Ahnenimplex:</b> listet Vorfahren, die über mehrere Abstammungswege vorkommen.
 Eine Ahnenposition ist ein Platz in der Abstammung: zwei Eltern, vier Großeltern,
 acht Urgroßeltern. Dieselbe Person kann mehrere Plätze belegen. Die Generationstabelle
 trennt mögliche Positionen, bekannte Positionen, verschiedene Personen, Wiederholungen
 und unbekannte Positionen. Fehlende Forschung ist kein nachgewiesener Ahnenimplex.</li>
-<li><b>Verwandtenpartnerschaften:</b> zeigt biologisch verwandte Partnerpaare innerhalb
+<li><a name="related-partners"></a><b>Verwandtenpartnerschaften:</b> zeigt biologisch verwandte Partnerpaare innerhalb
 der Abstammung sowie eigene verwandte Partner. Eine Partnerschaft zählt auch ohne
 Heiratseintrag. Die Paare sind nach dem Geburts- oder Taufjahr des jüngeren Partners
 sortiert, jüngste zuerst; unbekannte Jahre stehen am Ende. Verbindungen ermitteln führt zur passenden Heiratskreis-Liste.</li>
-<li><b>Heiratskreise:</b> Partnerpaar aufklappen, um seine Verbindungen untersuchen zu lassen.
+<li><a name="marriage-loops"></a><b>Heiratskreise:</b> Partnerpaar aufklappen, um seine Verbindungen untersuchen zu lassen.
 Einen untergeordneten Eintrag auswählen und Kreis anzeigen anklicken. Erst jetzt entsteht
 seine Grafik direkt im Frame. Zurück zur Liste, Vorheriger/Nächster Kreis und Großansicht
 helfen beim Durchgehen. Die Großansicht bietet SVG und PDF.</li></ul>
@@ -849,7 +852,7 @@ und im Seiteninhalt. Untersuchen erklärt je Ansicht die Zählung, die Paarliste
 Vorbereitung der Kreissuche. Vorfahrentiefe und Status erläutern jeweils ihren Bezug zur
 aktuellen Auswertung. Feldbezogene Hinweise auf Tabellen, Spalten und Buttons ergänzen
 diese Erklärungen; die allgemeine Beziehungsbeschreibung wird nicht auf die Analysen vererbt.</p>
-<h3>Ahnenpositionen und Forschungslücken</h3>
+<h3 id="implex">Ahnenimplex – Ahnenpositionen und Forschungslücken</h3>
 <p>Für jede Generation werden die besetzten Abstammungspositionen durch Weitergabe ihrer
 Anzahlen an die biologischen Eltern gezählt. Mehrere Wege zu derselben GEDCOM-ID zählen
 mehrere Positionen. Doppelte FAM-Datensätze derselben biologischen Verbindung werden nicht
@@ -864,11 +867,12 @@ kürzester Entfernung zur Startperson. Ein Kreis kann innerhalb dieses Bereichs 
 lange Zweige haben. Eigene Partner werden mit ihrem entsprechend begrenzten Ahnenbereich
 untersucht. Adoptiv- und Pflegeverbindungen zählen nicht als biologische Abstammung.
 Ein Abstammungszyklus erzeugt eine erklärende Fehlermeldung statt unbegrenzter Zählung.</p>
-<h3>Verwandte Partner und eigenständige Heiratskreise</h3>
+<h3 id="related-partners">Verwandtenpartnerschaften</h3>
 <p>Berücksichtigt werden dokumentierte Partnerpaare, deren beide Personen in der
 untersuchten Abstammung liegen, sowie eigene Partnerschaften der Startperson.
 Ein Heiratseintrag ist nicht erforderlich. Mehrere Familiennummern desselben Paars
 werden zusammengefasst. Die Paarzeile nennt die nächste ermittelte biologische Beziehung.</p>
+<h3 id="marriage-loops">Heiratskreise</h3>
 <p>Erst beim Aufklappen eines Paars werden konkrete Kreise ermittelt. Für einen gemeinsamen
 Vorfahren wird geprüft, ob zwei Abstammungswege existieren, die unterhalb dieses Vorfahren
 keine Person gemeinsam haben. Gemeinsame obere Elternfortsetzungen eines bereits
@@ -904,7 +908,7 @@ EASY = EASY.replace('<a href="#project">Projekte</a>', '<a href="#project">Proje
 COMPLEX = COMPLEX.replace('<a href="#debug">Diagnose</a>', '<a href="#debug">Diagnose</a> · <a href="#analysis">Analysen</a>', 1)
 
 _LEGAL_HELP = """
-<h2>Lizenz und Kontakt</h2>
+<h2 id="legal">Lizenz und Kontakt</h2>
 <p>Unter <b>Hilfe → Impressum und Lizenzen…</b> stehen Kontaktangaben,
 die Projektlizenz und Hinweise auf Drittkomponenten. Programmcode und eigene Dokumentation
 stehen unter der <b>MIT-Lizenz</b>, Copyright © 2026 Heiko Plaas.
@@ -941,11 +945,11 @@ außerhalb der gesuchten Grade liegt. Wenn ein Weg ermittelt wird, lässt er sic
 öffnen. Die Optionen für DNA-Gleichheit und Inzuchtkoeffizient gelten auch für die Partner.
 Die Listenansicht hat eigene Partnerspalten für Name, Verwandtschaft, DNA und F.
 Bei mehreren Partnern stehen die Werte in der gleichen Reihenfolge untereinander. Für die
-Sortierung der Partnerspalten ist der erste angezeigte Partner maßgeblich. Ein Strich in einer
-F-Spalte steht für einen nicht berechenbaren Wert. Die Trefferzahl bezieht sich auf die gesuchten Personen.</p>
+Sortierung der Partnerspalten ist der erste angezeigte Partner maßgeblich.
+<b>n/a</b> kennzeichnet einen nicht berechenbaren F-Wert. Die Trefferzahl bezieht sich auf die gesuchten Personen.</p>
 """
 _RELATIVE_SEARCH_EASY = """
-<h2>Verwandtensuche</h2>
+<h2 id="relatives">Verwandtensuche</h2>
 <p>Markiere rechts eine Startperson und öffne links den Reiter <b>Verwandtensuche</b>.
 Wähle die Verwandtschaft und drücke <b>Berechnen</b>. Gesucht wird im gesamten
 geladenen GEDCOM, unabhängig von den Regeln für das Ahnen-Netzwerk.</p>
@@ -972,7 +976,7 @@ Verwandtschaftswert aus dem Stammbaum. Weitere biologische Linien können den We
 erhöhen, auch außerhalb der gesuchten Grade. Der tatsächlich geerbte Anteil kann abweichen.</p>
 """
 _RELATIVE_SEARCH_COMPLEX = """
-<h2>Verwandtensuche: Suchraum, Generationen und Grade</h2>
+<h2 id="relatives">Verwandtensuche: Suchraum, Generationen und Grade</h2>
 <p>Die Sortierung verändert die Anzeige sofort. <b>Jüngster Grad</b> verwendet je
 Person den kleinsten gefundenen Grad. <b>Geburtsjahr</b> verwendet das dokumentierte
 Geburtsjahr. Fehlende oder mehrdeutige Jahre stehen zuletzt, alphabetisch nach Nachname.</p>
@@ -1039,7 +1043,7 @@ EASY += _RELATIVE_SEARCH_EASY + _RELATIVE_SEARCH_PARTNERS
 COMPLEX += _RELATIVE_SEARCH_COMPLEX + _RELATIVE_SEARCH_PARTNERS
 
 EASY += """
-<h2>Globale Gruppensuche</h2>
+<h2 id="groups">Globale Gruppensuche</h2>
 <p>In <b>Personensuche</b> wechselst du zwischen den Reitern <b>Einzelpersonen</b> und
 <b>Gruppensuche</b>. Im zweiten Reiter suchst du unabhängig von Startpersonen
 nach Personengruppen. Wähle den Geburtszeitraum und <b>Alle</b>, <b>Cousins / Cousinen</b>
@@ -1066,7 +1070,7 @@ rechts einstellen und <b>Ahnen-Netzwerk Berechnen</b> drücken.
 Beim Wechsel zwischen den Suchreitern bleiben Suchfelder und Ergebnisse erhalten.</p>
 """
 COMPLEX += """
-<h2>Globale Gruppensuche: Zeitfenster und Gruppenbildung</h2>
+<h2 id="groups">Globale Gruppensuche: Zeitfenster und Gruppenbildung</h2>
 <p><b>Personensuche</b> enthält die Reiter <b>Einzelpersonen</b> und <b>Gruppensuche</b>.
 Die Suche benötigt keine Startpersonen und übernimmt keine Namens-, Notiz- oder sonstigen
 Suchfilter des Einzelpersonen-Reiters. Die Kriterien und Ergebnisse bleiben bei einem
@@ -1126,7 +1130,9 @@ auf ein Mitglied öffnet die bestehenden Personendetails.</p>
 """
 
 _INBREEDING_EASY = """
-<h3>Inzuchtkoeffizient</h3>
+<h3 id="coefficient">Inzuchtkoeffizient</h3>
+<p>Die Anzeige rundet auf drei Nachkommastellen. Null erscheint als 0,0 %. Bei fehlendem
+oder nicht berechenbarem Wert steht n/a.</p>
 <p>Unter Heiratskreise stehen in der Spalte <b>F</b> die Inzuchtkoeffizienten in der
 Reihenfolge der Namen. In der Paarzeile gelten sie für die beiden Partner, in der
 Kreiszeile für die gemeinsamen Vorfahren. Wähle einen Kreis, um darunter die Spalte
@@ -1155,11 +1161,11 @@ Bezugsperson direkt mit dem jeweiligen Treffer.</p>
 EASY += _INBREEDING_EASY
 COMPLEX += _INBREEDING_COMPLEX
 
-_COPY_HELP = '\n<h2>Ergebnislisten in die Zwischenablage kopieren</h2>\n<p>Jeder Reiter unter <b>Markierte Startperson – Beziehungen</b> besitzt <b>Inhalte kopieren</b>.\nDer Button kopiert den vollständigen Ergebnistext, nicht nur markierte oder sichtbare Zeilen.\nReine Grafiklinks werden weggelassen. Beziehungen und Verwandtensuche exportieren die aktuelle\nberechnete Ansicht einschließlich ihrer eingestellten Filter. Ahnenimplex enthält Mehrfachvorfahren\nund Generationentabelle, Verwandtenpartnerschaften die gesamte Paarliste. Bei Heiratskreisen\nwerden alle Paar-Unterlisten berücksichtigt, auch bislang nicht aufgeklappte; nötige Berechnungen\nlaufen abbrechbar im Hintergrund. Bei Abbruch oder Fehler bleibt die bisherige Zwischenablage erhalten.\nDie gewählte Vorfahrentiefe bleibt gültig. Grafiken werden nicht neu erzeugt.</p>\n'
+_COPY_HELP = '\n<h2 id="copy-results">Ergebnislisten in die Zwischenablage kopieren</h2>\n<p>Jeder Reiter unter <b>Markierte Startperson – Beziehungen</b> besitzt <b>Inhalte kopieren</b>.\nDer Button kopiert den vollständigen Ergebnistext, nicht nur markierte oder sichtbare Zeilen.\nReine Grafiklinks werden weggelassen. Beziehungen und Verwandtensuche exportieren die aktuelle\nberechnete Ansicht einschließlich ihrer eingestellten Filter. Ahnenimplex enthält Mehrfachvorfahren\nund Generationentabelle, Verwandtenpartnerschaften die gesamte Paarliste. Bei Heiratskreisen\nwerden alle Paar-Unterlisten berücksichtigt, auch bislang nicht aufgeklappte; nötige Berechnungen\nlaufen abbrechbar im Hintergrund. Bei Abbruch oder Fehler bleibt die bisherige Zwischenablage erhalten.\nDie gewählte Vorfahrentiefe bleibt gültig. Grafiken werden nicht neu erzeugt.</p>\n'
 EASY += _COPY_HELP
 COMPLEX += _COPY_HELP
 
-_LARGE_SEARCH_HELP = '<h2>Viele Startpersonen und begrenzte Bildschirmhöhe</h2>\n<p>Die reduzierte Beziehungsansicht ermittelt bei großen Suchräumen die kürzesten unabhängigen Verbindungen direkt,\nohne zunächst sämtliche Kombinationen der einzelnen Ahnenwege zu speichern. Die Filter für Grad und Pfade gelten weiterhin.\nGemeinsame obere Elternfortsetzungen erzeugen keine zusätzliche Verbindung.</p>\n<p>Die vollständige Verbindungsmatrix kann bei vielen Startpersonen extrem groß werden. Oberhalb von 500.000\nrechnerisch möglichen Wegkombinationen wird sie mit einer verständlichen Meldung abgelehnt; die reduzierte Ansicht\nbleibt verfügbar. Es wird keine unvollständige Matrix als vollständig ausgegeben. Ausschalten der Matrix startet\ndie reduzierte Suche erneut. Die Hintergrundsuche bleibt abbrechbar.</p>\n<p>Wenn die linke Such- und Beziehungsansicht nicht in die Fenstergröße passt, erhält sie Scrollbalken.\nDie Teilungsleisten sowie Ein-/Ausklappen und Vergrößern der Suche bleiben nutzbar.</p>'
+_LARGE_SEARCH_HELP = '<h2 id="large-search">Viele Startpersonen und begrenzte Bildschirmhöhe</h2>\n<p>Die reduzierte Beziehungsansicht ermittelt bei großen Suchräumen die kürzesten unabhängigen Verbindungen direkt,\nohne zunächst sämtliche Kombinationen der einzelnen Ahnenwege zu speichern. Die Filter für Grad und Pfade gelten weiterhin.\nGemeinsame obere Elternfortsetzungen erzeugen keine zusätzliche Verbindung.</p>\n<p>Die vollständige Verbindungsmatrix kann bei vielen Startpersonen extrem groß werden. Oberhalb von 500.000\nrechnerisch möglichen Wegkombinationen wird sie mit einer verständlichen Meldung abgelehnt; die reduzierte Ansicht\nbleibt verfügbar. Es wird keine unvollständige Matrix als vollständig ausgegeben. Ausschalten der Matrix startet\ndie reduzierte Suche erneut. Die Hintergrundsuche bleibt abbrechbar.</p>\n<p>Wenn die linke Such- und Beziehungsansicht nicht in die Fenstergröße passt, erhält sie Scrollbalken.\nDie Teilungsleisten sowie Ein-/Ausklappen und Vergrößern der Suche bleiben nutzbar.</p>'
 EASY += _LARGE_SEARCH_HELP
 COMPLEX += _LARGE_SEARCH_HELP
 
@@ -1167,7 +1173,7 @@ _RELATIONSHIP_MAX_HELP = '<p>Das Vergrößern-Symbol oben rechts im Rahmen „Ma
 EASY += _RELATIONSHIP_MAX_HELP
 COMPLEX += _RELATIONSHIP_MAX_HELP
 
-_NOTE_PLACE_SEARCH_HELP = '<h2>Nach Notizen und Orten suchen</h2><p>In der Personensuche durchsucht <b>Notizen</b> die Notiztexte der Person, auch verknüpfte GEDCOM-Notizen. <b>Ort</b> durchsucht Geburts- und Sterbeorte sowie weitere persönliche Ereignisorte, etwa Taufe, Bestattung und Wohnort. Ein Teil des Textes genügt; Groß-/Kleinschreibung wird ignoriert. Beide Felder werden mit allen anderen ausgefüllten Suchfeldern UND-verknüpft. „Nur Personen mit Notiz“ bleibt als zusätzlicher Filter nutzbar. „Suchfelder zurücksetzen“ leert auch die beiden neuen Felder. Ein Sprachwechsel behält die Suchbegriffe bei.</p>'
+_NOTE_PLACE_SEARCH_HELP = '<h2 id="notes-search">Nach Notizen und Orten suchen</h2><p>In der Personensuche durchsucht <b>Notizen</b> die Notiztexte der Person, auch verknüpfte GEDCOM-Notizen. <b>Ort</b> durchsucht Geburts- und Sterbeorte sowie weitere persönliche Ereignisorte, etwa Taufe, Bestattung und Wohnort. Ein Teil des Textes genügt; Groß-/Kleinschreibung wird ignoriert. Beide Felder werden mit allen anderen ausgefüllten Suchfeldern UND-verknüpft. „Nur Personen mit Notiz“ bleibt als zusätzlicher Filter nutzbar. „Suchfelder zurücksetzen“ leert auch die beiden neuen Felder. Ein Sprachwechsel behält die Suchbegriffe bei.</p>'
 _NOTE_PLACE_SEARCH_HELP += """
 <h3>Suchalternativen und Platzhalter</h3>
 <p>In jedem Suchfeld kannst du Alternativen mit <b>OR</b> trennen, etwa
@@ -1182,12 +1188,12 @@ jeder erfasste Ort einzeln geprüft.</p>
 EASY += _NOTE_PLACE_SEARCH_HELP
 COMPLEX += _NOTE_PLACE_SEARCH_HELP
 
-_LARGE_PDF_HELP = '<h2>Sehr große PDF-Grafiken</h2><p>Der PDF-Export bleibt einseitig. Sehr große Zeichnungen werden proportional so verkleinert, dass keine Seitenkante mehr als14.400 PDF-Punkte beträgt. Dadurch können übliche PDF-Anzeigeprogramme die ganze Seite anzeigen. Texte, Linien und Boxen bleiben Vektorgrafik und lassen sich weiter vergrößern. Auch außerhalb der gemeldeten Zeichenfläche liegende Routen, Punkte und Boxen werden für die Seitengrenzen berücksichtigt. Kleine Zeichnungen behalten ihren Maßstab. Die Vorschau und das eigentliche Layout werden dabei nicht verändert.</p>'
+_LARGE_PDF_HELP = '<h2 id="large-pdf">Sehr große PDF-Grafiken</h2><p>Der PDF-Export bleibt einseitig. Sehr große Zeichnungen werden proportional so verkleinert, dass keine Seitenkante mehr als14.400 PDF-Punkte beträgt. Dadurch können übliche PDF-Anzeigeprogramme die ganze Seite anzeigen. Texte, Linien und Boxen bleiben Vektorgrafik und lassen sich weiter vergrößern. Auch außerhalb der gemeldeten Zeichenfläche liegende Routen, Punkte und Boxen werden für die Seitengrenzen berücksichtigt. Kleine Zeichnungen behalten ihren Maßstab. Die Vorschau und das eigentliche Layout werden dabei nicht verändert.</p>'
 EASY += _LARGE_PDF_HELP
 COMPLEX += _LARGE_PDF_HELP
 
 _LAYOUT_PROGRESS_HELP = '''
-<h2>Fortschritt und Zeitlimit für das Layout</h2>
+<h2 id="layout-progress">Fortschritt und Zeitlimit für das Layout</h2>
 <p>Das Fortschrittsfenster zeigt den Platzierungsversuch und den aktuellen Schritt.
 Beim Routing von Partnerverbindungen und Kinderzweigen zeigt die Anzeige, welche
 Verbindung gerade bearbeitet wird. Bei einem neuen Versuch beginnt diese Zählung erneut.</p>
@@ -1199,3 +1205,6 @@ und die Netzwerkberechnung bleiben dabei erhalten.</p>
 '''
 EASY += _LAYOUT_PROGRESS_HELP
 COMPLEX += _LAYOUT_PROGRESS_HELP
+
+EASY = index_help(EASY)
+COMPLEX = index_help(COMPLEX)

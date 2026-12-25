@@ -11,20 +11,22 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
 from ancestry_task import AncestryTask
 from genealogy.analysis_graph import analysis_person_label, build_connection_layout
 from genealogy.kinship import _term
-from clipboard_export import copy_browser
+from clipboard_export import copy_browser, copy_table
 from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
     MAX_GENERATION, RelativeSearchSettings, relationship_steps)
 from i18n import tr, language
 from inbreeding_display import CHECKBOX, TOOLTIP, InbreedingDisplay
 from layout_process import LayoutCalculationDialog
+from relative_results_table import COLUMNS, RelativeResultsModel, RelativeResultsTable
 from search_filters import birth_year, name_parts
 
 
 _SORT_ORDERS = (
     ('degree', 'Jüngster Grad'), ('surname', 'Nachname'),
     ('given', 'Vorname'), ('birth', 'Geburtsjahr'), ('dna', 'DNA-Gleichheit'),
+    ('inbreeding', 'F-Coeff.'),
 )
-_RESULT_VIEWS = (('text', 'Textansicht'), ('table', 'Listenansicht'))
+_RESULT_VIEWS = (('table', 'Listenansicht'), ('text', 'Textansicht'))
 
 
 def _name_sort_key(name):
@@ -83,6 +85,7 @@ class RelativeSearchPanel(QWidget):
         self._tasks = set()
         self._token = 0
         self._hits = None
+        self._search_settings = None
         self._dna_ready = False
         self._partners = None
         self._partner_dna_ready = False
@@ -92,6 +95,8 @@ class RelativeSearchPanel(QWidget):
         self._current_graph = None
         self._graph_cache = {}
         self._result_window = None
+        self._header_sort = None
+        self._table_model = RelativeResultsModel(self)
         self._message = ('Bitte eine Startperson markieren und Berechnen drücken.', ())
         root = QVBoxLayout(self)
         self.start_label = QLabel()
@@ -164,7 +169,7 @@ class RelativeSearchPanel(QWidget):
         actions.addWidget(self.calculate_button)
         actions.addWidget(self.cancel_button)
         self.copy_button=QPushButton()
-        self.copy_button.clicked.connect(lambda: copy_browser(self.results, table=self.result_view.currentData() == 'table'))
+        self.copy_button.clicked.connect(lambda: self._copy_results(self.results))
         actions.addWidget(self.copy_button)
         self.open_window_button = QPushButton()
         self.open_window_button.clicked.connect(self._open_results_window)
@@ -188,7 +193,11 @@ class RelativeSearchPanel(QWidget):
         self.results.setOpenLinks(False)
         self.results.setOpenExternalLinks(False)
         self.results.anchorClicked.connect(self._open_graph)
-        self.stack.addWidget(self.results)
+        self.result_table = self._new_results_table()
+        self.result_pages = QStackedWidget()
+        self.result_pages.addWidget(self.result_table)
+        self.result_pages.addWidget(self.results)
+        self.stack.addWidget(self.result_pages)
         self.graph_page = QWidget()
         self.graph_layout = QVBoxLayout(self.graph_page)
         self.graph_layout.setContentsMargins(0,0,0,0)
@@ -210,7 +219,8 @@ class RelativeSearchPanel(QWidget):
         self.range.toggled.connect(self._query_changed)
         self.generation_range.toggled.connect(self._query_changed)
         self.both.toggled.connect(self._query_changed)
-        self.sort_order.currentIndexChanged.connect(self._render_results)
+        self.sort_order.currentIndexChanged.connect(self._sort_order_changed)
+        self.sort_order.activated.connect(lambda _: self._sort_order_changed() if self._header_sort is not None else None)
         self.result_view.currentIndexChanged.connect(self._render_results)
         self.calculate_dna.toggled.connect(self._dna_changed)
         self.show_inbreeding.toggled.connect(self._refresh_inbreeding)
@@ -272,14 +282,7 @@ class RelativeSearchPanel(QWidget):
         self.until_label.setEnabled(self.until.isEnabled())
         self.sort_order.setEnabled(valid)
         self.sort_label.setEnabled(valid)
-        dna_sort = self.sort_order.findData('dna')
-        dna_available = self._dna_ready and any(
-            _sortable_dna_value(hit.dna_relatedness) is not None for hit in self._hits or ()
-        )
-        self.sort_order.model().item(dna_sort).setEnabled(dna_available)
-        if not dna_available and self.sort_order.currentData() == 'dna':
-            with QSignalBlocker(self.sort_order):
-                self.sort_order.setCurrentIndex(self.sort_order.findData('degree'))
+        self._update_sort_choices()
         self.calculate_dna.setEnabled(valid and self._task is None)
         self.show_inbreeding.setEnabled(valid)
         self.show_partners.setEnabled(valid and self._task is None)
@@ -312,12 +315,14 @@ class RelativeSearchPanel(QWidget):
 
     def _reset_results(self):
         self._hits = None
+        self._search_settings = None
         self._dna_ready = False
         self._partners = None
         self._partner_dna_ready = False
         self._partner_graphs = ()
         self._clear_graph()
         self.results.clear()
+        self._table_model.set_rows(())
         if self._result_window is not None:
             self._window_results.clear()
 
@@ -332,6 +337,7 @@ class RelativeSearchPanel(QWidget):
         self.cancel(silent=True)
         self._reset_results()
         settings = self.settings()
+        self._search_settings = settings
         self._run_search(
             {'kind': 'relatives', 'args': (self.doc, self.start, settings)},
             'Verwandtensuche läuft im Hintergrund …',
@@ -437,97 +443,194 @@ class RelativeSearchPanel(QWidget):
         self.start_label.setText(caption)
         self._render_results()
 
+    def _update_sort_choices(self):
+        available = {
+            'dna': self._dna_ready and any(_sortable_dna_value(hit.dna_relatedness) is not None
+                                            for hit in self._hits or ()),
+            'inbreeding': self.show_inbreeding.isChecked() and any(
+                self._inbreeding.coefficient(hit.person_xref) is not None for hit in self._hits or ()),
+        }
+        for key, enabled in available.items():
+            self.sort_order.model().item(self.sort_order.findData(key)).setEnabled(enabled)
+            if not enabled and self.sort_order.currentData() == key:
+                with QSignalBlocker(self.sort_order):
+                    self.sort_order.setCurrentIndex(self.sort_order.findData('degree'))
+
+    def _table_columns(self):
+        columns = [0, 1]
+        if self.calculate_dna.isChecked():
+            columns.append(2)
+        if self.show_inbreeding.isChecked():
+            columns.append(3)
+        if self.show_partners.isChecked():
+            columns.extend((4, 5))
+            if self.calculate_dna.isChecked():
+                columns.append(6)
+            if self.show_inbreeding.isChecked():
+                columns.append(7)
+        return columns
+
+    def _sort_order_changed(self, *_):
+        self._header_sort = None
+        self._render_results()
+
+    def _sort_selection(self, columns):
+        if self._header_sort is not None:
+            key, direction = self._header_sort
+            if any(COLUMNS[column][0] == key for column in columns):
+                return key, direction
+            self._header_sort = None
+        key = self.sort_order.currentData()
+        return key, Qt.DescendingOrder if key in ('dna', 'inbreeding') else Qt.AscendingOrder
+
+    def _sort_by_header(self, column):
+        key = COLUMNS[column][0]
+        active_key, direction = self._sort_selection(self._table_columns())
+        descending = active_key == key and direction == Qt.AscendingOrder
+        self._header_sort = key, Qt.DescendingOrder if descending else Qt.AscendingOrder
+        self._render_results()
+
+    def _new_results_table(self, window=None):
+        table = RelativeResultsTable(self._table_model)
+        table.horizontalHeader().sectionClicked.connect(self._sort_by_header)
+        table.link_clicked.connect(lambda url: self._open_graph(url, window=window))
+        return table
+
+    def _copy_results(self, browser):
+        if self.result_view.currentData() == 'table':
+            copy_table(self._table_model.clipboard_document(self._table_columns()))
+        else:
+            copy_browser(browser)
+
+    def _name_key(self, pid):
+        given, surname = map(_name_sort_key, name_parts(self.doc.people[pid]))
+        return not surname, surname, given, pid
+
+    def _sorted_people(self, grouped, order, direction):
+        def sort_value(pid):
+            if order == 'given':
+                return self._name_key(pid)[2] or None
+            if order == 'birth':
+                year = birth_year(self.doc.people[pid].birth_date)
+                return int(year) if year else None
+            if order == 'dna':
+                return _sortable_dna_value(grouped[pid][0][1].dna_relatedness)
+            if order == 'inbreeding':
+                return self._inbreeding.coefficient(pid)
+            if order == 'degree':
+                if self._header_sort is not None:
+                    return min((hit.degree, hit.up + hit.down) for _, hit in grouped[pid])
+                return min(hit.degree for _, hit in grouped[pid])
+            if order.startswith('partner'):
+                partners = (self._partners or {}).get(pid, ())
+                if not partners:
+                    return None
+                partner = partners[0]
+                if order == 'partner_dna':
+                    return _sortable_dna_value(partner.dna_relatedness)
+                if order == 'partner_inbreeding':
+                    return self._inbreeding.coefficient(partner.person_xref)
+                if order == 'partner_degree':
+                    if partner.connection:
+                        steps = [len(path) - 1 for path in partner.connection.paths]
+                        return sum(steps), max(steps)
+                    return (0, 0) if partner.person_xref == self.start else None
+                return self._name_key(partner.person_xref)[:3]
+            no_surname, surname, given, _ = self._name_key(pid)
+            if self._header_sort is not None:
+                return (surname or given, given) if surname or given else None
+            return (surname, given) if not no_surname else None
+
+        names = sorted(grouped, key=self._name_key)
+        known, missing = [], []
+        for pid in names:
+            value = sort_value(pid)
+            if value is None:
+                missing.append(pid)
+            else:
+                known.append((value, pid))
+        known.sort(key=lambda result: result[0], reverse=direction == Qt.DescendingOrder)
+        return [pid for _, pid in known] + missing
+
     def _render_results(self, *_):
+        table_view = self.result_view.currentData() == 'table'
+        self.result_pages.setCurrentIndex(0 if table_view else 1)
+        self._update_sort_choices()
+        columns = self._table_columns()
+        order, direction = self._sort_selection(columns)
+        sort_column = next((column for column in columns if COLUMNS[column][0] == order), None)
+        self.result_table.set_columns(columns, sort_column, direction)
+        if self._result_window is not None:
+            self._window_table.set_columns(columns, sort_column, direction)
         if self._hits is None:
             self.results.clear()
+            self._sync_results_window('')
             return
         grouped = defaultdict(list)
         for index,hit in enumerate(self._hits): grouped[hit.person_xref].append((index,hit))
-        order = self.sort_order.currentData()
-
-        def sort_key(pid):
-            person = self.doc.people[pid]
-            given, surname = map(_name_sort_key, name_parts(person))
-            surname_key = (not surname, surname, given, pid)
-            if order == 'given':
-                return (not given, given, *surname_key)
-            if order == 'birth':
-                year = birth_year(person.birth_date)
-                return (not year, int(year) if year else 0, *surname_key)
-            if order == 'dna':
-                value = _sortable_dna_value(grouped[pid][0][1].dna_relatedness)
-                return (value is None, -value if value is not None else 0, *surname_key)
-            if order == 'degree':
-                return (min(hit.degree for _, hit in grouped[pid]), *surname_key)
-            return surname_key
-
         show_partners = self.show_partners.isChecked()
-        table_view = self.result_view.currentData() == 'table'
-        show_table = bool(grouped) and (table_view or show_partners)
+        text_with_partners = bool(grouped) and show_partners and not table_view
         sections = []
+        table_rows = []
         partner_links = {pid: index for index, (pid, _) in enumerate(self._partner_graphs)}
-        if show_table:
+        if text_with_partners:
             sections.append('<table width="100%" cellspacing="0" cellpadding="5">')
-            headings = ['Gefundene Person']
-            if table_view:
-                headings.append('Verwandtschaft')
-                if self.calculate_dna.isChecked():
-                    headings.append('DNA-Gleichheit')
-                if self.show_inbreeding.isChecked():
-                    headings.append('F')
-            if show_partners:
-                headings.append('Ehepartner')
-            sections.append(self._result_row([html.escape(tr(heading)) for heading in headings],
-                                             heading=True, equal_width=not table_view))
-        for pid in sorted(grouped, key=sort_key):
+            sections.append(self._result_row([html.escape(tr('Gefundene Person')), html.escape(tr('Ehepartner'))], heading=True))
+        for pid in self._sorted_people(grouped, order, direction):
             rows = self._person_result_lines(pid, grouped[pid][0][1].dna_relatedness, compact=table_view)
             relationships = []
             for index,hit in sorted(grouped[pid], key=lambda item: item[1].degree):
                 term=_term(hit.up,hit.down,self.doc.people[pid].sex.upper())
                 relationships.append(self._graph_link(term, 'relative-graph', index))
+            partners = (self._partners or {}).get(pid, ()) if show_partners else ()
             if table_view:
-                cells = [rows[0], '<br>'.join(relationships), *rows[1:]]
+                partner_cells = [self._partner_result_cells(partner, partner_links, compact=True) for partner in partners]
+                partner_columns = (tuple('<br>'.join(value or '-' for value in column)
+                                         for column in zip(*partner_cells))
+                                   if partner_cells else ('', '', '', ''))
+                table_rows.append((rows[0], '<br>'.join(relationships), *rows[1:], *partner_columns))
             else:
-                cells = ['<p>' + '<br>'.join(filter(None, rows + relationships)) + '</p>']
-            if show_partners:
-                cells.append(''.join(self._partner_result_html(partner, partner_links)
-                                     for partner in (self._partners or {}).get(pid, ())))
-            sections.append(self._result_row(cells, equal_width=not table_view) if show_table else cells[0] + '<hr>')
-        if show_table:
+                hit = '<p>' + '<br>'.join(filter(None, (*rows, *relationships))) + '</p>'
+                if text_with_partners:
+                    partner_html = ''.join('<p>' + '<br>'.join(filter(None, (name, dna, coefficient, relation))) + '</p>'
+                                           for name, relation, dna, coefficient in (
+                                               self._partner_result_cells(partner, partner_links) for partner in partners))
+                    sections.append(self._result_row([hit, partner_html]))
+                else:
+                    sections.append(hit + '<hr>')
+        if text_with_partners:
             sections.append('</table>')
+        if table_view:
+            self._table_model.set_rows(table_rows)
         scrollbar = self.results.verticalScrollBar()
         scroll = scrollbar.value()
         content = ''.join(sections)
-        self.results.setHtml(content)
-        scrollbar.setValue(scroll)
+        if not table_view:
+            self.results.setHtml(content)
+            scrollbar.setValue(scroll)
         self._sync_results_window(content)
         if self._task is None:
             if grouped: self._set_message('Treffer: {0} Personen · {1} Beziehungen',len(grouped),len(self._hits))
             else: self._set_message('Keine passenden Verwandten gefunden.')
 
     def _person_result_lines(self, pid, relatedness, *, compact=False):
-        lines = ['<b>' + html.escape(analysis_person_label(self.doc, pid)) + '</b>']
-        if self.calculate_dna.isChecked():
-            lines.append(html.escape(_dna_caption(relatedness, compact=compact)) if relatedness is not None else '')
-        if self.show_inbreeding.isChecked():
-            value = self._inbreeding.caption(pid, compact=compact)
-            if compact and value in ('—', '…', '!'):
-                value = self._inbreeding.caption(pid)
-            lines.append(html.escape(value))
-        return lines
+        name = '<b>' + html.escape(analysis_person_label(self.doc, pid)) + '</b>'
+        dna = _dna_caption(relatedness, compact=compact) if self.calculate_dna.isChecked() and relatedness else ''
+        value = self._inbreeding.caption(pid, compact=compact) if self.show_inbreeding.isChecked() else ''
+        return name, html.escape(dna), html.escape('-' if value == '—' else value)
 
-    def _partner_result_html(self, partner, links):
+    def _partner_result_cells(self, partner, links, *, compact=False):
         pid = partner.person_xref
-        lines = self._person_result_lines(pid, partner.dna_relatedness)
+        name, dna, coefficient = self._person_result_lines(pid, partner.dna_relatedness, compact=compact)
         if partner.connection is not None:
             up, down = (len(path) - 1 for path in partner.connection.paths)
             term = _term(up, down, self.doc.people[pid].sex.upper(), half_sibling=partner.half_sibling)
-            lines.append(self._graph_link(term, 'relative-partner-graph', links[pid]))
+            relation = self._graph_link(term, 'relative-partner-graph', links[pid])
         elif pid == self.start:
-            lines.append(html.escape(tr('Bezugsperson selbst')))
+            relation = html.escape(tr('Bezugsperson selbst'))
         else:
-            lines.append(html.escape(tr('Keine biologische Verwandtschaft zur Bezugsperson ermittelt')))
-        return '<p>' + '<br>'.join(filter(None, lines)) + '</p>'
+            relation = html.escape(tr('Keine ermittelt' if compact else 'Keine biologische Verwandtschaft zur Bezugsperson ermittelt'))
+        return name, relation, dna, coefficient
 
     @staticmethod
     def _graph_link(term, scheme, index):
@@ -535,14 +638,13 @@ class RelativeSearchPanel(QWidget):
                 f'<a href="{scheme}:{index}">{html.escape(tr("Grafik anzeigen"))}</a>')
 
     @staticmethod
-    def _result_row(cells, *, heading=False, equal_width=False):
+    def _result_row(cells, *, heading=False):
         cell = 'th' if heading else 'td'
         border = '1px solid #8a94a3'
-        width = ' width="50%"' if equal_width else ''
         parts = []
         for index, content in enumerate(cells):
             divider = f'border-right:{border};' if index < len(cells) - 1 else ''
-            parts.append(f'<{cell}{width} valign="top" style="{divider}border-bottom:{border}">{content}</{cell}>')
+            parts.append(f'<{cell} width="50%" valign="top" style="{divider}border-bottom:{border}">{content}</{cell}>')
         return '<tr>' + ''.join(parts) + '</tr>'
 
     def _clear_graph(self):
@@ -562,34 +664,74 @@ class RelativeSearchPanel(QWidget):
             self._result_window = QDialog(self.window(), flags)
             self._result_window.resize(1000, 680)
             body = QVBoxLayout(self._result_window)
+            self._window_search_context = QLabel()
+            self._window_search_context.setTextFormat(Qt.PlainText)
+            self._window_search_context.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self._window_search_context.setWordWrap(True)
+            body.addWidget(self._window_search_context)
             toolbar = QHBoxLayout()
             self._window_status = QLabel()
             self._window_status.setTextFormat(Qt.PlainText)
             self._window_status.setWordWrap(True)
             toolbar.addWidget(self._window_status, 1)
             self._window_copy = QPushButton()
-            self._window_copy.clicked.connect(lambda: copy_browser(
-                self._window_results, table=self.result_view.currentData() == 'table'))
+            self._window_copy.clicked.connect(lambda: self._copy_results(self._window_results))
             toolbar.addWidget(self._window_copy)
             body.addLayout(toolbar)
             self._window_results = QTextBrowser()
             self._window_results.setOpenLinks(False)
             self._window_results.setOpenExternalLinks(False)
             self._window_results.anchorClicked.connect(lambda url: self._open_graph(url, window=self._result_window))
-            body.addWidget(self._window_results, 1)
-        self._sync_results_window(self.results.toHtml())
+            self._window_table = self._new_results_table(self._result_window)
+            self._window_table.setToolTip(self.result_table.toolTip())
+            self._window_pages = QStackedWidget()
+            self._window_pages.addWidget(self._window_table)
+            self._window_pages.addWidget(self._window_results)
+            body.addWidget(self._window_pages, 1)
+        self._render_results()
         self._result_window.show()
         self._result_window.raise_()
         self._result_window.activateWindow()
+
+    def _search_context_text(self):
+        settings = self._search_settings
+        if self._hits is None or settings is None:
+            return ''
+        kind = next(caption for value, caption, _ in RELATIONS if value == settings.kind)
+        first_level = generation_caption(settings.kind, settings.generation)
+        last_generation = settings.last_generation
+        levels = first_level
+        if last_generation is not None and last_generation != settings.generation:
+            levels = tr('{0} bis {1}', first_level, generation_caption(settings.kind, last_generation))
+        options = [f"{tr('Verwandtschaft:')} {tr(kind)}", f"{tr('Generationsstufe:')} {levels}"]
+        if settings.kind not in DIRECT:
+            degrees = str(settings.first_degree)
+            if settings.last_degree != settings.first_degree:
+                degrees = tr('{0} bis {1}', degrees, settings.last_degree)
+            options.append(f"{tr('Grad:')} {degrees}")
+        options.extend((
+            f"{tr('Beide anzeigen:')} {tr('Ja' if settings.both else 'Nein')}",
+            f"{tr('Ehepartner anzeigen:')} {tr('Ja' if self.show_partners.isChecked() else 'Nein')}",
+        ))
+        person = tr('Bezugsperson: {0}', analysis_person_label(self.doc, self.start))
+        return person + '\n' + ' · '.join(options)
 
     def _sync_results_window(self, content):
         if self._result_window is None:
             return
         self._result_window.setWindowTitle(tr('Verwandtensuche – Ergebnisse'))
+        context = self._search_context_text()
+        self._window_search_context.setText(context)
+        self._window_search_context.setVisible(bool(context))
         self._window_status.setText(self.status.text())
         self._window_copy.setText(self.copy_button.text())
         self._window_copy.setToolTip(self.copy_button.toolTip())
         self._window_copy.setEnabled(self.copy_button.isEnabled())
+        table_view = self.result_view.currentData() == 'table'
+        self._window_pages.setCurrentIndex(0 if table_view else 1)
+        self._window_table.setToolTip(self.result_table.toolTip())
+        if table_view:
+            return
         scrollbar = self._window_results.verticalScrollBar()
         scroll = scrollbar.value()
         self._window_results.setHtml(content)
@@ -690,15 +832,16 @@ class RelativeSearchPanel(QWidget):
             (self.until,'Oberer Grad des Suchbereichs, einschließlich. Lässt sich mit einem Generationsbereich kombinieren.'),
             (self.range,'Sucht alle Grade von der unteren bis zur oberen Auswahl, einschließlich.'),
             (self.both,'Bezieht beide Geschlechter ein, etwa Opa und Oma oder Onkel und Tante. Personen mit unbekanntem Geschlecht werden nicht zugeordnet.'),
-            (self.sort_order,'Sortiert die fertige Trefferliste. Bei mehreren Graden zählt der niedrigste. Geburtsjahre stehen aufsteigend, fehlende Jahre zuletzt nach Nachnamen. Berechnete DNA-Werte stehen absteigend.'),
+            (self.sort_order,'Sortiert die fertige Trefferliste. Bei mehreren Graden zählt der niedrigste. Geburtsjahre stehen aufsteigend, fehlende Jahre zuletzt nach Nachnamen. DNA-Werte und F-Coeff. stehen absteigend, fehlende Werte zuletzt.'),
             (self.calculate_dna,'Berechnet den erwarteten autosomalen Verwandtschaftskoeffizienten aus allen dokumentierten biologischen Linien. Der Wert kann von einem DNA-Test abweichen. Fehlende Eltern gelten als unverwandt.'),
             (self.show_inbreeding,TOOLTIP),
             (self.show_partners,'Zeigt die im GEDCOM eingetragenen Partner rechts neben jedem Treffer. Die nächste biologische Verwandtschaft bezieht sich auf die markierte Bezugsperson und kann außerhalb des Suchfilters liegen. Die DNA- und Koeffizientenoptionen gelten auch für die Partner.'),
             (self.result_view,'Wechselt zwischen Textansicht und einer Tabellenzeile pro Treffer. Sortierung, Grafiklinks und Zusatzwerte bleiben in beiden Ansichten verfügbar.'),
-            (self.open_window_button,'Öffnet die aktuellen Treffer in einem eigenen maximierbaren Fenster. Kopieren und Grafiklinks stehen dort ebenfalls zur Verfügung.'),
+            (self.open_window_button,'Öffnet die Treffer samt Bezugsperson und Suchkriterien in einem eigenen maximierbaren Fenster. Kopieren und Grafiklinks stehen dort ebenfalls zur Verfügung.'),
             (self.calculate_button,'Startet die Suche auf Klick. Je Person, Grad und Generationsstufe wird ein passender biologischer Weg gespeichert.'),
             (self.cancel_button,'Bricht die laufende Verwandtensuche ab. Eine erneute Berechnung kann anschließend gestartet werden.'),
             (self.results,'Jede Person erscheint einmal. Für jeden passenden Grad und jede passende Generationsstufe steht ein Grafiklink zur Verfügung. Bloße gemeinsame obere Fortsetzungen zählen nicht zusätzlich.'),
+            (self.result_table,'Ziehe am Rand einer Spaltenüberschrift, um die Breite zu ändern. Klicks auf die Überschrift wechseln zwischen aufsteigender und absteigender Sortierung. Bei mehreren Partnern zählt der erste angezeigte Partner.'),
             (self.back_button,'Kehrt zur unveränderten Trefferliste zurück.'),
             (self.large_button,'Öffnet die fertige Verbindungsgrafik mit Zoom sowie SVG- und PDF-Export. Es wird kein neues Layout berechnet.'),
             (self.status,'Zeigt den Suchstatus und die Anzahl verschiedener Personen und passender Beziehungen. Keine Treffer ist ein reguläres Ergebnis.'),

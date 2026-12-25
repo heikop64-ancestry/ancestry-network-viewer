@@ -3,8 +3,8 @@ from PySide6.QtGui import QTextCursor, QTextTable
 from PySide6.QtWidgets import QApplication
 
 
-def _document_without_diagram_links(browser):
-    document=browser.document().clone()
+def _document_without_diagram_links(document):
+    document=document.clone()
     spans=[]
     block=document.begin()
     while block.isValid():
@@ -24,11 +24,11 @@ def _document_without_diagram_links(browser):
 
 
 def browser_text(browser):
-    return _document_without_diagram_links(browser).toPlainText().strip()
+    return _document_without_diagram_links(browser.document()).toPlainText().strip()
 
 
-def browser_table_text(browser):
-    document = _document_without_diagram_links(browser)
+def table_text(document):
+    document = _document_without_diagram_links(document)
     table = next((frame for frame in document.rootFrame().childFrames() if isinstance(frame, QTextTable)), None)
     if table is None:
         return ''
@@ -42,10 +42,14 @@ def browser_table_text(browser):
             lines = (line.rstrip(' ·') for line in cursor.selectedText().replace('\t', ' ').splitlines())
             value = ' | '.join(line for line in lines if line).strip()
             # Keep names and other GEDCOM text literal when pasted into a spreadsheet.
-            fields.append("'" + value if value.startswith(('=', '+', '-', '@')) else value)
+            fields.append("'" + value if value != '-' and value.startswith(('=', '+', '-', '@')) else value)
         rows.append('\t'.join(fields))
     return '\n'.join(rows)
 
 
-def copy_browser(browser, *, table=False):
-    QApplication.clipboard().setText(browser_table_text(browser) if table else browser_text(browser))
+def copy_browser(browser):
+    QApplication.clipboard().setText(browser_text(browser))
+
+
+def copy_table(document):
+    QApplication.clipboard().setText(table_text(document))

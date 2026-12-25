@@ -94,6 +94,9 @@ class InbreedingDisplay(QObject):
         for task in tuple(self._tasks):
             task.process.waitForFinished(1000)
 
+    def coefficient(self, pid):
+        return inbreeding_number(self._values.get(pid))
+
     def caption(self, pid, *, compact=False):
         if pid in self._errors:
             return '!' if compact else tr('Inzuchtkoeffizient: Berechnung fehlgeschlagen')

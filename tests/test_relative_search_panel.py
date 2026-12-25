@@ -2,10 +2,10 @@ from copy import deepcopy
 from dataclasses import replace
 import time
 
-from PySide6.QtCore import QObject, Qt, Signal, QUrl
+from PySide6.QtCore import QObject, QPoint, QPointF, QSignalBlocker, Qt, Signal, QUrl
 from PySide6.QtGui import QTextCursor, QTextTable
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QStyleOptionViewItem
 
 from clipboard_export import browser_text
 from gedcom.model import Person
@@ -18,11 +18,13 @@ from test_relative_search import document, family
 from test_relationship_view import window
 
 
-def setup(w):
+def setup(w, view='text'):
     doc=document()
     w._apply_document(doc,None,['s'])
     p=w.relative_search_panel
     w.relationship_tabs.setCurrentWidget(p)
+    assert p.result_view.currentData() == 'table'
+    p.result_view.setCurrentIndex(p.result_view.findData(view))
     return doc,p
 
 
@@ -88,10 +90,20 @@ def test_result_window_displays_both_views_and_copies_spreadsheet_rows(window, m
     assert 'Cousin 1. Grades' in QApplication.clipboard().text()
 
     panel.result_view.setCurrentIndex(panel.result_view.findData('table'))
-    table, = (frame for frame in panel._window_results.document().rootFrame().childFrames()
-              if isinstance(frame, QTextTable))
-    assert (table.rows(), table.columns()) == (2, 2)
-    panel._window_results.anchorClicked.emit(QUrl('relative-graph:0'))
+    table = panel._window_table
+    assert table.model().rowCount() == 1 and not table.isColumnHidden(1)
+    assert table.isColumnHidden(2)
+    index = table.model().index(0, 1)
+    option = QStyleOptionViewItem()
+    option.font = table.font()
+    delegate = table.itemDelegate()
+    document = delegate._document(index, option)
+    QTest.qWait(110)
+    layout = document.documentLayout()
+    point = next(QPoint(x, y) for y in range(int(document.size().height()))
+                 for x in range(table.columnWidth(1)) if layout.anchorAt(QPointF(x, y)))
+    target = table.visualRect(index).topLeft() + point + QPoint(delegate.padding, delegate.padding)
+    QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=target)
     assert links == [(QUrl('relative-graph:0'), detached)]
     panel._window_copy.click()
     assert QApplication.clipboard().text().splitlines() == [
@@ -104,6 +116,78 @@ def test_result_window_displays_both_views_and_copies_spreadsheet_rows(window, m
     assert panel._result_window is detached and detached.isVisible()
     panel.shutdown()
     assert not detached.isVisible()
+
+
+def test_list_headers_resize_and_sort_in_both_windows_and_f_dropdown(window):
+    doc, panel = setup(window, view='table')
+    sample = search_relatives(doc, 's', RelativeSearchSettings('cousin_m'))[0]
+    scores = {'Alpha': (0.12, 0.02), 'Beta': (0.02, 0.12), 'Gamma': (None, None)}
+    hits = []
+    panel._inbreeding.doc = doc
+    panel._inbreeding._values['s'] = None
+    for pid, (dna, coefficient) in scores.items():
+        doc.people[pid] = Person(pid, name=pid, sex='M')
+        panel._inbreeding._values[pid] = PedigreeRelatedness(coefficient) if coefficient is not None else None
+        hits.append(replace(sample, person_xref=pid, dna_relatedness=PedigreeRelatedness(dna) if dna else None))
+    for option in (panel.calculate_dna, panel.show_inbreeding):
+        with QSignalBlocker(option):
+            option.setChecked(True)
+    panel._show_hits(hits, True)
+    panel._controls()
+    window.resize(1600, 900)
+    window.show()
+    panel.open_window_button.click()
+    QTest.qWait(120)
+    panel._result_window.resize(1000, 680)
+
+    def click_header(table, column):
+        header = table.horizontalHeader()
+        point = QPoint(header.sectionViewportPosition(column) + header.sectionSize(column) // 2, header.height() // 2)
+        QTest.mouseClick(header.viewport(), Qt.LeftButton, pos=point)
+
+    def drag_header(table):
+        header = table.horizontalHeader()
+        old_width = header.sectionSize(0)
+        edge = QPoint(header.sectionViewportPosition(0) + old_width - 1, header.height() // 2)
+        target = edge + QPoint(40, 0)
+        QTest.mousePress(header.viewport(), Qt.LeftButton, pos=edge)
+        QTest.mouseMove(header.viewport(), pos=target)
+        QTest.mouseRelease(header.viewport(), Qt.LeftButton, pos=target)
+        assert header.sectionSize(0) > old_width
+        return header.sectionSize(0)
+
+    model = panel.result_table.model()
+    assert panel._window_table.model() is model
+
+    def names():
+        return tuple(next(pid for pid in scores if pid in model.index(row, 0).data())
+                     for row in range(model.rowCount()))
+
+    main_width = drag_header(panel.result_table)
+    assert panel._window_table.columnWidth(0) < main_width
+    click_header(panel.result_table, 0)
+    assert names() == ('Alpha', 'Beta', 'Gamma')
+    click_header(panel.result_table, 0)
+    assert names() == ('Gamma', 'Beta', 'Alpha')
+    detached_width = drag_header(panel._window_table)
+    click_header(panel._window_table, 2)
+    assert names() == ('Beta', 'Alpha', 'Gamma')
+    click_header(panel._window_table, 2)
+    assert names() == ('Alpha', 'Beta', 'Gamma')
+    assert model.index(2, 3).data() == '-'
+    f_sort = panel.sort_order.findData('inbreeding')
+    assert panel.sort_order.model().item(f_sort).isEnabled()
+    panel.sort_order.setCurrentIndex(f_sort)
+    assert names() == ('Beta', 'Alpha', 'Gamma')
+    click_header(panel._window_table, 3)
+    assert names() == ('Alpha', 'Beta', 'Gamma')
+    click_header(panel._window_table, 3)
+    assert names() == ('Beta', 'Alpha', 'Gamma')
+    assert panel.result_table.columnWidth(0) == main_width
+    assert panel._window_table.columnWidth(0) == detached_width
+    panel._window_copy.click()
+    lines = QApplication.clipboard().text().splitlines()
+    assert lines[1].startswith('Beta\t') and lines[-1].endswith('\t-')
 
 
 def test_real_background_search_is_lazy_read_only_and_returns_both_sexes(window):
@@ -165,6 +249,16 @@ def test_spouses_are_a_separate_column_with_relationships_and_optional_coefficie
     assert 'wife' in right and 'Keine biologische Verwandtschaft zur Bezugsperson ermittelt' in right
     copied = browser_text(panel.results)
     assert 'related-partner' in copied and 'Grafik anzeigen' not in copied
+    panel.result_view.setCurrentIndex(panel.result_view.findData('table'))
+    model = panel.result_table.model()
+    assert model.rowCount() == 1 and all(not panel.result_table.isColumnHidden(i) for i in range(8))
+    assert 'related-partner' in model.index(0, 4).data() and 'wife' in model.index(0, 4).data()
+    assert 'Cousine 1. Grades' in model.index(0, 5).data()
+    assert model.index(0, 6).data().split('<br>')[0] == '12,5 %'
+    assert model.index(0, 7).data() == '0,00 %<br>-'
+    panel.copy_button.click()
+    assert 'Verwandtschaft (Partner)\tDNA (Partner)\tF (Partner)' in QApplication.clipboard().text()
+    panel.result_view.setCurrentIndex(panel.result_view.findData('text'))
 
     class Job:
         cancel_requested = False
@@ -199,6 +293,54 @@ class FakeTask(QObject):
         self.process=type('P',(),{'waitForFinished':lambda self,ms:True})()
     def start(self): pass
     def cancel(self): self.was_cancelled=True
+
+
+def test_result_window_header_follows_the_completed_search_and_display_options(window, monkeypatch):
+    doc, panel = setup(window)
+    doc.people['s'].name = 'Anna /Beispiel/'
+    doc.people['s'].birth_date = '1979'
+    doc.people['s'].death_date = '2025'
+    monkeypatch.setattr(panel_module, 'AncestryTask', FakeTask)
+    panel._inbreeding._values.update(dict.fromkeys(doc.people))
+    choose(panel, 'uncle')
+    panel.generation_range.setChecked(True)
+    panel.generation_until.setCurrentIndex(2)
+    panel.range.setChecked(True)
+    panel.until.setCurrentIndex(2)
+    panel.both.setChecked(True)
+    panel.calculate_dna.setChecked(True)
+    panel.show_inbreeding.setChecked(True)
+
+    panel.calculate_button.click()
+    task = panel._task
+    task.succeeded.emit(search_relatives(*task.request['args']))
+    panel.open_window_button.click()
+    header = panel._window_search_context
+    expected = ('Bezugsperson: Anna Beispiel (* 1979, † 2025)\n'
+                'Verwandtschaft: Onkel · Generationsstufe: Onkel bis Urgroßonkel · Grad: 1 bis 3 · '
+                'Beide anzeigen: Ja · Ehepartner anzeigen: Nein')
+    assert header.isVisible() and header.text() == expected
+    assert panel._window_status.text() == panel.status.text()
+    assert panel.status.text().startswith('Treffer: ')
+    panel.calculate_dna.setChecked(False)
+    panel.show_inbreeding.setChecked(False)
+    assert header.text() == expected
+    panel.show_partners.setChecked(True)
+    assert panel._task.request['kind'] == 'relative_partners'
+    panel._task.succeeded.emit({})
+    assert header.text() == expected.replace('Ehepartner anzeigen: Nein', 'Ehepartner anzeigen: Ja')
+    panel.result_view.setCurrentIndex(panel.result_view.findData('table'))
+    window._set_language('en', persist=False)
+    assert 'Reference person: Anna Beispiel (* 1979, † 2025)' in header.text()
+    assert 'Generation level: Uncle to Great-great-uncle' in header.text()
+    assert 'Degree: 1 to 3 · Show both: Yes · Show spouses: Yes' in header.text()
+
+    choose(panel, 'father')
+    assert not header.isVisible() and not header.text()
+    panel.calculate_button.click()
+    panel._task.succeeded.emit(())
+    assert header.isVisible() and 'Relationship: Father' in header.text()
+    assert 'Degree:' not in header.text()
 
 
 def test_changed_selection_discards_stale_results_and_cancel_is_latched(window,monkeypatch):

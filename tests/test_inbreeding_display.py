@@ -52,6 +52,7 @@ def test_relative_search_displays_result_coefficients_independently_of_dna_sort(
     window._apply_document(doc, None, ['s'])
     panel = window.relative_search_panel
     window.relationship_tabs.setCurrentWidget(panel)
+    panel.result_view.setCurrentIndex(panel.result_view.findData('text'))
     panel.kind.setCurrentIndex(panel.kind.findData('daughter'))
     panel.calculate_button.click()
     wait_until(lambda: panel._hits is not None)

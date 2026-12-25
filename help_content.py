@@ -921,20 +921,28 @@ EASY += _LEGAL_HELP
 COMPLEX += _LEGAL_HELP
 
 _RELATIVE_SEARCH_PARTNERS = """
-<p>Mit <b>Ansicht → Listenansicht</b> zeigt die Trefferliste eine Tabellenzeile pro Person.
-Sortierung, Grafiklinks und Zusatzwerte stehen auch dort zur Verfügung.
+<p>Die voreingestellte <b>Listenansicht</b> zeigt eine Tabellenzeile pro Treffer. Ziehe
+am Rand einer Spaltenüberschrift, um die Breite zu ändern. Klicke auf eine Überschrift,
+um auf- oder absteigend zu sortieren. Fehlende Werte stehen zuletzt.
 <b>Inhalte kopieren</b> kopiert in der Listenansicht die ganze Tabelle mit Überschriften
 und Tabulatoren. Füge sie in Excel oder LibreOffice Calc ein. Wähle Tabulator als
 Spaltentrenner, falls das Programm danach fragt. Bei mehreren Beziehungen stehen
 die Angaben zusammen in einer Zelle. Grafiklinks werden weggelassen.</p>
 <p><b>Öffnen als neues Fenster</b> zeigt die aktuelle Text- oder Listenansicht in einem
-eigenen Fenster, das du maximieren kannst. Kopieren und Grafiklinks funktionieren auch dort.</p>
+maximierbaren Fenster. Über den Treffern stehen die Bezugsperson mit ihren bekannten Lebensjahren,
+die gesuchte Verwandtschaft, der Generationsbereich, der Grad bei Seitenverwandten und die Optionen
+für beide Geschlechter und Ehepartner. Kopieren, Grafiklinks, Spaltenbreiten und Sortierung
+funktionieren auch dort.
+Beide Ansichten teilen die Sortierreihenfolge. Die Spaltenbreiten lassen sich je Fenster einstellen.</p>
 <p>Mit <b>Ehepartner anzeigen</b> stehen die im GEDCOM eingetragenen Partner rechts
 neben dem jeweiligen Treffer, auch wenn kein Heiratseintrag vorliegt. Die rechte Spalte
 zeigt ihre nächste biologische Verwandtschaft zur markierten Bezugsperson, auch wenn sie
 außerhalb der gesuchten Grade liegt. Wenn ein Weg ermittelt wird, lässt er sich als Grafik
 öffnen. Die Optionen für DNA-Gleichheit und Inzuchtkoeffizient gelten auch für die Partner.
-Die Trefferzahl bezieht sich weiterhin auf die gesuchten Personen.</p>
+Die Listenansicht hat eigene Partnerspalten für Name, Verwandtschaft, DNA und F.
+Bei mehreren Partnern stehen die Werte in der gleichen Reihenfolge untereinander. Für die
+Sortierung der Partnerspalten ist der erste angezeigte Partner maßgeblich. Ein Strich in einer
+F-Spalte steht für einen nicht berechenbaren Wert. Die Trefferzahl bezieht sich auf die gesuchten Personen.</p>
 """
 _RELATIVE_SEARCH_EASY = """
 <h2>Verwandtensuche</h2>
@@ -957,7 +965,8 @@ abbrechbar und verändert weder Startpersonen noch Netzwerkregeln.</p>
 <p>Mit <b>Sortierung nach</b> ordnest du die fertige Liste nach jüngstem Grad,
 Nachname, Vorname oder Geburtsjahr. Bei mehreren Graden zählt der niedrigste.
 Geburtsjahre stehen aufsteigend. Fehlende Jahre stehen am Ende, nach Nachname sortiert.
-Berechnete Werte lassen sich auch nach <b>DNA-Gleichheit</b> sortieren, höchste zuerst.</p>
+Berechnete Werte lassen sich nach <b>DNA-Gleichheit</b> oder <b>F-Coeff.</b> sortieren,
+höchste zuerst. Fehlende Werte stehen am Ende.</p>
 <p><b>DNA-Gleichheit berechnen</b> zeigt je Person den erwarteten autosomalen
 Verwandtschaftswert aus dem Stammbaum. Weitere biologische Linien können den Wert
 erhöhen, auch außerhalb der gesuchten Grade. Der tatsächlich geerbte Anteil kann abweichen.</p>

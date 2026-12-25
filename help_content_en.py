@@ -758,18 +758,25 @@ EASY_EN += _LEGAL_HELP_EN
 COMPLEX_EN += _LEGAL_HELP_EN
 
 _RELATIVE_SEARCH_PARTNERS_EN = """
-<p>Choose <b>View → List view</b> for a table with one row per match. Sorting, diagram
-links and optional values are also available there. In List view, <b>Copy contents</b>
+<p>The default <b>List view</b> shows one row per match. Drag the edge of a column heading
+to resize it. Click a heading to switch between ascending and descending order. Missing
+values go last. In List view, <b>Copy contents</b>
 copies the whole table, including its headers, as tab-separated text. Paste it into
 Excel or LibreOffice Calc. If asked, select Tab as the column separator. Multiple
 relationships appear in the same cell. Diagram links are omitted.</p>
 <p><b>Open in new window</b> shows the active text or list view in a separate window
-that you can maximize. Copying and diagram links are also available there.</p>
+that you can maximize. The header shows the reference person with known life years, the relationship
+searched, the generation range, the degree for collateral relationships, and the settings for both
+sexes and spouses. Copying, diagram links, column resizing and sorting work there too.
+The views share the sort order. Column widths can be set independently in each window.</p>
 <p>Turn on <b>Show spouses</b> to see recorded partners to the right of each match,
 including partnerships without a marriage event. The right column shows their closest
 biological relationship to the highlighted reference person, even outside the degrees
 selected for the search. A diagram is available when a path is found. The DNA relatedness
-and inbreeding options also apply to partners. The match count still reflects the search.</p>
+and inbreeding options also apply to partners. List view has separate partner columns for name,
+relationship, DNA and F. For multiple partners, values appear in the same order down each column.
+Partner columns sort by the first displayed partner. A dash in an F column means the value
+is unavailable. The match count reflects the search.</p>
 """
 _RELATIVE_SEARCH_EASY_EN = """
 <h2>Relative search</h2>
@@ -793,7 +800,7 @@ SVG/PDF export. Search can be cancelled and changes no starting people or networ
 <p><b>Sort by</b> rearranges the current list by closest degree, surname, given name
 or birth year. The lowest matching degree is used. Birth years are ascending,
 with missing years sorted by surname at the end. Once calculated, <b>DNA relatedness</b>
-can also be sorted highest first.</p>
+and <b>F coefficient</b> can be sorted highest first, with missing values last.</p>
 <p><b>Calculate DNA relatedness</b> shows the expected autosomal relationship
 value from the pedigree. Additional biological lines can raise the value,
 including relationships outside the searched degrees. The inherited amount may vary.</p>

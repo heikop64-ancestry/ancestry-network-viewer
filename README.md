@@ -2,7 +2,7 @@
 
 **Deutsch** · [English below](#english)
 
-Eine lokale Windows-Anwendung zur Analyse und Darstellung komplexer genealogischer
+Eine lokale Desktop-Anwendung zur Analyse und Darstellung komplexer genealogischer
 Netzwerke aus GEDCOM-Dateien. Veröffentlichungsstand: **15.12.2026**.
 
 ## Funktionen
@@ -48,6 +48,10 @@ Verbindung durchblättern und beim gewünschten Eintrag **Grafik anzeigen** wäh
 Für gemeinsame Zweige der gesamten Auswahl dort **MRCA aller Startpersonen** aktivieren.
 Ohne geöffnetes Projekt lautet der Fenstertitel einfach **Ahnen-Netz-Betrachter**;
 bei geöffnetem Projekt steht dessen Name zusätzlich im Titel.
+
+## Start unter Linux
+
+Die [Linux-Anleitung](LINUX.md) beschreibt Einrichtung und Start. Der [Ubuntu-Test](.github/workflows/ubuntu.yml) prüft den Start, einen GEDCOM-Import, die Verwandtensuche und den Grafikexport.
 
 ## Start unter Windows 10/11 (64 Bit)
 
@@ -119,7 +123,7 @@ weitere Anbieterpflichten mit sich bringen und ist gesondert zu prüfen.
 
 ## English
 
-**Ancestry-Network-Viewer** is a local Windows application for exploring complex family
+**Ancestry-Network-Viewer** is a local desktop application for exploring complex family
 networks imported from GEDCOM. Source release snapshot: **2026-12-15**.
 
 Features include individual ancestor/descendant rules for multiple starting people,
@@ -171,7 +175,7 @@ the Internet. Personal GEDCOM files, projects and exports must not be uploaded h
 
 For development, use Python 3.12 or newer and put Graphviz `dot` on PATH. Create a virtual
 environment, install `requirements-dev.txt`, then run `python -m pytest -q` in that environment.
-The release is checked on Windows; cross-platform support is not claimed as fully tested.
+For Linux, see the [setup guide](LINUX.md) and [Ubuntu workflow](.github/workflows/ubuntu.yml).
 
 ### License and contact
 

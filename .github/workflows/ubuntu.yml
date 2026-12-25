@@ -26,7 +26,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             python3-venv graphviz fonts-liberation xvfb xauth libgl1 libegl1 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxkbcommon-x11-0
+            libxcb-render-util0 libxkbcommon-x11-0 libxcb-randr0 libxcb-shape0 \
+            libxcb-xfixes0 libxcb-sync1 libx11-xcb1 libxcb-glx0 libsm6 libice6
       - name: Run Linux installer
         run: |
           sh -n install_linux.sh
@@ -34,11 +35,17 @@ jobs:
           sh ./install_linux.sh
           .venv/bin/python -m pip install -r requirements-dev.txt
           dot -V
+          plugin=$(.venv/bin/python -c 'from PySide6.QtCore import QLibraryInfo; print(QLibraryInfo.path(QLibraryInfo.PluginsPath))')
+          ldd "$plugin/platforms/libqxcb.so" | tee "$RUNNER_TEMP/qt-xcb-libraries.txt"
+          ! grep -F 'not found' "$RUNNER_TEMP/qt-xcb-libraries.txt"
       - name: Launch the desktop application
         run: |
           status=0
           timeout --kill-after=5s 8s xvfb-run -a sh ./start_linux.sh || status=$?
-          test "$status" -eq 124
+          if [ "$status" -ne 124 ]; then
+            QT_DEBUG_PLUGINS=1 xvfb-run -a .venv/bin/python -c 'from PySide6.QtWidgets import QApplication; app = QApplication([])'
+            exit 1
+          fi
       - name: Import, search and export under X11
         run: >-
           xvfb-run -a .venv/bin/python -m pytest -q --tb=short

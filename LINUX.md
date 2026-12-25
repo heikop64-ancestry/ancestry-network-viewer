@@ -10,7 +10,8 @@ mit der Systempaketverwaltung einrichten.
 sudo apt update
 sudo apt install python3 python3-venv graphviz fonts-liberation libgl1 libegl1 \
   libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-  libxcb-render-util0 libxkbcommon-x11-0
+  libxcb-render-util0 libxkbcommon-x11-0 libxcb-randr0 libxcb-shape0 \
+  libxcb-xfixes0 libxcb-sync1 libx11-xcb1 libxcb-glx0 libsm6 libice6
 ```
 
 Die Ersteinrichtung installiert PySide6 mit Internetzugang in eine lokale

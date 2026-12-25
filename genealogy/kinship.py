@@ -108,9 +108,12 @@ def _limit_connection_levels(catalog, maximum):
     return tuple(selected)
 
 
-def _term(up, down, sex):
+def _term(up, down, sex, *, half_sibling=False):
     def word(male, female, neutral):
         return {"M": male, "F": female}.get(sex, neutral)
+
+    if up == down == 1 and half_sibling:
+        return tr(word('Halbbruder', 'Halbschwester', 'Halbgeschwister'))
 
     if language() == 'en':
         if not up or not down:
@@ -499,12 +502,12 @@ class KinshipIndex:
         down = self._ancestors(b)[0][ancestor]
         return self._describe_distances(a, b, sex, up, down)
 
+    def are_half_siblings(self, a, b):
+        pa, pb = self.parents.get(a, set()), self.parents.get(b, set())
+        return len(pa) == len(pb) == 2 and len(pa & pb) == 1
+
     def _describe_distances(self, a, b, sex, up, down):
-        if (up, down) == (1, 1):
-            pa, pb = self.parents[a], self.parents[b]
-            if len(pa) == len(pb) == 2 and len(pa & pb) == 1:
-                return {'M': tr('Halbbruder'), 'F': tr('Halbschwester')}.get(sex, tr('Halbgeschwister'))
-        return _term(up, down, sex)
+        return _term(up, down, sex, half_sibling=(up == down == 1 and self.are_half_siblings(a, b)))
 
     def describe(self, a, b, sex, nearest=None):
         terms = sorted(self.other_relations.get((a, b), ()))

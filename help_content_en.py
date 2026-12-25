@@ -757,6 +757,20 @@ independently. Addresses are never taken from genealogy data.</p>
 EASY_EN += _LEGAL_HELP_EN
 COMPLEX_EN += _LEGAL_HELP_EN
 
+_RELATIVE_SEARCH_PARTNERS_EN = """
+<p>Choose <b>View → List view</b> for a table with one row per match. Sorting, diagram
+links and optional values are also available there. In List view, <b>Copy contents</b>
+copies the whole table, including its headers, as tab-separated text. Paste it into
+Excel or LibreOffice Calc. If asked, select Tab as the column separator. Multiple
+relationships appear in the same cell. Diagram links are omitted.</p>
+<p><b>Open in new window</b> shows the active text or list view in a separate window
+that you can maximize. Copying and diagram links are also available there.</p>
+<p>Turn on <b>Show spouses</b> to see recorded partners to the right of each match,
+including partnerships without a marriage event. The right column shows their closest
+biological relationship to the highlighted reference person, even outside the degrees
+selected for the search. A diagram is available when a path is found. The DNA relatedness
+and inbreeding options also apply to partners. The match count still reflects the search.</p>
+"""
 _RELATIVE_SEARCH_EASY_EN = """
 <h2>Relative search</h2>
 <p>Highlight a starting person on the right, then open <b>Relative search</b> on
@@ -769,7 +783,9 @@ a parent's first cousin, called a first cousin once removed in English. Degree
 is disabled for direct ancestors and descendants.</p>
 <p><b>Show both</b> includes both sexes, for example grandfather and grandmother.
 <b>Male/Female cousin</b> searches the same generation. Enable <b>Range</b> to
-search, for example, <b>from degree 4 to degree 6</b>, including both limits.</p>
+search, for example, <b>from degree 4 to degree 6</b>. The <b>Generation level</b> row
+has its own <b>Range</b>, such as grandfather through great-great-grandfather.
+Both endpoints count.</p>
 <p>Each person is listed once with available birth/baptism and death years.
 <b>Show diagram</b> draws a matching path only on click. Multiple matching degrees
 have separate diagram links. Back to results retains the list; Large view offers
@@ -824,16 +840,16 @@ means a parent's sibling; degree 2 means a parent's first cousin (first cousin
 once removed). Generation level independently increases the removal. Results use
 normal English terms such as first cousin once removed. Degree and range are
 disabled for direct ancestors and descendants. Degrees 1 through 30 are available.</p>
-<p><b>Range</b> enables <b>To degree</b> and changes the lower caption to
-<b>From degree</b>. Both endpoints are included; generation level stays fixed.
-The upper endpoint cannot be below the lower one. Without Range, exactly one
-degree is searched.</p>
+<p><b>Range</b> enables <b>To degree</b> or <b>To level</b> in its own row.
+Both endpoints count. The upper endpoint cannot be below the lower one. Turning off
+the range selects just one value in that row. For uncle/aunt and nephew/niece searches,
+turning on both ranges searches every selected combination.</p>
 <p>The algorithm requires actual biological paths of the specified lengths.
 The two branches may share no person below the common ancestor. Mere older
 continuations of an already shared branch therefore do not create additional
 matches. Other independent paths can qualify the same person at additional
-degrees even when a closer relationship exists. One witness per person and
-degree is retained; no full path matrix is generated.</p>
+degrees or generation levels even when a closer relationship exists. One example
+path is retained per person and combination of degree and generation level.</p>
 <p>Results are grouped by person. Names and life years remain GEDCOM data; ~ denotes
 a known baptism year when no birth year exists. Each underlined matching relationship
 has its own diagram link. The diagram uses that stored witness, groups suitable common
@@ -844,8 +860,8 @@ results from obsolete requests are ignored. No matches is a normal result. Biolo
 ancestry cycles are reported as data errors. GEDCOM data, network rules and the starting
 list remain unchanged.</p>
 """
-EASY_EN += _RELATIVE_SEARCH_EASY_EN
-COMPLEX_EN += _RELATIVE_SEARCH_COMPLEX_EN
+EASY_EN += _RELATIVE_SEARCH_EASY_EN + _RELATIVE_SEARCH_PARTNERS_EN
+COMPLEX_EN += _RELATIVE_SEARCH_COMPLEX_EN + _RELATIVE_SEARCH_PARTNERS_EN
 
 EASY_EN += """
 <h2>Global Group search</h2>
@@ -931,8 +947,10 @@ COMPLEX_EN += _COPY_HELP
 
 _INBREEDING_EASY_EN = """
 <h3>Inbreeding coefficient</h3>
-<p>Select a loop in Marriage loops to see the coefficients of its members
-below the list. Drag the divider to adjust the height of this pane.
+<p>In Marriage loops, the <b>F</b> column shows inbreeding coefficients in the order
+of the names. In a couple row they refer to the two partners. In a loop row they refer
+to the common ancestors. Select a loop to see the <b>F</b> column for every person in
+that loop below the list. Drag the divider to adjust the height of this pane.
 In Relationships and Relative search, turn on <b>Show inbreeding
 coefficient</b>. Embedded diagrams display the numbers in a separate list.</p>
 <p>In <b>Person search → Individuals</b>, the <b>F</b> button beside

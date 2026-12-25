@@ -68,13 +68,24 @@ def test_selected_circle_coefficient_list_contains_every_person_once(window):
     window._apply_document(doc, None, ['s'])
     panel, ctx = activate(window, 'circles')
     root = ctx['tree'].topLevelItem(0)
+    wait_until(lambda: panel._inbreeding._task is None)
+    pair = root.data(0, Qt.UserRole)
+    assert ctx['tree'].headerItem().text(3) == 'F'
+    assert ctx['tree'].header().logicalIndex(1) == 3
+    assert root.text(3) == ' / '.join(panel._inbreeding.caption(pid, compact=True)
+                                      for pid in (pair.first, pair.second))
+    assert '%' in root.text(3)
     root.setExpanded(True)
     wait_until(lambda: bool(panel.circle_cache) and panel._inbreeding._task is None)
-    circle = ctx['tree'].currentItem().data(0, Qt.UserRole)
+    selected = ctx['tree'].currentItem()
+    circle = selected.data(0, Qt.UserRole)
+    assert selected.text(3) == ' / '.join(panel._inbreeding.caption(pid, compact=True)
+                                          for pid in circle.ancestors)
     people = {*circle.pair, *circle.ancestors, *(pid for path in circle.paths for pid in path)}
-    lines = ctx['circle_coefficients'].toPlainText().splitlines()
-    assert len(lines) == len(people)
-    assert {line.split(' · ')[0] for line in lines} == people
+    lines = ctx['circle_coefficients'].toPlainText().strip().splitlines()
+    assert lines[:2] == ['Person', 'F']
+    assert len(lines[2:]) == 2 * len(people)
+    assert set(lines[2::2]) == people
     assert any(line.endswith('0,00 %') for line in lines)
     assert any(line.endswith('nicht berechenbar') for line in lines)
 
@@ -98,7 +109,7 @@ def test_selected_circle_coefficient_list_contains_every_person_once(window):
     list_height = ctx['circle_coefficients'].height()
     ctx['action'].click()
     assert ctx['stack'].currentIndex() == 1
-    assert set(ctx['graph_coefficients'].toPlainText().splitlines()) == set(lines)
+    assert set(ctx['graph_coefficients'].toPlainText().strip().splitlines()) == set(lines)
     enlarge_with_mouse(ctx['graph_coefficients'], 90)
     ctx['stack'].setCurrentIndex(0)
     QTest.qWait(30)

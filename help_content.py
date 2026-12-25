@@ -920,6 +920,22 @@ der Lizenzteil ist unabhängig davon nutzbar. Es werden keine Adressen aus dem S
 EASY += _LEGAL_HELP
 COMPLEX += _LEGAL_HELP
 
+_RELATIVE_SEARCH_PARTNERS = """
+<p>Mit <b>Ansicht → Listenansicht</b> zeigt die Trefferliste eine Tabellenzeile pro Person.
+Sortierung, Grafiklinks und Zusatzwerte stehen auch dort zur Verfügung.
+<b>Inhalte kopieren</b> kopiert in der Listenansicht die ganze Tabelle mit Überschriften
+und Tabulatoren. Füge sie in Excel oder LibreOffice Calc ein. Wähle Tabulator als
+Spaltentrenner, falls das Programm danach fragt. Bei mehreren Beziehungen stehen
+die Angaben zusammen in einer Zelle. Grafiklinks werden weggelassen.</p>
+<p><b>Öffnen als neues Fenster</b> zeigt die aktuelle Text- oder Listenansicht in einem
+eigenen Fenster, das du maximieren kannst. Kopieren und Grafiklinks funktionieren auch dort.</p>
+<p>Mit <b>Ehepartner anzeigen</b> stehen die im GEDCOM eingetragenen Partner rechts
+neben dem jeweiligen Treffer, auch wenn kein Heiratseintrag vorliegt. Die rechte Spalte
+zeigt ihre nächste biologische Verwandtschaft zur markierten Bezugsperson, auch wenn sie
+außerhalb der gesuchten Grade liegt. Wenn ein Weg ermittelt wird, lässt er sich als Grafik
+öffnen. Die Optionen für DNA-Gleichheit und Inzuchtkoeffizient gelten auch für die Partner.
+Die Trefferzahl bezieht sich weiterhin auf die gesuchten Personen.</p>
+"""
 _RELATIVE_SEARCH_EASY = """
 <h2>Verwandtensuche</h2>
 <p>Markiere rechts eine Startperson und öffne links den Reiter <b>Verwandtensuche</b>.
@@ -931,7 +947,8 @@ dagegen die seitliche Verwandtschaft. Ein Onkel 2. Grades ist ein Cousin eines
 Elternteils. Bei Eltern, Großeltern und Kindern ist das Gradfeld ausgegraut.</p>
 <p><b>Beide anzeigen</b> ergänzt etwa Oma zu Opa oder Tante zu Onkel. Für
 <b>Cousin/Cousine</b> wird dieselbe Generation gesucht. Mit <b>Bereich</b> kannst du
-z. B. <b>von Grad 4 bis Grad 6</b> suchen. Die Grenzen zählen mit.</p>
+z. B. <b>von Grad 4 bis Grad 6</b> suchen. In der Zeile <b>Generationsstufe</b> gibt
+es einen eigenen <b>Bereich</b>, etwa von Opa bis Urur-Opa. Beide Grenzen zählen mit.</p>
 <p>Jede gefundene Person steht einmal in der Liste, mit Namen, Geburts-/Tauf- und
 Sterbejahr, soweit bekannt. <b>Grafik anzeigen</b> zeichnet den passenden Weg erst
 auf Klick. Bei mehreren passenden Graden gibt es mehrere Grafiklinks. Zurück zur
@@ -988,15 +1005,16 @@ teilt Großeltern; Onkel 1. Grades ist ein Geschwister eines Elternteils; Onkel 
 ist ein Cousin 1. Grades eines Elternteils. Grad und Generationsstufe lassen sich bei
 Onkel/Tante und Neffe/Nichte unabhängig kombinieren. Bei direkter Vorfahren- und
 Nachfahrenlinie sind Grad und Bereich deaktiviert. Grade 1 bis 30 sind wählbar.</p>
-<p><b>Bereich</b> aktiviert <b>bis Grad</b> und benennt <b>Grad</b> in <b>von Grad</b>
-um. Beide Grenzen sind eingeschlossen. Die Generationsstufe bleibt gleich. Die obere
-Grenze kann nicht unter der unteren liegen. Ohne Bereich gilt genau der gewählte Grad.</p>
+<p><b>Bereich</b> aktiviert in der jeweiligen Zeile <b>bis Grad</b> oder <b>bis Stufe</b>.
+Beide Grenzen zählen mit. Die obere Grenze kann nicht unter der unteren liegen.
+Ohne Bereich gilt in der jeweiligen Zeile nur der gewählte Wert. Sind beide Bereiche
+aktiv, prüft die Suche bei Onkel/Tante und Neffe/Nichte jede gewählte Kombination.</p>
 <p>Die Suche verlangt passende tatsächliche biologische Pfade mit den vorgegebenen
 Abständen. Beide Zweige dürfen unterhalb des gemeinsamen Vorfahren keine Person
 gemeinsam haben. Dadurch zählen bloße ältere Fortsetzungen eines bereits gemeinsamen
 Zweigs nicht zusätzlich. Andere unabhängige Wege können dieselbe Person bei weiteren
-Graden qualifizieren, auch wenn eine nähere Beziehung existiert. Pro Person und Grad
-wird ein passender Beispielweg gespeichert; es wird keine vollständige Pfadmatrix erzeugt.</p>
+Graden oder Generationsstufen qualifizieren, auch wenn eine nähere Beziehung existiert.
+Pro Person und Kombination aus Grad und Generationsstufe wird ein passender Beispielweg gespeichert.</p>
 <p>Die Treffer sind nach Person zusammengefasst. Namen und Lebensjahre bleiben
 GEDCOM-Inhalte; bei fehlendem Geburtsjahr wird ein bekanntes Taufjahr mit ~ angezeigt.
 Jede passende Beziehung ist unterstrichen und hat einen eigenen Grafiklink. Das Diagramm
@@ -1008,8 +1026,8 @@ gespeichert; verspätete Ergebnisse einer alten Anfrage werden ignoriert. Keine 
 ist ein reguläres Ergebnis. Ein biologischer Abstammungskreis wird als Datenfehler
 gemeldet. Netzwerkregeln, GEDCOM-Daten und die Startpersonenliste bleiben unverändert.</p>
 """
-EASY += _RELATIVE_SEARCH_EASY
-COMPLEX += _RELATIVE_SEARCH_COMPLEX
+EASY += _RELATIVE_SEARCH_EASY + _RELATIVE_SEARCH_PARTNERS
+COMPLEX += _RELATIVE_SEARCH_COMPLEX + _RELATIVE_SEARCH_PARTNERS
 
 EASY += """
 <h2>Globale Gruppensuche</h2>
@@ -1100,8 +1118,11 @@ auf ein Mitglied öffnet die bestehenden Personendetails.</p>
 
 _INBREEDING_EASY = """
 <h3>Inzuchtkoeffizient</h3>
-<p>Wähle unter Heiratskreise einen Kreis. Unter der Liste stehen die Werte für seine
-Personen. Ziehe die Trennleiste, um die Höhe dieses Bereichs zu ändern.
+<p>Unter Heiratskreise stehen in der Spalte <b>F</b> die Inzuchtkoeffizienten in der
+Reihenfolge der Namen. In der Paarzeile gelten sie für die beiden Partner, in der
+Kreiszeile für die gemeinsamen Vorfahren. Wähle einen Kreis, um darunter die Spalte
+<b>F</b> für alle Personen des Kreises zu sehen. Ziehe die Trennleiste, um die Höhe
+dieses Bereichs zu ändern.
 In Beziehungen und Verwandtensuche schaltet <b>Inzest-Coeff. anzeigen</b>
 die Werte ein. In den eingebetteten Diagrammen stehen sie in einer separaten Liste.</p>
 <p>In <b>Personensuche → Einzelpersonen</b> startet der Knopf <b>F</b> neben

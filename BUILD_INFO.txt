@@ -16,3 +16,4 @@ Update 2026.12.20.8: bend and endpoint clearance and generation-limited partners
 Update 2026.12.20.9: relative search sorting and pedigree DNA relatedness, with a clickable relationship connection overview.
 Update 2026.12.20.10: pedigree inbreeding coefficients, OR and percent wildcard search, default connection overview, and resizable marriage-loop coefficients.
 Update 2026.12.20.11: keep child routes with different visible parents separate in combined relationship diagrams.
+Update 2026.12.20.12: spouse column, generation range, list view, spreadsheet clipboard and separate results window for relative search, plus F in marriage loops.

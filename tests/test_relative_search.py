@@ -47,6 +47,33 @@ def test_exact_relationships_and_sex_scope(up,down,sexes,expected):
         assert not set(left[:-1]) & set(right[:-1])
 
 
+def test_generation_range_includes_both_bounds_and_intermediate_ancestors():
+    doc = document()
+    family(doc, 'older', 'Oldest', None, ['Older'])
+    family(doc, 'beyond', 'Beyond', None, ['Oldest'])
+    settings = RelativeSearchSettings('grandfather', generation=0, last_generation=2, both=True)
+    hits = search_relatives(doc, 's', settings)
+    assert {(hit.person_xref, hit.up) for hit in hits} == {('G', 2), ('H', 2), ('Older', 3), ('Oldest', 4)}
+    with pytest.raises(ValueError):
+        RelativeSearchSettings('grandfather', generation=2, last_generation=1)
+
+
+def test_two_generation_levels_can_match_the_same_person_at_the_same_degree():
+    doc = GedcomDocument()
+    family(doc, 'start', 'P', 'Q', ['s'])
+    family(doc, 'p', 'X', None, ['P'])
+    family(doc, 'q', 'OlderQ', None, ['Q'])
+    family(doc, 'y', None, 'Y', ['OlderQ'])
+    family(doc, 'target', 'X', 'Y', ['target'])
+    family(doc, 'other-target', None, 'Y', ['intermediate'])
+    family(doc, 'more-remote', 'intermediate', None, ['remote'])
+    settings = RelativeSearchSettings('uncle', 1, 2, generation=0, last_generation=1)
+    hits = search_relatives(doc, 's', settings)
+    assert {(hit.degree, hit.up, hit.down) for hit in hits if hit.person_xref == 'target'} == {(1, 2, 1), (1, 3, 1)}
+    assert any(hit.person_xref == 'remote' and (hit.degree, hit.up, hit.down) == (2, 3, 2)
+               for hit in hits)
+
+
 def test_alternate_paths_qualify_but_common_upper_continuations_do_not():
     d=GedcomDocument()
     family(d,'sx','X',None,['s'])

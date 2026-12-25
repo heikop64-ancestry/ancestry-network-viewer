@@ -2,16 +2,19 @@ from copy import deepcopy
 from dataclasses import replace
 import time
 
-from PySide6.QtCore import QObject, Signal, QUrl
+from PySide6.QtCore import QObject, Qt, Signal, QUrl
+from PySide6.QtGui import QTextCursor, QTextTable
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
+from clipboard_export import browser_text
 from gedcom.model import Person
 import main
 import relative_search_panel as panel_module
 from genealogy.relative_search import RelativeSearchSettings, search_relatives
 from genealogy.layout_engine import layout_graph
 from genealogy.pedigree_relatedness import PedigreeRelatedness
-from test_relative_search import document
+from test_relative_search import document, family
 from test_relationship_view import window
 
 
@@ -31,16 +34,26 @@ def test_controls_keep_generation_separate_from_inclusive_degree_range(window):
     doc,p=setup(window)
     assert p._task is None and p._hits is None
     assert not p.degree.isEnabled() and p.generation.isEnabled()
+    assert p.generation_range.isEnabled() and not p.generation_until.isEnabled()
     assert p.generation.itemText(0)=='Opa'
     assert p.generation.itemText(1)=='Uropa'
     assert p.generation.itemText(2)=='Urur-Opa'
     assert p.generation.itemText(3)=='3×Ur-Opa'
+    p.generation_range.setChecked(True)
+    p.generation_until.setCurrentIndex(2)
+    assert p.generation_label.text() == 'von Stufe:' and p.generation_until.isEnabled()
+    assert (p.settings().generation, p.settings().last_generation) == (0, 2)
+    p.generation.setCurrentIndex(3)
+    assert p.generation_until.currentData() == 3
+    p.generation.setCurrentIndex(0)
     choose(p,'uncle')
     assert p.degree.isEnabled() and p.generation.isEnabled()
     assert p.generation.itemText(1)=='Großonkel'
     assert p.generation.itemText(2)=='Urgroßonkel'
     choose(p,'cousin_f')
     assert not p.generation.isEnabled() and p.degree.isEnabled()
+    assert not p.generation_until.isEnabled() and not p.generation_range.isEnabled()
+    assert p.settings().last_generation == 0
     assert not p.until.isEnabled()
     p.degree.setCurrentIndex(p.degree.findData(4))
     p.range.setChecked(True)
@@ -53,6 +66,44 @@ def test_controls_keep_generation_separate_from_inclusive_degree_range(window):
     assert p.degree_label.text()=='Grad:' and not p.until.isEnabled()
     assert p.settings().last_degree==4
     assert p._task is None
+
+
+def test_result_window_displays_both_views_and_copies_spreadsheet_rows(window, monkeypatch):
+    doc, panel = setup(window)
+    doc.people['cousin'].name = '=Tabellenformel'
+    choose(panel, 'cousin_m')
+    panel._show_hits(search_relatives(doc, 's', panel.settings()), False)
+    panel._controls()
+    links = []
+    monkeypatch.setattr(panel, '_open_graph', lambda url, *, window=None: links.append((url, window)))
+    panel.open_window_button.click()
+    detached = panel._result_window
+    assert detached.isWindow() and detached.isVisible()
+    assert detached.windowFlags() & Qt.WindowMaximizeButtonHint
+    assert panel._window_results.toPlainText() == panel.results.toPlainText()
+    detached.showMaximized()
+    assert detached.isMaximized()
+    panel._window_copy.click()
+    assert 'Grafik anzeigen' not in QApplication.clipboard().text()
+    assert 'Cousin 1. Grades' in QApplication.clipboard().text()
+
+    panel.result_view.setCurrentIndex(panel.result_view.findData('table'))
+    table, = (frame for frame in panel._window_results.document().rootFrame().childFrames()
+              if isinstance(frame, QTextTable))
+    assert (table.rows(), table.columns()) == (2, 2)
+    panel._window_results.anchorClicked.emit(QUrl('relative-graph:0'))
+    assert links == [(QUrl('relative-graph:0'), detached)]
+    panel._window_copy.click()
+    assert QApplication.clipboard().text().splitlines() == [
+        'Gefundene Person\tVerwandtschaft', "'=Tabellenformel\tCousin 1. Grades",
+    ]
+    panel.copy_button.click()
+    assert QApplication.clipboard().text().splitlines()[0] == 'Gefundene Person\tVerwandtschaft'
+    detached.close()
+    panel.open_window_button.click()
+    assert panel._result_window is detached and detached.isVisible()
+    panel.shutdown()
+    assert not detached.isVisible()
 
 
 def test_real_background_search_is_lazy_read_only_and_returns_both_sexes(window):
@@ -73,6 +124,68 @@ def test_real_background_search_is_lazy_read_only_and_returns_both_sexes(window)
     assert p.results.toPlainText().count('Grafik anzeigen')==2
     assert (doc,w.selected_ids,w.start_rules,w.layout_options)==before
     assert not p._tasks
+
+
+def test_spouses_are_a_separate_column_with_relationships_and_optional_coefficients(window, monkeypatch):
+    doc, panel = setup(window)
+    family(doc, 'other-cousin', 'aunt-spouse', 'aunt', ['related-partner'])
+    family(doc, 'partnership', 'uncle', 'related-partner', [])
+    family(doc, 'duplicate-partnership', 'uncle', 'related-partner', [])
+    person = doc.people['related-partner']
+    person.sex, person.birth_date, person.death_date = 'F', '1955', '2020'
+    choose(panel, 'uncle')
+    panel.calculate_dna.setChecked(True)
+    panel.show_inbreeding.setChecked(True)
+    panel.calculate_button.click()
+
+    def wait_for_workers():
+        deadline = time.monotonic() + 15
+        while (panel._task or panel._inbreeding._task) and time.monotonic() < deadline:
+            QTest.qWait(20)
+        assert panel._task is None and panel._inbreeding._task is None, panel.status.text()
+
+    wait_for_workers()
+    hits = panel._hits
+    assert {hit.person_xref for hit in hits} == {'uncle'}
+    assert 'related-partner' not in panel.results.toPlainText()
+    panel.show_partners.setChecked(True)
+    wait_for_workers()
+    assert panel._hits == hits
+    assert panel.status.text() == 'Treffer: 1 Personen · 1 Beziehungen'
+    table, = (frame for frame in panel.results.document().rootFrame().childFrames()
+              if isinstance(frame, QTextTable))
+    assert (table.rows(), table.columns()) == (2, 2)
+    assert table.cellAt(1, 0).format().toTableCellFormat().rightBorder() == 1
+    assert table.cellAt(1, 0).format().toTableCellFormat().bottomBorder() == 1
+    partner_cell = QTextCursor(table.cellAt(1, 1).firstCursorPosition())
+    partner_cell.setPosition(table.cellAt(1, 1).lastCursorPosition().position(), QTextCursor.KeepAnchor)
+    right = partner_cell.selectedText()
+    assert right.count('related-partner') == 1 and '1955' in right and '2020' in right
+    assert 'Cousine 1. Grades' in right and '12,5 %' in right and '0,00 %' in right
+    assert 'wife' in right and 'Keine biologische Verwandtschaft zur Bezugsperson ermittelt' in right
+    copied = browser_text(panel.results)
+    assert 'related-partner' in copied and 'Grafik anzeigen' not in copied
+
+    class Job:
+        cancel_requested = False
+        error = None
+
+        def __init__(self, layout, parent):
+            self.geometry = layout_graph(layout)
+
+        def exec(self):
+            return 0
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(panel_module, 'LayoutCalculationDialog', Job)
+    panel._open_graph(QUrl('relative-partner-graph:0'))
+    assert panel.stack.currentIndex() == 1, panel.status.text()
+    assert {node.xref for node in panel._viewer.layout_input.nodes} == {'s', 'P', 'G', 'H', 'aunt', 'related-partner'}
+    panel.back_button.click()
+    panel.show_partners.setChecked(False)
+    assert panel._hits == hits and 'related-partner' not in panel.results.toPlainText()
 
 
 class FakeTask(QObject):
@@ -166,6 +279,8 @@ def test_english_labels_generation_terms_results_and_tooltips(window):
     assert p.generation.itemText(1)=='Great-uncle'
     assert p.calculate_button.text()=='Calculate'
     assert p.both.text()=='Show both'
+    assert p.show_partners.text()=='Show spouses'
+    assert 'closest biological relationship' in p.show_partners.toolTip()
     assert p.degree.toolTip()!=p.generation.toolTip()
     p._hits=search_relatives(doc,'s',RelativeSearchSettings('cousin_m'))
     p._render_results()

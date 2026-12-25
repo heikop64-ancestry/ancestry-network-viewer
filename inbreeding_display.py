@@ -94,19 +94,19 @@ class InbreedingDisplay(QObject):
         for task in tuple(self._tasks):
             task.process.waitForFinished(1000)
 
-    def caption(self, pid):
+    def caption(self, pid, *, compact=False):
         if pid in self._errors:
-            return tr('Inzuchtkoeffizient: Berechnung fehlgeschlagen')
+            return '!' if compact else tr('Inzuchtkoeffizient: Berechnung fehlgeschlagen')
         if pid not in self._values:
-            return tr('Inzuchtkoeffizient: wird berechnet …')
+            return '…' if compact else tr('Inzuchtkoeffizient: wird berechnet …')
         result = self._values[pid]
         coefficient = inbreeding_number(result)
         if coefficient is None:
-            return tr('Inzuchtkoeffizient: nicht berechenbar')
+            return '—' if compact else tr('Inzuchtkoeffizient: nicht berechenbar')
         digits = inbreeding_digits(coefficient)
         if result.partial:
-            return tr('Inzuchtkoeffizient (Teilwert): {0} %', digits)
-        return tr('Inzuchtkoeffizient: {0} %', digits)
+            return tr('{0} % (Teilwert)' if compact else 'Inzuchtkoeffizient (Teilwert): {0} %', digits)
+        return tr('{0} %' if compact else 'Inzuchtkoeffizient: {0} %', digits)
 
     @staticmethod
     def graph_list(maximum_height=110):
@@ -116,13 +116,22 @@ class InbreedingDisplay(QObject):
         browser.hide()
         return browser
 
-    def render_graph_list(self, browser, document, people):
+    def render_graph_list(self, browser, document, people, *, columns=False):
         browser.setVisible(bool(people))
         if people:
             browser.setToolTip(tr(TOOLTIP))
             scrollbar = browser.verticalScrollBar()
             scroll = scrollbar.value()
-            browser.setHtml('<br>'.join(
-                f'{html.escape(analysis_person_label(document, pid))} · {html.escape(self.caption(pid))}'
-                for pid in people))
+            if columns:
+                heading = html.escape(tr('Person'))
+                rows = [f'<tr><th width="75%">{heading}</th><th width="25%">F</th></tr>']
+                for pid in people:
+                    name = html.escape(analysis_person_label(document, pid))
+                    value = html.escape(self.caption(pid))
+                    rows.append(f'<tr><td>{name}</td><td>{value}</td></tr>')
+                browser.setHtml('<table width="100%" cellspacing="0" cellpadding="3">' + ''.join(rows) + '</table>')
+            else:
+                browser.setHtml('<br>'.join(
+                    f'{html.escape(analysis_person_label(document, pid))} · {html.escape(self.caption(pid))}'
+                    for pid in people))
             scrollbar.setValue(scroll)

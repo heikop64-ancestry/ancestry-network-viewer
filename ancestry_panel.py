@@ -456,12 +456,17 @@ class AncestryAnalysisPanel(QObject):
             ctx['subtabs'].setTabToolTip(0, tree.toolTip())
             ctx['subtabs'].setTabToolTip(1, stats.toolTip())
         else:
-            tree.setHeaderLabels([tr('Partnerpaar / gemeinsame Vorfahren'), tr('Verwandtschaft'), tr('Familie(n)')])
+            columns = [tr('Partnerpaar / gemeinsame Vorfahren'), tr('Verwandtschaft'), tr('Familie(n)')]
+            if kind == 'circles':
+                columns.append('F')
+            tree.setHeaderLabels(columns)
             for column, tip in enumerate((
                 'Dokumentiertes Partnerpaar. Im Reiter Heiratskreise stehen darunter die geprüften gemeinsamen Vorfahrengruppen.',
                 'Beim Partnerpaar steht die nächste biologische Verwandtschaft. Untergeordnete Verbindungswege können einen anderen Grad haben.',
                 'GEDCOM-Familiennummern dieses Partnerpaars. Mehrere Datensätze desselben Paars werden zusammengefasst.')):
                 tree.headerItem().setToolTip(column, tr(tip))
+            if kind == 'circles':
+                tree.headerItem().setToolTip(3, tr('Inzuchtkoeffizient F in der Reihenfolge der Namen. In der Paarzeile gehört jeder Wert einem Partner, in der Kreiszeile einem gemeinsamen Vorfahren.'))
             for partnership in summary.partnerships:
                 label = ' ↔ '.join(analysis_person_label(self.doc, pid) for pid in (partnership.first, partnership.second))
                 term = _term(*partnership.distances, self.doc.people[partnership.second].sex)
@@ -502,6 +507,9 @@ class AncestryAnalysisPanel(QObject):
             tree.setCurrentItem(tree.topLevelItem(0))
         if not ctx.get('columns_sized'):
             widths = (450, 140, 200) if kind == 'implex' else (450, 220, 110)
+            if kind == 'circles':
+                widths += (180,)
+                tree.header().moveSection(3, 1)
             for column, width in enumerate(widths):
                 tree.setColumnWidth(column, width)
             if kind == 'implex':
@@ -540,8 +548,23 @@ class AncestryAnalysisPanel(QObject):
             people = tuple(dict.fromkeys((*circle.pair, *(pid for path in circle.paths for pid in path),
                                           *circle.ancestors))) if isinstance(circle, AncestryCircle) else ()
             browser = ctx['circle_coefficients']
-        self._inbreeding.request(self.doc, people)
-        self._inbreeding.render_graph_list(browser, self.doc, people)
+        rows = []
+        tree = ctx['tree']
+        for i in range(tree.topLevelItemCount()):
+            root = tree.topLevelItem(i)
+            pair = root.data(0, Qt.UserRole)
+            rows.append((root, (pair.first, pair.second)))
+            for j in range(root.childCount()):
+                child = root.child(j)
+                circle = child.data(0, Qt.UserRole)
+                if isinstance(circle, AncestryCircle):
+                    rows.append((child, circle.ancestors))
+        self._inbreeding.request(self.doc, (*people, *(pid for _, ids in rows for pid in ids)))
+        for row, ids in rows:
+            row.setText(3, ' / '.join(self._inbreeding.caption(pid, compact=True) for pid in ids))
+            row.setToolTip(3, '\n'.join(f'{analysis_person_label(self.doc, pid)} · {self._inbreeding.caption(pid)}'
+                                        for pid in ids))
+        self._inbreeding.render_graph_list(browser, self.doc, people, columns=True)
 
     def _person_item(self, item):
         pid = item.data(0, Qt.UserRole)

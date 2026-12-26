@@ -11,7 +11,7 @@ from graphlib import CycleError, TopologicalSorter
 from i18n import tr
 from .exclusions import excluded_person_xrefs
 from .kinship import KinshipConnection, KinshipIndex
-from .pedigree_relatedness import PedigreeRelatedness, pedigree_relatedness
+from .pedigree_relatedness import PedigreeRelatedness, pedigree_pair_relatedness, pedigree_relatedness
 from .relationships import biological_parent_edges
 
 MAX_DEGREE = 30
@@ -91,6 +91,7 @@ class RelativeSearchPartner:
     connection: KinshipConnection | None = None
     half_sibling: bool = False
     dna_relatedness: PedigreeRelatedness | None = None
+    couple_relatedness: PedigreeRelatedness | None = None
 
 
 def search_relative_partners(doc, start, people, calculate_dna=False):
@@ -104,6 +105,9 @@ def search_relative_partners(doc, start, people, calculate_dna=False):
     }
     partners = set().union(*by_person.values())
     coefficients = pedigree_relatedness(doc, start, sorted(partners - {start})) if calculate_dna else {}
+    pair_keys = {(pid, partner): tuple(sorted((pid, partner)))
+                 for pid, ids in by_person.items() for partner in ids}
+    couple_coefficients = pedigree_pair_relatedness(doc, pair_keys.values())
     details = {}
     for pid in sorted(partners):
         nearest = index.nearest(start, pid) if pid != start else ()
@@ -115,7 +119,11 @@ def search_relative_partners(doc, start, people, calculate_dna=False):
             connection = KinshipConnection(0, 0, 1, 1, ancestors, starts, paths)
         details[pid] = RelativeSearchPartner(pid, connection, index.are_half_siblings(start, pid),
                                               coefficients.get(pid))
-    return {pid: tuple(details[partner] for partner in ids) for pid, ids in by_person.items()}
+    return {
+        pid: tuple(replace(details[partner], couple_relatedness=couple_coefficients[pair_keys[pid, partner]])
+                   for partner in ids)
+        for pid, ids in by_person.items()
+    }
 
 
 class _Witnesses:

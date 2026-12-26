@@ -6,11 +6,11 @@ from PySide6.QtWidgets import QTextBrowser
 
 from ancestry_task import AncestryTask
 from genealogy.analysis_graph import analysis_person_label
-from i18n import language, tr
+from genealogy.pedigree_format import UNAVAILABLE, pedigree_percentage, pedigree_percentage_digits
+from i18n import tr
 
 
 CHECKBOX = 'Inzest-Coeff. anzeigen'
-UNAVAILABLE = 'n/a'
 TOOLTIP = ('Zeigt den Inzuchtkoeffizienten jeder dargestellten Person aus den biologischen '
            'Elternlinien im gesamten GEDCOM. Fehlende ältere Einträge können den Wert verringern. '
            'Bei fehlenden oder uneindeutigen biologischen Eltern ist er nicht berechenbar.')
@@ -20,13 +20,6 @@ def inbreeding_number(result):
     if result is None or result.partial and result.coefficient == 0:
         return None
     return result.coefficient
-
-
-def inbreeding_digits(coefficient):
-    digits = f'{coefficient * 100:.3f}'
-    if digits == '0.000':
-        digits = '0.0'
-    return digits.replace('.', ',') if language() == 'de' else digits
 
 
 class InbreedingDisplay(QObject):
@@ -96,19 +89,20 @@ class InbreedingDisplay(QObject):
     def coefficient(self, pid):
         return inbreeding_number(self._values.get(pid))
 
-    def caption(self, pid, *, compact=False):
+    def caption(self, pid, *, compact=False, include_unit=True):
         if pid in self._errors:
             return '!' if compact else tr('Inzuchtkoeffizient: Berechnung fehlgeschlagen')
         if pid not in self._values:
             return '…' if compact else tr('Inzuchtkoeffizient: wird berechnet …')
         result = self._values[pid]
+        if compact:
+            return pedigree_percentage(result, include_unit=include_unit)
         coefficient = inbreeding_number(result)
         if coefficient is None:
-            return UNAVAILABLE if compact else tr('Inzuchtkoeffizient: {0}', UNAVAILABLE)
-        digits = inbreeding_digits(coefficient)
-        if result.partial:
-            return tr('{0} % (Teilwert)' if compact else 'Inzuchtkoeffizient (Teilwert): {0} %', digits)
-        return tr('{0} %' if compact else 'Inzuchtkoeffizient: {0} %', digits)
+            return tr('Inzuchtkoeffizient: {0}', UNAVAILABLE)
+        digits = pedigree_percentage_digits(coefficient)
+        return tr('Inzuchtkoeffizient (Teilwert): {0} %' if result.partial
+                  else 'Inzuchtkoeffizient: {0} %', digits)
 
     @staticmethod
     def graph_list(maximum_height=110):
@@ -126,10 +120,10 @@ class InbreedingDisplay(QObject):
             scroll = scrollbar.value()
             if columns:
                 heading = html.escape(tr('Person'))
-                rows = [f'<tr><th width="75%">{heading}</th><th width="25%">F</th></tr>']
+                rows = [f'<tr><th width="75%">{heading}</th><th width="25%">F / %</th></tr>']
                 for pid in people:
                     name = html.escape(analysis_person_label(document, pid))
-                    value = html.escape(self.caption(pid, compact=True))
+                    value = html.escape(self.caption(pid, compact=True, include_unit=False))
                     rows.append(f'<tr><td>{name}</td><td>{value}</td></tr>')
                 browser.setHtml('<table width="100%" cellspacing="0" cellpadding="3">' + ''.join(rows) + '</table>')
             else:

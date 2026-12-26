@@ -48,7 +48,8 @@ def test_own_siblings_inherit_start_descendants_even_if_start_has_no_children(sc
     assert base.people == {'a'}  # Scope must not be inferred from visited children.
     assert base.start_results['a'].descendant_scope == scope
     result = calculate_siblings(doc, base, SiblingSettings(include_own_siblings=True))
-    assert {'sib', 'half', 'partner'} <= result.people
+    assert {'sib', 'half'} <= result.people
+    assert 'partner' not in result.people
     assert result.people & ALL_DESCENDANTS == expected
     assert 'adopted' not in result.people
     assert {edge.child_xref for edge in result.parent_edges} & ALL_DESCENDANTS == expected
@@ -59,8 +60,77 @@ def test_own_siblings_inherit_start_descendants_even_if_start_has_no_children(sc
 def test_switching_own_siblings_off_does_not_add_their_descendants():
     doc = sibling_family()
     base = calculate_multiple_start_persons(doc, [StartPersonRules('a', descendants=True)])
-    result = calculate_siblings(doc, base, SiblingSettings())
+    result = calculate_siblings(doc, base, SiblingSettings(include_own_sibling_partners=True))
     assert not result.people and not result.parent_edges
+
+
+def test_individual_sibling_override_is_additive_and_survives_project_reload(window, monkeypatch):
+    from types import SimpleNamespace
+    from test_mrca_adoption import normal_calculation
+
+    doc = sibling_family()
+    for pid in ('grandparent', 'uncle', 'b', 'b_sibling', 'b_parent'):
+        doc.people[pid] = Person(pid, name=pid)
+    doc.families['grandparent'] = Family('grandparent', husband_xref='grandparent', child_xrefs=['p', 'uncle'])
+    doc.families['b_parent'] = Family('b_parent', husband_xref='b_parent', child_xrefs=['b', 'b_sibling'])
+    window._apply_document(doc, None, ['a', 'b'], global_settings={
+        'siblings': {'include_own_siblings': True, 'after_mode': 'all'}})
+    checkbox = window.hide_siblings_checkbox
+    assert checkbox.isEnabled() and not checkbox.isChecked()
+    original, _, _ = normal_calculation(window, monkeypatch)
+    assert {'sib', 'half', 'uncle', 'b_sibling'} <= {node.xref for node in original.nodes}
+
+    checkbox.setChecked(True)
+    window.selected_list.setCurrentRow(1)
+    assert not checkbox.isChecked()
+    filtered, _, report = normal_calculation(window, monkeypatch)
+    assert {node.xref for node in filtered.nodes} == {'a', 'b', 'b_sibling', 'b_parent'}
+    assert 'Geschwister nie anzeigen' in report
+
+    saved = {}
+    window.project_manager = SimpleNamespace(project_name='Test', manifest={}, update_state=lambda **state: saved.update(state))
+    window.save_project(show_message=False, check_daily_backup=False)
+    window._apply_document(doc, None, saved['start_person_ids'], saved['start_person_rules'], saved['global_settings'])
+    assert checkbox.isChecked()
+    window.selected_list.setCurrentRow(1)
+    assert not checkbox.isChecked()
+    window.project_manager = None
+    window._project_dirty = False
+
+
+def test_own_sibling_partner_option_controls_layout_and_project(window, monkeypatch):
+    from types import SimpleNamespace
+    from test_mrca_adoption import normal_calculation
+
+    doc = sibling_family()
+    window._apply_document(doc, None, ['a'])
+    own = window.sibling_own_checkbox
+    partners = window.own_sibling_partners_checkbox
+    assert not partners.isEnabled() and not partners.isChecked()
+    own.setChecked(True)
+    assert partners.isEnabled()
+    without, _, _ = normal_calculation(window, monkeypatch)
+    partners.setChecked(True)
+    with_partners, _, report = normal_calculation(window, monkeypatch)
+    assert {node.xref for node in with_partners.nodes} - {node.xref for node in without.nodes} == {'partner'}
+    assert any(edge.family_xref == 'own' and edge.relationship_type == 'partnership'
+               for edge in with_partners.edges)
+    assert 'Partner eigener Geschwister: an' in report
+
+    saved = {}
+    window.project_manager = SimpleNamespace(project_name='Test', manifest={}, update_state=lambda **state: saved.update(state))
+    window.save_project(show_message=False, check_daily_backup=False)
+    settings = saved['global_settings']
+    assert settings['siblings']['include_own_sibling_partners']
+    window._apply_document(doc, None, ['a'], saved['start_person_rules'], settings)
+    assert partners.isEnabled() and partners.isChecked()
+    own.setChecked(False)
+    assert not partners.isEnabled()
+    del settings['siblings']['include_own_sibling_partners']
+    window._apply_document(doc, None, ['a'], saved['start_person_rules'], settings)
+    assert partners.isEnabled() and not partners.isChecked()
+    window.project_manager = None
+    window._project_dirty = False
 
 
 def test_scopes_are_per_start_and_combined_additively_in_either_start_order():

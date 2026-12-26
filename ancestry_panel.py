@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import html
-from PySide6.QtCore import QObject, Qt, QTimer, QSignalBlocker
+from PySide6.QtCore import QObject, Qt, QTimer, QSignalBlocker, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QProgressBar, QStackedWidget, QTreeWidget, QTreeWidgetItem,
     QHeaderView, QTabWidget, QDialog, QTextBrowser, QApplication, QSplitter)
@@ -11,6 +11,7 @@ from ancestry_task import AncestryTask
 from genealogy.ancestry_analysis import AncestryCircle, RelatedPartnership
 from genealogy.analysis_graph import analysis_person_label, build_analysis_layout
 from genealogy.kinship import _term
+from genealogy.pedigree_format import pedigree_percentage
 from genealogy.relationships import biological_parent_edges
 from i18n import tr, language, source_text
 from inbreeding_display import InbreedingDisplay
@@ -18,6 +19,7 @@ from layout_process import LayoutCalculationDialog
 
 
 class AncestryAnalysisPanel(QObject):
+    circle_selection_changed = Signal()
     TITLES = {'implex': 'Ahnenimplex', 'partners': 'Verwandtenpartnerschaften',
               'circles': 'Heiratskreise'}
     RELATIONSHIP_DESCRIPTION = 'Beziehungen: Vergleicht die markierte Startperson mit anderen ausgewählten Startpersonen.\nHier stehen die Verwandtschaftsgrade und die durchblätterbaren Wege über gemeinsame Vorfahren.\nVerwandtensuche sucht gezielt im gesamten GEDCOM; die Analyse-Reiter untersuchen die Abstammung einer einzelnen Startperson.'
@@ -146,6 +148,14 @@ class AncestryAnalysisPanel(QObject):
     def _kind(self):
         current = self.tabs.currentWidget()
         return next((kind for kind, page in self.pages.items() if page['widget'] is current), None)
+
+    def current_circle(self):
+        if self._kind() != 'circles':
+            return None
+        ctx = self.pages['circles']['contexts'].get((self.start, self.limit))
+        item = ctx['tree'].currentItem() if ctx else None
+        value = item.data(0, Qt.UserRole) if item else None
+        return value if isinstance(value, AncestryCircle) else None
 
     def set_context(self, doc, start):
         if doc is self.doc and start == self.start:
@@ -321,6 +331,7 @@ class AncestryAnalysisPanel(QObject):
             if valid and ctx['state'] == 'new':
                 self._ensure_summary(kind)
         self._refresh_circle_inbreeding()
+        self.circle_selection_changed.emit()
 
     def _busy(self, kind, busy):
         page = self.pages[kind]
@@ -458,7 +469,10 @@ class AncestryAnalysisPanel(QObject):
         else:
             columns = [tr('Partnerpaar / gemeinsame Vorfahren'), tr('Verwandtschaft'), tr('Familie(n)')]
             if kind == 'circles':
-                columns.append('F')
+                columns.extend(('F / %', tr('DNA-Gleichheit Ehe') + ' / %'))
+            else:
+                columns.append(tr('DNA-Gleichheit der Ehe / %'))
+            dna_column = len(columns) - 1
             tree.setHeaderLabels(columns)
             for column, tip in enumerate((
                 'Dokumentiertes Partnerpaar. Im Reiter Heiratskreise stehen darunter die geprüften gemeinsamen Vorfahrengruppen.',
@@ -467,6 +481,7 @@ class AncestryAnalysisPanel(QObject):
                 tree.headerItem().setToolTip(column, tr(tip))
             if kind == 'circles':
                 tree.headerItem().setToolTip(3, tr('Inzuchtkoeffizient F in der Reihenfolge der Namen. In der Paarzeile gehört jeder Wert einem Partner, in der Kreiszeile einem gemeinsamen Vorfahren.'))
+            tree.headerItem().setToolTip(dna_column, tr('DNA-Gleichheit zwischen den beiden Personen der Zeile, geschätzt aus allen biologischen Linien im GEDCOM. Die Hälfte dieses Werts ist das erwartete F eines gemeinsamen Kindes. Bei einem einzelnen Vorfahren bleibt die Zelle leer.'))
             for partnership in summary.partnerships:
                 label = ' ↔ '.join(analysis_person_label(self.doc, pid) for pid in (partnership.first, partnership.second))
                 term = _term(*partnership.distances, self.doc.people[partnership.second].sex)
@@ -478,6 +493,7 @@ class AncestryAnalysisPanel(QObject):
                 item.setToolTip(0, label + '\n' + tr('Dieses Partnerpaar besitzt gemeinsame biologische Vorfahren. Aufklappen oder Verbindungen ermitteln zeigt die einzelnen Verbindungen.'))
                 item.setToolTip(1, term + '\n' + tr('Nächste biologische Beziehung dieses Partnerpaars; weitere Verbindungen können andere Grade ergeben.'))
                 item.setToolTip(2, tr('Dokumentierte GEDCOM-Familien: {0}', ', '.join(partnership.families)))
+                item.setText(dna_column, pedigree_percentage(partnership.relatedness, include_unit=False))
                 tree.addTopLevelItem(item)
                 if partnership == current:
                     tree.setCurrentItem(item)
@@ -508,8 +524,11 @@ class AncestryAnalysisPanel(QObject):
         if not ctx.get('columns_sized'):
             widths = (450, 140, 200) if kind == 'implex' else (450, 220, 110)
             if kind == 'circles':
-                widths += (180,)
+                widths += (180, 125)
                 tree.header().moveSection(3, 1)
+                tree.header().moveSection(4, 2)
+            elif kind == 'partners':
+                widths += (180,)
             for column, width in enumerate(widths):
                 tree.setColumnWidth(column, width)
             if kind == 'implex':
@@ -530,6 +549,7 @@ class AncestryAnalysisPanel(QObject):
         ctx['action'].setEnabled(isinstance(value, expected))
         if ctx['kind'] == 'circles':
             self._refresh_circle_inbreeding()
+            self.circle_selection_changed.emit()
 
     def _refresh_circle_inbreeding(self, *_):
         page = self.pages['circles']
@@ -561,7 +581,8 @@ class AncestryAnalysisPanel(QObject):
                     rows.append((child, circle.ancestors))
         self._inbreeding.request(self.doc, (*people, *(pid for _, ids in rows for pid in ids)))
         for row, ids in rows:
-            row.setText(3, ' / '.join(self._inbreeding.caption(pid, compact=True) for pid in ids))
+            row.setText(3, ' / '.join(self._inbreeding.caption(pid, compact=True, include_unit=False)
+                                      for pid in ids))
             row.setToolTip(3, '\n'.join(f'{analysis_person_label(self.doc, pid)} · {self._inbreeding.caption(pid)}'
                                         for pid in ids))
         self._inbreeding.render_graph_list(browser, self.doc, people, columns=True)
@@ -597,24 +618,27 @@ class AncestryAnalysisPanel(QObject):
         key = ctx['key'], value.first, value.second
         if key in self.circle_cache:
             return
-        def received(circles):
-            self.circle_cache[key] = circles
+        def received(details):
+            self.circle_cache[key] = details
             # A language change may have rebuilt the tree while the process ran.
             for number in range(ctx['tree'].topLevelItemCount()):
                 root = ctx['tree'].topLevelItem(number)
                 if root.data(0, Qt.UserRole) == value:
-                    self._fill_circles(ctx, root, circles)
+                    self._fill_circles(ctx, root, details)
                     break
-            self._message(ctx, '{0} Vorfahrengruppen mit getrennten Abstammungswegen gefunden.', len(circles))
+            self._message(ctx, '{0} Vorfahrengruppen mit getrennten Abstammungswegen gefunden.', len(details.circles))
         self._request(ctx, 'circles', (self.doc, *ctx['key'], (value.first, value.second)), received)
 
-    def _fill_circles(self, ctx, item, circles):
+    def _fill_circles(self, ctx, item, details):
         item.takeChildren()
+        circles = details.circles
         for number, circle in enumerate(circles, 1):
-            roots = ' / '.join(analysis_person_label(self.doc, pid) for pid in circle.ancestors)
+            roots = ' ↔ '.join(analysis_person_label(self.doc, pid) for pid in circle.ancestors)
             term = _term(len(circle.paths[0]) - 1, len(circle.paths[1]) - 1, self.doc.people[circle.pair[1]].sex)
             child = QTreeWidgetItem(item, [f'{number}. {roots}', term])
             child.setData(0, Qt.UserRole, circle)
+            if len(circle.ancestors) == 2:
+                child.setText(4, pedigree_percentage(details.relatedness[circle.ancestors], include_unit=False))
             child.setToolTip(0, roots + '\n' + tr('Zweiglängen: {0}/{1} Generationen.', len(circle.paths[0]) - 1, len(circle.paths[1]) - 1)
                             + '\n' + tr('Ein exemplarischer Verbindungsweg zu dieser gemeinsamen Vorfahrengruppe. Die beiden Zweige teilen unterhalb der Vorfahren keine Person. Ältere gemeinsame Elternfortsetzungen zählen nicht erneut.'))
             child.setToolTip(1, term + '\n' + tr('Verwandtschaftsgrad entlang genau dieser beiden Wege. Er kann von der nächsten Verwandtschaft des Partnerpaars abweichen.'))
@@ -646,7 +670,8 @@ class AncestryAnalysisPanel(QObject):
         if not isinstance(circle, AncestryCircle):
             return
         key = ctx['key'], *circle.pair
-        circles = self.circle_cache.get(key, ())
+        details = self.circle_cache.get(key)
+        circles = details.circles if details is not None else ()
         number = circles.index(circle) if circle in circles else 0
         title = ' ↔ '.join(analysis_person_label(self.doc, pid) for pid in circle.pair)
         title += ' · ' + tr('Kreis {0} von {1}', number + 1, len(circles))
@@ -714,7 +739,8 @@ class AncestryAnalysisPanel(QObject):
     def _move_circle(self, ctx, step):
         circle = ctx['circle']
         if circle is not None:
-            circles = self.circle_cache.get((ctx['key'], *circle.pair), ())
+            details = self.circle_cache.get((ctx['key'], *circle.pair))
+            circles = details.circles if details is not None else ()
             if circle in circles:
                 index = max(0, min(len(circles) - 1, circles.index(circle) + step))
                 self._show_circle(ctx, circles[index])

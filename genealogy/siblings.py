@@ -37,6 +37,7 @@ class SiblingSettings:
     only_selected_ancestors: bool = False
     include_descendant_partners: bool = False
     always_children_from_year: int | None = None
+    include_own_sibling_partners: bool = False
 
     def __post_init__(self):
         if self.always_children_from_year is not None and (
@@ -239,6 +240,9 @@ def calculate_siblings(document: GedcomDocument, calculation: CalculationResult,
 
     for start_xref, start_result in calculation.start_results.items():
         selected = SiblingStartResult(start_xref)
+        if start_result.hide_siblings:
+            per_start[start_xref] = selected
+            continue
         descendant_roots: set[str] = set()
         sibling_branch_people: set[str] = set()
         traversed_descendants: dict[str, set[str]] = defaultdict(set)
@@ -273,12 +277,13 @@ def calculate_siblings(document: GedcomDocument, calculation: CalculationResult,
                     sibling_branch_people.add(sibling_xref)
                     selected.people.update((start_xref, shared_parent, sibling_xref))
                     selected.parent_edges.update((ancestor_edge, sibling_edge))
-                    for partner_xref, family_xref, kind in partner_families.get(sibling_xref, ()):
-                        if partner_xref not in document.people:
-                            continue
-                        selected.people.add(partner_xref)
-                        first, second = sorted((sibling_xref, partner_xref))
-                        selected.partner_edges.add(PartnerEdge(first, second, family_xref, kind))
+                    if settings.include_own_sibling_partners:
+                        for partner_xref, family_xref, kind in partner_families.get(sibling_xref, ()):
+                            if partner_xref not in document.people:
+                                continue
+                            selected.people.add(partner_xref)
+                            first, second = sorted((sibling_xref, partner_xref))
+                            selected.partner_edges.add(PartnerEdge(first, second, family_xref, kind))
                     # The start person's individual descendant scope applies to
                     # each own sibling. Reuse the normal traversal, including
                     # first-step X/Y filtering and all later generations.

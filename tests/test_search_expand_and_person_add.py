@@ -1,9 +1,9 @@
 from copy import deepcopy
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QHeaderView
 
 import main
 from genealogy.siblings import SiblingSettings, calculate_siblings
@@ -11,6 +11,43 @@ from genealogy.side_lines import SideLineResult
 from genealogy.start_rules import StartPersonRules, calculate_multiple_start_persons
 from genealogy.layout_model import LayoutInput, LayoutNode, LayoutRect, LayoutResult
 from test_relationship_view import global_document, window
+
+
+def test_start_people_columns_and_selection_after_adding_and_removing(window):
+    doc = global_document()
+    doc.people['a'].name = 'Anna /Beispiel/'
+    doc.people['a'].birth_date = 'ABT 1901'
+    window._apply_document(doc, None, ['a'], {'c': {'ancestors': 'X'}})
+    table = window.selected_list
+    assert [table.horizontalHeaderItem(i).text() for i in range(3)] == ['Name', 'Geburtsjahr', 'ID']
+    assert [table.item(0, i).text() for i in range(3)] == ['Anna Beispiel', '1901', 'a']
+    header = table.horizontalHeader()
+    assert header.sectionsMovable() and header.isFirstSectionMovable()
+    header.moveSection(0, 2)
+    assert [header.logicalIndex(i) for i in range(3)] == [1, 2, 0]
+    assert all(header.sectionResizeMode(i) == QHeaderView.Interactive for i in range(3))
+    window.resize(1450, 1000)
+    window.show()
+    QTest.qWait(20)
+    table.horizontalScrollBar().setValue(0)
+    initial_width = header.sectionSize(1)
+    edge = QPoint(header.sectionViewportPosition(1) + initial_width - 1, header.height() // 2)
+    QTest.mousePress(header.viewport(), Qt.LeftButton, pos=edge)
+    QTest.mouseMove(header.viewport(), edge + QPoint(25, 0))
+    QTest.mouseRelease(header.viewport(), Qt.LeftButton, pos=edge + QPoint(25, 0))
+    assert header.sectionSize(1) > initial_width
+    window.add_start_people(['b', 'c'])
+    assert table.item(1, 1).text() == ''
+    window.start_rules['c']['ancestors'] = 'X'
+    table.setCurrentCell(1, 2)
+    window.remove_selected_person()
+    assert window.selected_ids == ['a', 'c']
+    assert table.currentRow() == 1 and table.item(1, 2).text() == 'c'
+    assert window.ancestor_rule_combo.currentData() == 'X'
+    window._set_language('en', persist=False)
+    assert table.horizontalHeaderItem(1).text() == 'Year of birth'
+    assert [header.logicalIndex(i) for i in range(3)] == [1, 2, 0]
+    assert table.item(0, 0).text() == 'Anna Beispiel'
 
 
 def test_search_enlarges_results_and_restores_state_and_division(window):

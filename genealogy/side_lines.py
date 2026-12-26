@@ -41,6 +41,10 @@ class SideLineResult:
     per_start_generations: dict[str, dict[str, int]] = field(
         default_factory=lambda: defaultdict(dict)
     )
+    start_connections: bool = False
+    partner_bridges: bool = False
+    bridge_families: set[str] = field(default_factory=set)
+    maximum_route_points: int | None = None
 
 
 def _corridor(traversal: TraversalResult, target: str,

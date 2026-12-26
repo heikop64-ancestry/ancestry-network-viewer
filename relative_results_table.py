@@ -9,6 +9,8 @@ from i18n import tr
 from inbreeding_display import UNAVAILABLE
 
 
+COUPLE_DNA_HEADER = 'DNA-Gleichheit der Ehe / %'
+
 COLUMNS = (
     ('surname', 'Gefundene Person', 225),
     ('degree', 'Verwandtschaft', 265),
@@ -18,6 +20,7 @@ COLUMNS = (
     ('partner_degree', 'Verwandtschaft (Partner)', 265),
     ('partner_dna', 'DNA (Partner)', 170),
     ('partner_inbreeding', 'F (Partner)', 100),
+    ('partner_couple_dna', COUPLE_DNA_HEADER, 185),
 )
 
 

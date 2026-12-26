@@ -8,13 +8,14 @@ common-ancestor group is retained; all possible path combinations are not listed
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from graphlib import TopologicalSorter, CycleError
 
 from i18n import tr
 from .relationships import biological_parent_edges
 from .layout_adapter import _birth_year_for_layout
 from .ancestor_connections import disjoint_ancestor_paths
+from .pedigree_relatedness import PedigreeRelatedness, pedigree_pair_relatedness
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class RelatedPartnership:
     families: tuple[str, ...]
     distances: tuple[int, int]
     common_count: int
+    relatedness: PedigreeRelatedness | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,12 @@ class AncestryCircle:
     pair: tuple[str, str]
     ancestors: tuple[str, ...]
     paths: tuple[tuple[str, ...], tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class MarriageLoopDetails:
+    circles: tuple[AncestryCircle, ...]
+    relatedness: dict[tuple[str, str], PedigreeRelatedness | None]
 
 
 @dataclass(frozen=True)
@@ -167,7 +175,10 @@ def analyze_ancestry(doc, start, limit=None):
         return (not bool(known), -max(known) if known else 0, names,
                 partnership.first, partnership.second)
     related.sort(key=chronology)
-    return AncestrySummary(start, limit, tuple(rows), repeated, tuple(related),
+    coefficients = pedigree_pair_relatedness(doc, ((pair.first, pair.second) for pair in related))
+    partnerships = tuple(replace(pair, relatedness=coefficients[pair.first, pair.second])
+                         for pair in related)
+    return AncestrySummary(start, limit, tuple(rows), repeated, partnerships,
                            tuple(sorted(depths)), any(len(values) > 2 for values in graph.values()))
 
 
@@ -197,6 +208,12 @@ def analyze_circles(doc, start, limit, pair):
                 pending.remove(partner)
             circles.append(AncestryCircle(pair, roots, (left + (ancestor,), right + (ancestor,))))
     return tuple(circles)
+
+
+def marriage_loop_details(doc, start, limit, pair):
+    circles = analyze_circles(doc, start, limit, pair)
+    pairs = (circle.ancestors for circle in circles if len(circle.ancestors) == 2)
+    return MarriageLoopDetails(circles, pedigree_pair_relatedness(doc, pairs))
 
 
 def ancestor_paths(doc, start, limit, ancestor, maximum=100):

@@ -12,21 +12,22 @@ from PySide6.QtCore import (Qt, QSortFilterProxyModel, QAbstractTableModel, QMod
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QBrush, QFont, QPainter,
                            QPen, QPainterPath, QPainterPathStroker, QTextDocument, QFontMetricsF)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, QMessageBox,
-    QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QTableView, QListWidget, QComboBox,
+    QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QTableView, QComboBox,
     QSplitter, QGroupBox, QFormLayout, QGridLayout, QScrollArea, QStatusBar,
     QHeaderView, QAbstractItemView,
     QDialog, QTabWidget, QStackedWidget, QTextBrowser, QDialogButtonBox, QGraphicsScene, QGraphicsView,
     QGraphicsItem, QGraphicsRectItem, QGraphicsTextItem, QGraphicsPathItem,
-    QListWidgetItem, QSizePolicy,
+    QSizePolicy,
     QDoubleSpinBox, QPlainTextEdit, QToolButton, QStyle, QStyleOptionGroupBox)
 from PySide6.QtWidgets import QCheckBox, QTableWidget, QTableWidgetItem, QColorDialog, QFontComboBox
 from gedcom import import_gedcom
 from gedcom.importer import _joined_text
-from search_filters import matches_person, person_places
+from search_filters import birth_year, matches_person, person_places
 from genealogy.exclusions import excluded_person_xrefs
 from genealogy.start_rules import StartPersonRules, calculate_multiple_start_persons
 from genealogy.siblings import SIBLING_GENERATIONS, SIBLING_CHILD_YEARS, SiblingSettings, calculate_siblings, extend_visible_children
 from genealogy.side_lines import SideLineResult
+from genealogy.start_connections import calculate_start_connections
 from genealogy.mrca import (MRCASettings, MRCAPathSelection, MRCA_GENERATIONS,
                             calculate_mrca_for_starts, calculate_selected_mrca)
 from genealogy.kinship import KinshipIndex, select_connection_catalog
@@ -38,7 +39,8 @@ from relative_search_panel import RelativeSearchPanel
 from person_group_panel import PersonGroupPanel
 from ancestry_task import AncestryTask
 from clipboard_export import copy_browser
-from inbreeding_display import CHECKBOX, TOOLTIP, UNAVAILABLE, InbreedingDisplay, inbreeding_digits, inbreeding_number
+from genealogy.pedigree_format import pedigree_percentage_digits
+from inbreeding_display import CHECKBOX, TOOLTIP, UNAVAILABLE, InbreedingDisplay, inbreeding_number
 from genealogy.route_rendering import (mrca_route_edge_ids,
                                        mrca_secondary_route_edge_ids,
                                        mrca_partner_segment_styles,
@@ -54,6 +56,58 @@ from genealogy.spouses import SpouseResult, SpouseSettings, calculate_ancestor_s
 from project import ProjectManager, ProjectError
 from help_content import EASY, COMPLEX
 from help_content_en import EASY_EN, COMPLEX_EN
+
+
+class StartPeopleTable(QTableWidget):
+    HEADERS = ('Name', 'Geburtsjahr', 'ID')
+
+    def __init__(self):
+        super().__init__(0, len(self.HEADERS))
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.verticalHeader().hide()
+        header = self.horizontalHeader()
+        header.setSectionsMovable(True)
+        header.setFirstSectionMovable(True)
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        for column, width in enumerate((145, 90, 125)):
+            self.setColumnWidth(column, width)
+        self.retranslate()
+
+    def count(self):
+        return self.rowCount()
+
+    def setCurrentRow(self, row):
+        if row < 0:
+            self.setCurrentIndex(QModelIndex())
+            self.clearSelection()
+        else:
+            self.setCurrentCell(row, 0)
+
+    def append_person(self, xref, person):
+        name = person.name.replace('/', '').strip() if person else ''
+        fallback = None if name else (
+            '(ohne Namen)' if person else '(nicht in dieser GEDCOM-Version gefunden)')
+        row = self.rowCount()
+        self.insertRow(row)
+        name_item = QTableWidgetItem(tr(fallback) if fallback else name)
+        name_item.setData(Qt.UserRole, fallback)
+        name_item.setToolTip(name_item.text())
+        self.setItem(row, 0, name_item)
+        year = QTableWidgetItem(birth_year(person.birth_date) if person else '')
+        year.setTextAlignment(Qt.AlignCenter)
+        self.setItem(row, 1, year)
+        self.setItem(row, 2, QTableWidgetItem(xref))
+
+    def retranslate(self):
+        self.setHorizontalHeaderLabels([tr(source) for source in self.HEADERS])
+        for row in range(self.rowCount()):
+            item = self.item(row, 0)
+            source = item.data(Qt.UserRole)
+            if source:
+                item.setText(tr(source))
+                item.setToolTip(item.text())
 
 
 def _highlight_primary_button(button):
@@ -180,6 +234,7 @@ class PeopleTableModel(QAbstractTableModel):
     HEADERS = ["GEDCOM-ID", "Name", 'Geschlecht', 'Geburt', 'Geburtsort', 'Tod', 'Familien', 'Notizen',
                'Inz.-coeff.']
     INBREEDING_COLUMN = len(HEADERS) - 1
+    BIRTH_COLUMN = HEADERS.index('Geburt')
     def __init__(self, people=None):
         super().__init__()
         self.people = list(people or [])
@@ -229,6 +284,9 @@ class PeopleTableModel(QAbstractTableModel):
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid(): return None
         p = self.people[index.row()]
+        if index.column() == self.BIRTH_COLUMN and role == Qt.UserRole:
+            year = birth_year(p.birth_date)
+            return int(year) if year else None
         if index.column() == self.INBREEDING_COLUMN:
             result = self.inbreeding.get(p.xref)
             coefficient = inbreeding_number(result)
@@ -239,7 +297,7 @@ class PeopleTableModel(QAbstractTableModel):
             if role == Qt.DisplayRole and p.xref in self.inbreeding:
                 if coefficient is None:
                     return UNAVAILABLE
-                return tr('{0} % (Teilwert)' if result.partial else '{0} %', inbreeding_digits(coefficient))
+                return tr('{0} % (Teilwert)' if result.partial else '{0} %', pedigree_percentage_digits(coefficient))
             return None
         notes = self.notes_for(p)
         values = [p.xref, p.name, p.sex, p.birth_date, p.birth_place, p.death_date, str(len(p.fams)), notes]
@@ -669,7 +727,7 @@ class CalculationResultsDialog(QDialog):
         # Side-line paths consist of ancestor routes; their full source graph
         # is also available above through the per-start sibling traversal.
         for start_xref, selected_people in side_lines.per_start_people.items():
-            traversal = siblings.start_results.get(start_xref)
+            traversal = None if side_lines.start_connections else siblings.start_results.get(start_xref)
             traversal = traversal.source_traversal if traversal else None
             if traversal:
                 bounds = traversal.path_depth_bounds(targets=selected_people)
@@ -677,7 +735,8 @@ class CalculationResultsDialog(QDialog):
                     generations[person_xref][start_xref].update((-shortest, -longest))
             for person_xref in selected_people:
                 affiliations[person_xref].add(start_xref)
-                reasons[person_xref][start_xref].add(tr('Verbindende Seitenlinie'))
+                reasons[person_xref][start_xref].add(tr(
+                    'Verbindung der Startpersonen' if side_lines.start_connections else 'Verbindende Seitenlinie'))
 
         if mrca is not None:
             for pair in mrca.pairs.values():
@@ -1913,7 +1972,7 @@ class PersonFilterProxy(QSortFilterProxyModel):
                                    place_text=model.place_texts.get(person.xref)))
 
     def lessThan(self, left, right):
-        if left.column() != PeopleTableModel.INBREEDING_COLUMN:
+        if left.column() not in (PeopleTableModel.BIRTH_COLUMN, PeopleTableModel.INBREEDING_COLUMN):
             return super().lessThan(left, right)
         left_value, right_value = left.data(Qt.UserRole), right.data(Qt.UserRole)
         if left_value is None or right_value is None:
@@ -1933,7 +1992,8 @@ class CalculationWorker(QRunnable):
 
     def __init__(self, token, document, rules, sibling_settings,
                  mrca_settings=None,
-                 always_show_spouses=False, spouse_settings=None):
+                 always_show_spouses=False, spouse_settings=None, *,
+                 start_connections=False, partner_bridges=False, maximum_route_points=1):
         super().__init__()
         self.token = token
         self.document = document
@@ -1943,6 +2003,9 @@ class CalculationWorker(QRunnable):
         self.always_show_spouses = bool(always_show_spouses)
         self.spouse_settings = spouse_settings or SpouseSettings(
             enabled=self.always_show_spouses, include_own=self.always_show_spouses)
+        self.start_connections = start_connections
+        self.partner_bridges = partner_bridges
+        self.maximum_route_points = maximum_route_points
         self.signals = CalculationWorkerSignals()
 
     def run(self):
@@ -1957,6 +2020,10 @@ class CalculationWorker(QRunnable):
                 ancestor_depths=sibling_ancestor_depths,
             )
             side_lines = SideLineResult()
+            if self.start_connections:
+                side_lines = calculate_start_connections(
+                    self.document, (rule.person_xref for rule in self.rules),
+                    partner_bridges=self.partner_bridges, maximum_route_points=self.maximum_route_points)
             mrca = None
             if self.mrca_settings is not None and len(self.rules) >= 2:
                 # Reuse only traversals that are complete, unrestricted ancestor
@@ -2038,6 +2105,9 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
         (tr('Zusätzliche Partner'), set(spouses.people) if spouses else set(),
          len(spouses.partner_edges) + len(spouses.parent_edges) if spouses else 0),
     ]
+    if side_lines.start_connections:
+        sources.insert(2, (tr('Verbindungen der Startpersonen'), side_lines.people,
+                           len(side_lines.edges) + len(side_lines.bridge_families)))
     sibling_search_people = {
         xref
         for item in siblings.start_results.values()
@@ -2059,10 +2129,13 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
     for rule in rules:
         lines.append(
             tr('  {0} | {1} | Vorfahren={2} | Vorfahrentiefe={3} | Nachfahren={4}', f'{rule.person_xref}', f'{name(rule.person_xref)}', f'{rule.ancestors!r}', f"{(-rule.ancestor_depth if rule.ancestor_depth is not None else tr('alle'))}", f'{rule.descendants!r}')
+            + (' | ' + tr('Geschwister nie anzeigen') if rule.hide_siblings else '')
         )
     lines.extend((
         tr('Geschwister: Grenze={0}, davor={1}, danach={2}, eigene Geschwister={3}, nur aktivierte Vorfahren={4}', f'{sibling_settings.generation_boundary!r}', f'{sibling_settings.before_mode}', f'{sibling_settings.after_mode}', f"{(tr('an') if sibling_settings.include_own_siblings else tr('aus'))}", f"{(tr('an') if sibling_settings.only_selected_ancestors else tr('aus'))}"),
         tr('Ehepartner der Geschwisternachfahren: {0}', tr('an') if sibling_settings.include_descendant_partners else tr('aus')),
+        tr('Partner eigener Geschwister: {0}', tr('an') if sibling_settings.include_own_siblings
+           and sibling_settings.include_own_sibling_partners else tr('aus')),
         tr('Kinder immer darstellen ab: {0}', sibling_settings.always_children_from_year if sibling_settings.always_children_from_year is not None else tr('Nie')),
         (tr('Nachfahren eigener Geschwister: je Startperson gemäß ihrer Nachfahrenregel (Keine/Alle/X/Y).')
          if sibling_settings.include_own_siblings else ''),
@@ -2088,6 +2161,11 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
                   ' → '.join(f'{name(pid)} [{pid}]' for pid in path))
               for start, path in zip(pin.starts, pin.paths)),
         ])
+    if side_lines.start_connections:
+        lines.append(tr('Partner als Brücke erlauben: {0}', tr('an') if side_lines.partner_bridges else tr('aus')))
+        limit = side_lines.maximum_route_points
+        lines.append(tr('Max. Anzahl Routenpunkte zwischen Personen: {0}',
+                        limit if limit is not None else tr('Unbegrenzt')))
     lines.extend(('', tr('2. Personen- und Kantenzahlen je Berechnungsschritt')))
     for label, people, edge_count in sources:
         new_people = people - union
@@ -2113,7 +2191,8 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
                 name(edge.parent_xref), item.year_parent_years[edge.parent_xref]))
     for start_xref, people in side_lines.per_start_people.items():
         for xref in people:
-            per_person_sources[xref].append(tr('Seitenlinie ab {0}', f'{name(start_xref)}'))
+            per_person_sources[xref].append(tr(
+                'Verbindung ab {0}' if side_lines.start_connections else 'Seitenlinie ab {0}', name(start_xref)))
     if mrca:
         for start_xref, people in mrca.per_start_people.items():
             for xref in people:
@@ -2544,6 +2623,7 @@ class MainWindow(QMainWindow):
             del blocker
         self.search_panel.retranslate_toggle()
         self.relationship_group.retranslate_toggle()
+        self.selected_list.retranslate()
         self.search_inbreeding_button.setAccessibleName(tr('Inz.-coeff. berechnen für alle'))
         if self.doc is None:
             self.file_label.setText(tr('Keine GEDCOM-Datei geladen'))
@@ -2942,8 +3022,10 @@ class MainWindow(QMainWindow):
         right_layout.setContentsMargins(0, 0, 0, 0)
         group = QGroupBox(tr('Startpersonen'))
         group_layout = QVBoxLayout(group)
-        self.selected_list = QListWidget()
-        self.selected_list.currentRowChanged.connect(self._current_start_person_changed)
+        self.selected_list = StartPeopleTable()
+        self.selected_list.currentCellChanged.connect(
+            lambda row, _column, previous_row, _previous_column:
+            self._current_start_person_changed() if row != previous_row else None)
         group_layout.addWidget(self.selected_list, 1)
         buttons = QHBoxLayout()
         self.remove_button = QPushButton(tr('Entfernen'))
@@ -3016,6 +3098,10 @@ class MainWindow(QMainWindow):
             tr('−1 umfasst die Eltern, −2 auch die Großeltern usw. Bei „Alle“ wird die gesamte erreichbare Ahnenlinie berechnet.'))
         rule_form.addRow(tr('Vorfahrentiefe:'), self.ancestor_depth_combo)
         rule_form.addRow(tr('Nachfahren:'), self.descendant_rule_combo)
+        self.hide_siblings_checkbox = QCheckBox(tr('Geschwister nie anzeigen'))
+        self.hide_siblings_checkbox.setToolTip(tr('Überspringt für diese Startperson die Geschwisterregel: eigene Geschwister, Geschwister von Vorfahren und die darüber ergänzten Familienzweige. Andere Startpersonen und Regeln können dieselben Personen weiterhin einbeziehen.'))
+        rule_form.addRow(self.hide_siblings_checkbox)
+        self.hide_siblings_checkbox.toggled.connect(self._start_rule_combo_changed)
         self.ancestor_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.ancestor_depth_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.descendant_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
@@ -3030,7 +3116,7 @@ class MainWindow(QMainWindow):
         self.start_person_splitter.addWidget(rule_group)
         self.start_person_splitter.setSizes([280, 280])
 
-        sibling_group = QGroupBox(tr('Geschwister von Vorfahren'))
+        sibling_group = QGroupBox(tr('Geschwister'))
         sibling_form = QFormLayout(sibling_group)
         self.sibling_boundary_combo = QComboBox()
         for value in SIBLING_GENERATIONS:
@@ -3055,9 +3141,13 @@ class MainWindow(QMainWindow):
             self.sibling_after_combo.addItem(tr(label), value)
         self.sibling_own_checkbox = QCheckBox(tr('Eigene Geschwister einbeziehen'))
         self.sibling_own_checkbox.setToolTip(
-            tr('Bezieht die biologischen Geschwister der Startperson unabhängig von Gen.-limit sowie Vor-/Nach-Grenze ein. Deren Nachfahren folgen der Nachfahrenregel dieser Startperson: Keine ergänzt keine Kinder; Alle sämtliche biologischen Nachfahren; X beginnt bei Töchtern, Y bei Söhnen und folgt danach allen biologischen Nachfahren. Dokumentierte Partner der Geschwister bleiben einbezogen.')
+            tr('Bezieht die biologischen Geschwister der Startperson unabhängig von Gen.-limit sowie Vor-/Nach-Grenze ein. Deren Nachfahren folgen der Nachfahrenregel dieser Startperson: Keine ergänzt keine Kinder; Alle sämtliche biologischen Nachfahren; X beginnt bei Töchtern, Y bei Söhnen und folgt danach allen biologischen Nachfahren.')
         )
         sibling_form.addRow(self.sibling_own_checkbox)
+        self.own_sibling_partners_checkbox = QCheckBox(tr('Partner eigener Geschwister anzeigen'))
+        self.own_sibling_partners_checkbox.setToolTip(tr('Ergänzt dokumentierte Ehe- und Partnerschaftspartner der eigenen Geschwister der Startpersonen, auch ohne Heiratseintrag. Verfügbar, wenn „Eigene Geschwister einbeziehen“ aktiv ist.'))
+        self.own_sibling_partners_checkbox.setEnabled(False)
+        sibling_form.addRow(self.own_sibling_partners_checkbox)
         self.sibling_ancestor_checkbox = QCheckBox(tr('Nur für Personen mit aktivierten Vorfahren'))
         self.sibling_ancestor_checkbox.setToolTip(
             tr('Sucht je Startperson Geschwister nur für die durch ihre Vorfahrenregel ausgewählten Vorfahren. Eigene Geschwister können separat einbezogen werden.')
@@ -3074,17 +3164,18 @@ class MainWindow(QMainWindow):
         self.sibling_always_children_combo.setCurrentIndex(self.sibling_always_children_combo.count() - 1)
         self.sibling_always_children_combo.setToolTip(tr('Ergänzt biologische Kinder aller bereits dargestellten Personen, wenn der Elternteil ab diesem Jahr geboren wurde. Fehlende Geburtsjahre werden aus der biologischen Familienlinie mit 30 Jahren je Generation geschätzt. Neu aufgenommene Kinder können ebenfalls Eltern sein. Nie deaktiviert die Erweiterung.'))
         sibling_form.addRow(tr('Kinder immer darstellen ab:'), self.sibling_always_children_combo)
-        self.sibling_descendant_partners_checkbox = QCheckBox(tr('Ehepartner der Geschwisternachfahren anzeigen'))
+        self.sibling_descendant_partners_checkbox = QCheckBox(tr('Partner der Geschwisternachfahren'))
         self.sibling_descendant_partners_checkbox.setToolTip(tr('Ergänzt dokumentierte Ehe- und Partnerschaftspartner aller bereits ausgewählten biologischen Geschwisternachfahren. Es werden keine weiteren Vorfahren, Kinder oder Partner dieser zusätzlich aufgenommenen Personen gesucht. Gilt auch für Nachfahren eigener Geschwister.'))
         sibling_form.addRow(self.sibling_descendant_partners_checkbox)
         for control in (self.sibling_boundary_combo, self.sibling_before_combo, self.sibling_after_combo, self.sibling_always_children_combo):
             control.currentIndexChanged.connect(self._sibling_settings_changed)
         self.sibling_own_checkbox.toggled.connect(self._sibling_settings_changed)
+        self.own_sibling_partners_checkbox.toggled.connect(self._sibling_settings_changed)
         self.sibling_ancestor_checkbox.toggled.connect(self._sibling_settings_changed)
         self.sibling_descendant_partners_checkbox.toggled.connect(self._sibling_settings_changed)
         rules_grid.addWidget(sibling_group, 0, 0)
 
-        mrca_group = QGroupBox(tr('Gemeinsame Vorfahren (MRCA)'))
+        mrca_group = QGroupBox(tr('Vorfahren/Verbindungswege'))
         mrca_form = QFormLayout(mrca_group)
         mrca_form.setRowWrapPolicy(QFormLayout.WrapAllRows)
         self.mrca_enabled_checkbox = QCheckBox(tr('MRCA-Verbindungen einbeziehen'))
@@ -3117,6 +3208,21 @@ class MainWindow(QMainWindow):
             tr('Wendet den Auswahlmodus auf die gemeinsamen Vorfahren aller Startpersonen an. Weitere ausgewählte paarweise MRCA-Verbindungen bleiben sichtbar und werden grün-blau dargestellt; die gemeinsame Verbindung erhält die gewählte MRCA-Farbe. Maximales Gen.-Limit gilt für jede Startperson. Die MRCA-Farbe hat Vorrang. Gibt es keinen gemeinsamen Vorfahren, erscheint ein Hinweis.\n\nEinzelne MRCA-Zweige gezielt ansehen: Links unter „Markierte Startperson – Beziehungen“ eine Startperson markieren und „Verbindung anzeigen“ aktivieren. Die Liste beginnt beim jüngsten MRCA-Zweig. Mit „Vorherige“ / „Nächste“ weitere Verbindungen durchblättern und beim gewünschten Eintrag „Grafik anzeigen“ wählen. Für gemeinsame Zweige aller Startpersonen dort ebenfalls „MRCA aller Startpersonen“ aktivieren.')
         )
         mrca_form.addRow(self.mrca_enabled_checkbox)
+        self.start_connections_checkbox = QCheckBox(tr('Verbindungen der Startpersonen anzeigen'))
+        self.start_connections_checkbox.setToolTip(tr('Zeigt Wege zwischen Startpersonen unabhängig von der MRCA-Auswahl. Ein nicht ausgewähltes Kind verbindet seine Eltern nicht miteinander. Eine dokumentierte Partnerschaft zählt als Übergang, wenn „Partner als Brücke erlauben“ aktiv ist.'))
+        mrca_form.addRow(self.start_connections_checkbox)
+        self.partner_bridges_checkbox = QCheckBox(tr('Partner als Brücke erlauben'))
+        self.partner_bridges_checkbox.setToolTip(tr('Erlaubt der Verbindungssuche zusätzlich, dokumentierte Partnerschaften zu überqueren, auch ohne Heiratseintrag.'))
+        mrca_form.addRow(self.partner_bridges_checkbox)
+        self.route_points_combo = QComboBox()
+        for points in range(1, 31):
+            self.route_points_combo.addItem(str(points), points)
+        self.route_points_combo.addItem(tr('Unbegrenzt'), None)
+        self.route_points_combo.setToolTip(tr('Begrenzt die Zahl der Zwischenpersonen auf jedem einzelnen Weg zwischen zwei Startpersonen. 1 erlaubt A → X → B. Die beiden Startpersonen an den Enden zählen nicht mit.'))
+        mrca_form.addRow(tr('Max. Anzahl Routenpunkte zwischen Personen:'), self.route_points_combo)
+        self.route_points_combo.currentIndexChanged.connect(self._mark_project_dirty)
+        self.start_connections_checkbox.toggled.connect(self._start_connections_changed)
+        self.partner_bridges_checkbox.toggled.connect(self._mark_project_dirty)
         mrca_form.addRow(tr('Auswahlmodus:'), self.mrca_mode_combo)
         mrca_form.addRow(tr('Maximales Gen.-Limit:'), self.mrca_limit_combo)
         mrca_form.addRow(self.mrca_show_checkbox)
@@ -3130,6 +3236,10 @@ class MainWindow(QMainWindow):
         self.mrca_adopt_button.setToolTip(tr('Übernimmt genau den gewählten MRCA-Eintrag samt Personenpfaden als Grundlage für Ahnen-Netzwerk berechnen. Die Startpersonenauswahl wird auf diese Verbindung ausgerichtet. Andere Vorfahren-, Nachfahren-, Geschwister- und Partnererweiterungen werden zunächst ausgeschaltet und können danach gezielt ergänzt werden. Bei mehreren sichtbaren Einträgen zuerst die Grafik des gewünschten Eintrags öffnen.'))
         self.mrca_adopt_button.clicked.connect(self._adopt_current_kinship_connection)
         mrca_form.addRow(self.mrca_adopt_button)
+        self.mrca_adopt_circle_button = QPushButton(tr('Übernahme aus aktuellem Heiratskreis'))
+        self.mrca_adopt_circle_button.setToolTip(tr('Wähle im Reiter Heiratskreise einen Eintrag unter einem Partnerpaar. Übernimmt dessen Paar, gemeinsame Vorfahren und genaue Abstammungswege für Ahnen-Netzwerk berechnen.'))
+        self.mrca_adopt_circle_button.clicked.connect(self._adopt_current_marriage_circle)
+        mrca_form.addRow(self.mrca_adopt_circle_button)
         self.mrca_clear_adoption_button = QPushButton(tr('Übernahme aufheben'))
         self.mrca_clear_adoption_button.setToolTip(tr('Löst die festgehaltene Verbindung und stellt die vor der ersten Übernahme gespeicherten Regeln wieder her.'))
         self.mrca_clear_adoption_button.clicked.connect(self._clear_mrca_adoption)
@@ -3138,6 +3248,7 @@ class MainWindow(QMainWindow):
         self.mrca_adoption_label.setTextFormat(Qt.PlainText)
         self.mrca_adoption_label.setWordWrap(True)
         mrca_form.addRow(self.mrca_adoption_label)
+        self.ancestry_panel.circle_selection_changed.connect(self._update_mrca_adoption_ui)
         self.mrca_independent_checkbox.toggled.connect(self._mrca_settings_changed)
         self.mrca_enabled_checkbox.toggled.connect(self._mrca_settings_changed)
         self.mrca_mode_combo.currentIndexChanged.connect(self._mrca_settings_changed)
@@ -3151,7 +3262,7 @@ class MainWindow(QMainWindow):
         # Two compact family-rule groups share the column beside the taller MRCA group.
         rules_grid.addWidget(mrca_group, 0, 1, 2, 1)
 
-        spouse_group = QGroupBox(tr('Ehepartner von Vorfahren'))
+        spouse_group = QGroupBox(tr('Ehepartner'))
         spouse_layout = QFormLayout(spouse_group)
         self.always_show_spouses_checkbox = QCheckBox(tr('Ehepartner einblenden'))
         self.always_show_spouses_checkbox.setToolTip(
@@ -3355,9 +3466,13 @@ class MainWindow(QMainWindow):
             has_start and self.ancestor_rule_combo.currentData() != "none"
         )
         self.descendant_rule_combo.setEnabled(has_start)
+        self.hide_siblings_checkbox.setEnabled(has_start)
         self.apply_all_start_rules_button.setEnabled(loaded and has_start)
         self.reset_all_start_rules_button.setEnabled(loaded and bool(self.selected_ids))
         has_mrca_pair = loaded and len(self.selected_ids) >= 2
+        self.start_connections_checkbox.setEnabled(has_mrca_pair)
+        self.partner_bridges_checkbox.setEnabled(has_mrca_pair and self.start_connections_checkbox.isChecked())
+        self.route_points_combo.setEnabled(self.partner_bridges_checkbox.isEnabled())
         self.mrca_enabled_checkbox.setEnabled(has_mrca_pair)
         self.mrca_mode_combo.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
         self.mrca_limit_combo.setEnabled(has_mrca_pair and self.mrca_enabled_checkbox.isChecked())
@@ -3379,8 +3494,10 @@ class MainWindow(QMainWindow):
     def _sync_start_rule_controls(self):
         row = self.selected_list.currentRow()
         has_start = 0 <= row < len(self.selected_ids)
+        rules = self.start_rules.get(self.selected_ids[row], _START_RULE_DEFAULTS) if has_start else {}
+        with QSignalBlocker(self.hide_siblings_checkbox):
+            self.hide_siblings_checkbox.setChecked(rules.get("hide_siblings", False))
         if has_start:
-            rules = self.start_rules.get(self.selected_ids[row], _START_RULE_DEFAULTS)
             self.ancestor_rule_combo.blockSignals(True)
             self.ancestor_depth_combo.blockSignals(True)
             self.descendant_rule_combo.blockSignals(True)
@@ -4074,6 +4191,22 @@ class MainWindow(QMainWindow):
         self._mark_project_dirty()
         self._update_mrca_adoption_ui()
 
+    def _start_connections_changed(self, checked):
+        self.partner_bridges_checkbox.setEnabled(checked and self.start_connections_checkbox.isEnabled())
+        self.route_points_combo.setEnabled(self.partner_bridges_checkbox.isEnabled())
+        self._mark_project_dirty()
+
+    def _set_start_connection_options(self, settings):
+        for checkbox, key in ((self.start_connections_checkbox, 'start_connections'),
+                              (self.partner_bridges_checkbox, 'partner_bridges')):
+            with QSignalBlocker(checkbox):
+                checkbox.setChecked(bool(settings.get(key, False)))
+        points = settings.get('maximum_route_points', 1)
+        if points is not None and (type(points) is not int or not 1 <= points <= 30):
+            points = 1
+        with QSignalBlocker(self.route_points_combo):
+            self.route_points_combo.setCurrentIndex(self.route_points_combo.findData(points))
+
     def _current_kinship_adoption_candidate(self):
         """Resolve one displayed entry without starting an ancestry search."""
         if self.doc is None or not self.show_kinship_path.isChecked():
@@ -4107,7 +4240,10 @@ class MainWindow(QMainWindow):
                      'maximum_generation': self.mrca_maximum_generation,
                      'show_connections': self.mrca_show_connections,
                      'only_common_to_all': self.mrca_only_common_to_all,
-                     'independent_paths': self.mrca_independent_paths},
+                     'independent_paths': self.mrca_independent_paths,
+                     'start_connections': self.start_connections_checkbox.isChecked(),
+                     'partner_bridges': self.partner_bridges_checkbox.isChecked(),
+                     'maximum_route_points': self.route_points_combo.currentData()},
         }
 
     def _restore_network_rule_state(self, state):
@@ -4124,6 +4260,8 @@ class MainWindow(QMainWindow):
         if any(not isinstance(mrca[key], bool) for key in (
                 'enabled', 'show_connections', 'only_common_to_all', 'independent_paths')):
             raise ValueError('Invalid adoption undo flags')
+        if any(not isinstance(mrca.get(key, False), bool) for key in ('start_connections', 'partner_bridges')):
+            raise ValueError('Invalid adoption undo flags')
         MRCASettings(mrca['mode'], mrca['only_common_to_all'],
                      mrca['independent_paths'], mrca['maximum_generation'])
         rules = {pid: {
@@ -4131,6 +4269,9 @@ class MainWindow(QMainWindow):
             'descendants': _normalize_start_scope(state['start_rules'][pid]['descendants'], 'none'),
             'ancestor_depth': _normalize_ancestor_depth(state['start_rules'][pid].get('ancestor_depth', 'all')),
         } for pid in ids}
+        for pid in ids:
+            if state['start_rules'][pid].get('hide_siblings') is True:
+                rules[pid]['hide_siblings'] = True
         self.start_rules = rules
         self.sibling_settings, self.spouse_settings = siblings, spouses
         for key, value in mrca.items():
@@ -4138,6 +4279,7 @@ class MainWindow(QMainWindow):
                        'only_common_to_all', 'independent_paths'):
                 setattr(self, 'mrca_' + key, value)
         self._replace_start_selection(ids)
+        self._set_start_connection_options(mrca)
 
     def _replace_start_selection(self, ids):
         """Change the adopted scope atomically, retaining order and the marked person."""
@@ -4145,10 +4287,10 @@ class MainWindow(QMainWindow):
         marked = self.selected_ids[row] if 0 <= row < len(self.selected_ids) else None
         blocker = QSignalBlocker(self.selected_list)
         self.selected_ids = list(ids)
-        self.selected_list.clear()
+        self.selected_list.setRowCount(0)
         for pid in ids:
             person = self.doc.people[pid]
-            self.selected_list.addItem(f'{pid}  |  {person.name}')
+            self.selected_list.append_person(pid, person)
         self.selected_list.setCurrentRow(ids.index(marked) if marked in ids else 0)
         del blocker
         self._update_selected_list_height()
@@ -4161,6 +4303,7 @@ class MainWindow(QMainWindow):
             (self.mrca_only_common_checkbox, self.mrca_only_common_to_all),
             (self.mrca_independent_checkbox, self.mrca_independent_paths),
             (self.sibling_own_checkbox, self.sibling_settings.include_own_siblings),
+            (self.own_sibling_partners_checkbox, self.sibling_settings.include_own_sibling_partners),
             (self.sibling_ancestor_checkbox, self.sibling_settings.only_selected_ancestors),
             (self.sibling_descendant_partners_checkbox, self.sibling_settings.include_descendant_partners),
             (self.always_show_spouses_checkbox, self.spouse_settings.enabled),
@@ -4198,7 +4341,20 @@ class MainWindow(QMainWindow):
         # isolated boxes in the normal network. Undo retains the whole selection.
         starts = tuple(pid for pid in self.selected_ids if pid in entry.starts)
         selected = MRCAPathSelection.from_connection(entry, starts)
-        common_to_all = self.kinship_all_checkbox.isChecked()
+        self._adopt_mrca_path(selected, starts, self.kinship_all_checkbox.isChecked())
+
+    def _adopt_current_marriage_circle(self, *_):
+        circle = self.ancestry_panel.current_circle()
+        if circle is None or self._calculation_in_progress:
+            return
+        try:
+            selected = MRCAPathSelection(circle.pair, circle.ancestors, circle.paths,
+                                         tr('Heiratskreis'), circle.pair, include_context_partners=True)
+            self._adopt_mrca_path(selected, circle.pair, False)
+        except ValueError as exc:
+            self.statusBar().showMessage(tr('Übernahme fehlgeschlagen: {0}', str(exc)), 10000)
+
+    def _adopt_mrca_path(self, selected, starts, common_to_all):
         calculate_selected_mrca(self.doc, starts, MRCASettings(
             only_common_to_all=common_to_all, selected_connection=selected))
         if self.mrca_selected_connection is None:
@@ -4214,6 +4370,7 @@ class MainWindow(QMainWindow):
         self.mrca_mode = self.mrca_maximum_generation = selected.generation_limit
         self.mrca_only_common_to_all = common_to_all
         self.mrca_independent_paths = False
+        self._set_start_connection_options({})
         self.mrca_selected_connection = selected
         self._mrca_adoption_notice = ''
         self._sync_network_rule_controls()
@@ -4245,6 +4402,8 @@ class MainWindow(QMainWindow):
             self._mrca_adoption_notice = 'Die Startpersonenauswahl wurde geändert. Die übernommene Verbindung ist aufgehoben; es gelten wieder die normalen MRCA-Einstellungen.'
         available = self._current_kinship_adoption_candidate() is not None
         self.mrca_adopt_button.setEnabled(available and not self._calculation_in_progress)
+        self.mrca_adopt_circle_button.setEnabled(
+            not self._calculation_in_progress and self.ancestry_panel.current_circle() is not None)
         self.mrca_clear_adoption_button.setVisible(selected is not None)
         self.mrca_clear_adoption_button.setEnabled(not self._calculation_in_progress)
         text = tr(self._mrca_adoption_notice)
@@ -4270,6 +4429,8 @@ class MainWindow(QMainWindow):
             "ancestor_depth": self.ancestor_depth_combo.currentData(),
             "descendants": self.descendant_rule_combo.currentData(),
         }
+        if self.hide_siblings_checkbox.isChecked():
+            new_rules['hide_siblings'] = True
         if self.start_rules.get(xref) == new_rules:
             return
         self.start_rules[xref] = new_rules
@@ -4309,6 +4470,7 @@ class MainWindow(QMainWindow):
         enabled = self.sibling_boundary_combo.currentData() != "all"
         self.sibling_before_combo.setEnabled(enabled)
         self.sibling_before_label.setEnabled(enabled)
+        self.own_sibling_partners_checkbox.setEnabled(self.sibling_own_checkbox.isChecked())
 
     def _sibling_settings_changed(self, *_):
         if not hasattr(self, "sibling_boundary_combo"):
@@ -4322,6 +4484,7 @@ class MainWindow(QMainWindow):
                 only_selected_ancestors=self.sibling_ancestor_checkbox.isChecked(),
                 include_descendant_partners=self.sibling_descendant_partners_checkbox.isChecked(),
                 always_children_from_year=self.sibling_always_children_combo.currentData(),
+                include_own_sibling_partners=self.own_sibling_partners_checkbox.isChecked(),
             )
         except ValueError:
             return
@@ -4376,6 +4539,7 @@ class MainWindow(QMainWindow):
                 only_selected_ancestors=bool(raw_siblings.get("only_selected_ancestors", False)),
                 include_descendant_partners=bool(raw_siblings.get("include_descendant_partners", False)),
                 always_children_from_year=raw_siblings.get("always_children_from_year"),
+                include_own_sibling_partners=bool(raw_siblings.get("include_own_sibling_partners", False)),
             )
         except ValueError:
             candidate_settings = SiblingSettings()
@@ -4384,6 +4548,7 @@ class MainWindow(QMainWindow):
         self.sibling_after_combo.blockSignals(True)
         self.sibling_always_children_combo.blockSignals(True)
         self.sibling_own_checkbox.blockSignals(True)
+        self.own_sibling_partners_checkbox.blockSignals(True)
         self.sibling_ancestor_checkbox.blockSignals(True)
         self.sibling_descendant_partners_checkbox.blockSignals(True)
         self.sibling_boundary_combo.setCurrentIndex(self.sibling_boundary_combo.findData(candidate_settings.generation_boundary))
@@ -4391,6 +4556,7 @@ class MainWindow(QMainWindow):
         self.sibling_after_combo.setCurrentIndex(self.sibling_after_combo.findData(candidate_settings.after_mode))
         self.sibling_always_children_combo.setCurrentIndex(self.sibling_always_children_combo.findData(candidate_settings.always_children_from_year))
         self.sibling_own_checkbox.setChecked(candidate_settings.include_own_siblings)
+        self.own_sibling_partners_checkbox.setChecked(candidate_settings.include_own_sibling_partners)
         self.sibling_ancestor_checkbox.setChecked(candidate_settings.only_selected_ancestors)
         self.sibling_descendant_partners_checkbox.setChecked(candidate_settings.include_descendant_partners)
         self.sibling_boundary_combo.blockSignals(False)
@@ -4398,6 +4564,7 @@ class MainWindow(QMainWindow):
         self.sibling_after_combo.blockSignals(False)
         self.sibling_always_children_combo.blockSignals(False)
         self.sibling_own_checkbox.blockSignals(False)
+        self.own_sibling_partners_checkbox.blockSignals(False)
         self.sibling_ancestor_checkbox.blockSignals(False)
         self.sibling_descendant_partners_checkbox.blockSignals(False)
         self.sibling_settings = candidate_settings
@@ -4405,6 +4572,7 @@ class MainWindow(QMainWindow):
         raw_mrca = global_settings.get("mrca", {})
         if not isinstance(raw_mrca, dict):
             raw_mrca = {}
+        self._set_start_connection_options(raw_mrca)
         self.mrca_enabled = bool(raw_mrca.get("enabled", False))
         self.mrca_mode = raw_mrca.get("mode", "all")
         self.mrca_maximum_generation = raw_mrca.get("maximum_generation", "all")
@@ -4552,7 +4720,7 @@ class MainWindow(QMainWindow):
         self.debug_info_action.blockSignals(True)
         self.debug_info_action.setChecked(self.layout_options.debug_info)
         self.debug_info_action.blockSignals(False)
-        self.selected_list.clear()
+        self.selected_list.setRowCount(0)
         excluded_ids = excluded_person_xrefs(doc)
         self.model.set_people(
             (person for xref, person in doc.people.items() if xref not in excluded_ids),
@@ -4573,9 +4741,10 @@ class MainWindow(QMainWindow):
                 "descendants": _normalize_start_scope(
                     raw_rules.get("descendants"), _START_RULE_DEFAULTS["descendants"]),
             }
+            if raw_rules.get("hide_siblings") is True:
+                self.start_rules[xref]["hide_siblings"] = True
             person = doc.people.get(xref)
-            label = person.name if person else tr('(nicht in dieser GEDCOM-Version gefunden)')
-            self.selected_list.addItem(f"{xref}  |  {label}")
+            self.selected_list.append_person(xref, person)
         self._update_import_summary()
         if raw_mrca.get('selected_connection') is not None:
             try:
@@ -4615,6 +4784,7 @@ class MainWindow(QMainWindow):
                 None if _normalize_ancestor_depth(
                     values.get("ancestor_depth", "all")) == "all"
                 else int(values["ancestor_depth"]),
+                hide_siblings=values.get("hide_siblings", False),
             ))
         self._calculation_token += 1
         token = self._calculation_token
@@ -4627,6 +4797,9 @@ class MainWindow(QMainWindow):
             if self.mrca_enabled and len(self.selected_ids) >= 2 else None,
             self.always_show_spouses,
             spouse_settings=self.spouse_settings,
+            start_connections=self.start_connections_checkbox.isChecked() and len(self.selected_ids) >= 2,
+            partner_bridges=self.partner_bridges_checkbox.isChecked(),
+            maximum_route_points=self.route_points_combo.currentData(),
         )
         worker.signals.completed.connect(self._calculation_completed)
         worker.signals.failed.connect(self._calculation_failed)
@@ -4930,6 +5103,7 @@ class MainWindow(QMainWindow):
             "before_mode": self.sibling_settings.before_mode,
             "after_mode": self.sibling_settings.after_mode,
             "include_own_siblings": self.sibling_settings.include_own_siblings,
+            "include_own_sibling_partners": self.sibling_settings.include_own_sibling_partners,
             "only_selected_ancestors": self.sibling_settings.only_selected_ancestors,
             "include_descendant_partners": self.sibling_settings.include_descendant_partners,
             "always_children_from_year": self.sibling_settings.always_children_from_year,
@@ -4942,6 +5116,9 @@ class MainWindow(QMainWindow):
             "independent_paths": self.mrca_independent_paths,
             "maximum_generation": self.mrca_maximum_generation,
             "side_lines_merged": True,
+            "start_connections": self.start_connections_checkbox.isChecked(),
+            "partner_bridges": self.partner_bridges_checkbox.isChecked(),
+            "maximum_route_points": self.route_points_combo.currentData(),
         }
         if self.mrca_selected_connection is not None:
             previous_global['mrca']['selected_connection'] = self.mrca_selected_connection.to_dict()
@@ -5228,7 +5405,7 @@ class MainWindow(QMainWindow):
             person = self.doc.people[pid]
             self.selected_ids.append(pid)
             self.start_rules[pid] = dict(_START_RULE_DEFAULTS)
-            self.selected_list.addItem(f"{pid}  |  {person.name or tr('(ohne Namen)')}")
+            self.selected_list.append_person(pid, person)
         if self.selected_list.currentRow() < 0:
             self.selected_list.setCurrentRow(0)
         del blocker
@@ -5247,8 +5424,10 @@ class MainWindow(QMainWindow):
         removed_xref = self.selected_ids.pop(row)
         self.start_rules.pop(removed_xref, None)
         self._mark_project_dirty()
-        self.selected_list.takeItem(row)
-        self._refresh_start_person_info()
+        with QSignalBlocker(self.selected_list):
+            self.selected_list.removeRow(row)
+            self.selected_list.setCurrentRow(min(row, self.selected_list.rowCount() - 1))
+        self._current_start_person_changed()
         self._update_selected_list_height()
         self._update_import_summary()
         self._update_enabled()
@@ -5257,7 +5436,7 @@ class MainWindow(QMainWindow):
         self.selected_ids.clear()
         self.start_rules.clear()
         self._mark_project_dirty()
-        self.selected_list.clear()
+        self.selected_list.setRowCount(0)
         self._update_selected_list_height()
         self._update_import_summary()
         self._update_enabled()
@@ -5268,7 +5447,9 @@ class MainWindow(QMainWindow):
             return
         row_height = max(22, self.selected_list.fontMetrics().height() + 8)
         visible_rows = min(10, max(3, len(self.selected_ids)))
-        self.selected_list.setMinimumHeight(visible_rows * row_height + 8)
+        self.selected_list.verticalHeader().setDefaultSectionSize(row_height)
+        header_height = self.selected_list.horizontalHeader().sizeHint().height()
+        self.selected_list.setMinimumHeight(visible_rows * row_height + header_height + 8)
         self.selected_list.updateGeometry()
 
 def main():

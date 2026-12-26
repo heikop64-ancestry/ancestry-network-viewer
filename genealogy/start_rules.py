@@ -23,6 +23,7 @@ class StartPersonRules:
     descendants: Scope = False
     # Maximum ancestor generations to calculate (1 = parents); None means all.
     ancestor_depth: int | None = None
+    hide_siblings: bool = False
 
     def __post_init__(self) -> None:
         if (self.ancestor_depth is not None
@@ -47,6 +48,7 @@ class StartPersonResult:
     # Retain the requested scope even when the start has no children itself.
     # Own siblings inherit this rule; it cannot be inferred from visited edges.
     descendant_scope: Scope = False
+    hide_siblings: bool = False
 
     def iter_paths_to(self, direction: Direction, xref: str,
                       max_paths: int | None = None) -> Iterator[GenealogyPath]:
@@ -157,7 +159,8 @@ def calculate_descendants(document: GedcomDocument, root: str, scope: Scope = Fa
 def calculate_start_person(document: GedcomDocument, rules: StartPersonRules) -> StartPersonResult:
     """Evaluate one person's independent ancestor and descendant rule set."""
     all_edges = biological_parent_edges(document)
-    combined = StartPersonResult(rules.person_xref, descendant_scope=rules.descendants)
+    combined = StartPersonResult(rules.person_xref, descendant_scope=rules.descendants,
+                                 hide_siblings=rules.hide_siblings)
     for direction, scope in (("ancestors", rules.ancestors),
                              ("descendants", rules.descendants)):
         # Even a "none" scope must validate the start xref. The traversal

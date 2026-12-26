@@ -16,7 +16,8 @@ and draws their family connections. Several rules can contribute people at the s
 <li>Search for a person on the left and click <b>Add selected person →</b>.
 Repeat this for any other starting people.</li>
 <li>The upper-right area contains <b>Starting people</b> alongside <b>Rules for the highlighted
-starting person</b>. Click each starting person and set their ancestors and descendants.</li>
+starting person</b>. The table shows name, year of birth and GEDCOM ID.
+Click a row to set that starting person's ancestors and descendants.</li>
 <li>Click <b>Calculate Ancestry Network</b> below these areas.</li>
 <li>Check the result and click <b>Layout preview / Export…</b>.</li>
 </ol>
@@ -80,7 +81,7 @@ With <b>Selection mode All common ancestors</b>, this includes eligible connecti
 that depth. No adoption is necessary and the hint changes no settings. The MRCA−1B list
 label is relative to the youngest MRCA and may therefore show a different number.</p>
 <p>To continue with exactly that connection in the normal network, select
-<b>Adopt current connection</b> under Common ancestors, then <b>Calculate ancestry network</b>.
+<b>Adopt current connection</b> under Ancestors / connection paths, then <b>Calculate ancestry network</b>.
 The chosen ancestors and person paths are fixed. The starting-person selection is aligned
 with the connection, and other ancestor, descendant, sibling and partner additions are
 initially disabled. You may then add partners, for example. Browsing the list does not
@@ -140,14 +141,16 @@ then follows all biological branches. <b>Father / son (Y)</b> works similarly fo
 <p><b>Ancestor depth</b> limits the normal ancestor selection: −1 includes parents, −2 also
 grandparents, up to −15. <b>All</b> removes the limit. The field is disabled when Ancestors is None.
 MRCA has its own independent search and limit.</p>
-<h2 id="siblings">4. Ancestors' siblings</h2>
+<h2 id="siblings">4. Siblings</h2>
+<p><b>Never show siblings</b> under the highlighted starting person's rules skips sibling
+rules for that starting person.</p>
 <p>Adds biological siblings of ancestors, including half-siblings. Their shared parents may also
 be needed to draw the connection. At <b>Gen. limit −3</b>, <b>After limit</b> covers generations
 -1 to -3; <b>Before limit</b> means -4 and older, restricted by the individual ancestor depth.
 Choose -1 through -10 or All. With All, After limit covers every ancestor generation and Before limit is disabled.</p>
 <p>Each range can include no siblings, all siblings, siblings with partners, siblings with
 biological children, or siblings with biological descendants. The last option follows their
-biological descendants through further generations. Selected siblings also receive their immediate family. In With biological children mode, every generation of the sibling branch is followed, but individuals are included only if they themselves have biological children, unless the year rule includes them. <b>Show spouses of siblings’ descendants</b> adds recorded spouses and partners of every selected biological descendant (including own siblings’ descendants). Off by default; no additional family branches of those partners are followed.</p>
+biological descendants through further generations. Selected siblings also receive their immediate family. In With biological children mode, every generation of the sibling branch is followed, but individuals are included only if they themselves have biological children, unless the year rule includes them. <b>Partners of siblings’ descendants</b> adds recorded partners of every selected biological descendant (including own siblings’ descendants). Off by default; no additional family branches of those partners are followed.</p>
 <p><b>Always show children from</b> adds biological children of all visible people, including direct ancestors and additional partners, if their parent's birth year reaches the selected threshold. This applies recursively and to own siblings. Missing birth years are estimated from the last known biological family birth year using 30 years per generation; without a known date no extension is made. Never (default) disables this rule.</p>
 <p><b>Only for people with ancestors enabled</b> restricts the rule to ancestors selected by the
 normal individual ancestor rules. Without it, ancestors are searched even when Ancestors is None.
@@ -155,11 +158,21 @@ normal individual ancestor rules. Without it, ancestors are searched even when A
 <p>For <b>own siblings</b>, the <b>individual starting person's descendant rule</b> controls
 which descendants are added: None adds no children; All includes every biological descendant.
 X starts with each sibling's daughters, Y with their sons; subsequent biological descendants
-are followed regardless of sex. Recorded partners of the sibling remain included. Results
+are followed regardless of sex. <b>Show partners of own siblings</b> adds their recorded
+partners. It is off by default and available when <b>Include own siblings</b> is checked. Results
 from different starting people remain additive; another rule may still include the same person.</p>
-<h2 id="mrca">5. Common ancestors (MRCA)</h2>
+<h2 id="mrca">5. Ancestors / connection paths</h2>
 <p>MRCA means most recent common ancestor. Enable <b>Include MRCA connections</b> for at least
 two starting people. This works independently of their individual ancestor and descendant rules.</p>
+<p><b>Show connections between starting people</b> finds routes through biological
+parent-child links in either direction, including when there is no common ancestor.
+<b>Allow partners as bridges</b> lets these routes cross recorded partnerships as well.
+Starting people without a connection remain visible.</p>
+<p>An unselected child does not act as a link between their parents.
+Use the <b>Siblings</b> section to add siblings explicitly, for example with <b>Include own siblings</b>.</p>
+<p><b>Max. intermediate people between starts</b> counts only people in between.
+The default of 1 allows A → X → B. A → X → Y → B needs at least 2.
+Choose 1 to 30 or Unlimited.</p>
 <ul>
 <li><b>All common ancestors</b> includes every eligible shared ancestor.</li>
 <li><b>Nearest MRCA only</b> selects the nearest shared ancestors by generation distances.</li>
@@ -183,7 +196,7 @@ person – Relationships</b> on the left and enable <b>Show connection</b>. The 
 with the nearest MRCA branch. Use <b>Previous / Next</b> to browse further connections,
 then <b>Show diagram</b> beside the desired entry to draw that branch. For a branch
 shared by everyone, also enable <b>MRCA of all starting people</b> in the left view.</p>
-<h2 id="partners">6. Ancestors' partners</h2>
+<h2 id="partners">6. Spouses / partners</h2>
 <p><b>Show partners</b> adds recorded partners of suitable ancestors already in the selection.
 Its generation limit decides whose partners to add; it does not add more ancestor generations.
 <b>Only for people with ancestors enabled</b> limits this to the normal ancestor selection.</p>
@@ -300,7 +313,11 @@ These are first-branch choices, not chains restricted to one sex throughout.</p>
 <p>Ancestor depth offers All or −1 to −15. Internally it is a positive number of parent steps.
 −1 permits parents; −2 also grandparents. With Ancestors = None, a saved depth is retained but
 the control is disabled. MRCA has an independent search and its own maximum generation limit.</p>
-<h2 id="sibling">4. Ancestors' siblings</h2>
+<h2 id="sibling">4. Siblings</h2>
+<p><b>Never show siblings</b> in the individual rules skips own siblings, siblings of
+ancestors, and branches added through them for that starting person. Other starting
+people and rules can still include the same people. The checkbox is saved with each
+starting person's project rules.</p>
 <p>Biological siblings share a biological parent, so half-siblings are included. Shared parents
 and required ancestral paths are added for the drawing. A shared parent can consequently appear
 one generation above the selected sibling range.</p>
@@ -325,7 +342,8 @@ descendants through further generations.</li>
 <p>Siblings of ancestors still receive recorded partners and immediate biological children
 as a family unit. With biological children follows all generations while filtering out childless individuals; With biological descendants includes childless terminal individuals as well. Include own
 siblings is separate: it selects starting people's siblings independently of before/after
-limits and the enabled-ancestor checkbox. Their recorded partners remain included. Their
+limits and the enabled-ancestor checkbox. <b>Show partners of own siblings</b> adds their
+recorded partners separately. It defaults to off for older projects without the setting. Their
 descendants instead follow the corresponding starting person's individual descendant rule:
 None = no children, All = every biological descendant, X = daughters first, Y = sons first;
 after that first step, every further biological descendant is followed. The sex filter is
@@ -335,7 +353,7 @@ Adoptive/foster children are not added through this rule.</p>
 starting people, provenance remains separate and results additive: None does not globally
 exclude a person selected by another rule. Existing projects automatically use their saved
 descendant rules; no additional checkbox or project setting is required.</p>
-<h2 id="mrca">5. Common ancestors – selection mode</h2>
+<h2 id="mrca">5. Ancestors / connection paths – MRCA selection mode</h2>
 <p>With at least two starting people, MRCA can be enabled. For each unordered pair, the
 biologically reachable ancestor sets are intersected. Search graphs include the starting people
 themselves at distance 0, permitting direct ancestry between starting people to be recognised.</p>
@@ -398,7 +416,7 @@ application reports this without discarding the normal selection.</p>
 <p>Highlight MRCA connections controls highlighting. Set the colour under Graphics → Appearance….
 The part of a partner route belonging to a highlighted parent–child path receives that colour;
 a partner-only side retains the configured partner colour. Family junctions remain part of the routing geometry.</p>
-<h2 id="spouse">9. Ancestors' partners</h2>
+<h2 id="spouse">9. Spouses / partners</h2>
 <p>This rule uses the people already selected by starting rules, siblings and MRCA. Show partners
 adds recorded partners of eligible ancestors. Its generation limit bounds the depth of the
 person whose partner is added: −1 covers parents, −2 also grandparents. Individual ancestor
@@ -633,11 +651,19 @@ rewrite the source. File provides project creation, opening, last-project loadin
 backup, backup-folder selection, source checks and restoration.</p>
 <p>Check / update GEDCOM source… compares an updated file and adopts it as a new project source.
 Check IDs and rules afterwards: IDs must match the GEDCOM version in use.</p>
-<p>Connecting side lines has been merged into MRCA; there is no per-starting-person activation.
+<p>The earlier Connecting side lines option was merged into MRCA.
 An old project with active side lines but no active MRCA migrates to MRCA = All with the former
 side-line limit as its maximum. Existing active MRCA options take priority. In either case,
 the old per-person selection becomes an all-pairs comparison. A message appears on migration;
 saving records the unified MRCA settings.</p>
+<p><b>Show connections between starting people</b> includes each edge on a path between
+two selected starting people. A path can go up to ancestors and back down to descendants.
+Going down to a common child and up to their other parent counts only if the child is
+a starting person. A direct partnership counts as its own link whenever partner bridges
+are enabled. Each route visits a person at most once. The MRCA depth limit applies only to MRCA. The intermediate-person
+limit applies to each path, even if a shorter route links the same two starting people.
+The bridge option and the limit are available while the connection search is enabled.
+These settings are saved with the project.</p>
 <p>The person-field connection list is a working view recalculated from imported ancestry when
 selection changes. Help → Sprache / Language offers mutually exclusive German and English
 choices. The choice is saved locally, not in the GEDCOM. Names, places, note contents and other
@@ -665,10 +691,15 @@ possible and known positions, distinct people, repeated positions and unknown po
 Research gaps are not proven pedigree collapse.</li>
 <li><a name="related-partners"></a><b>Related partnerships:</b> lists biologically related ancestral partners and the
 starting person's own related partners, including without a marriage event.
+<b>Couple DNA relatedness / %</b> compares the two partners in the row.
 Find connections opens the corresponding marriage-loop list.</li>
-<li><a name="marriage-loops"></a><b>Marriage loops:</b> expand a partnership to examine its connections. Select a child
+<li><a name="marriage-loops"></a><b>Marriage loops:</b> expand a partnership to examine its connections.
+The <b>Couple DNA relatedness / %</b> column shows the pedigree estimate for the starting
+couple and each ancestor couple on its own row. <b>F / %</b> refers to individuals. Select a child
 entry and click Show loop. Its diagram is created only now, inside the frame. Back to list,
-Previous/Next loop and Large view help explore the results. Large view offers SVG and PDF.</li></ul>
+Previous/Next loop and Large view help explore the results. Large view offers SVG and PDF.
+Use <b>Adopt current marriage loop</b> under Ancestors / connection paths to use the selected loop
+as the basis for <b>Calculate ancestry network</b>.</li></ul>
 <p>The separate ancestry depth affects only this analysis. All examines reachable ancestry.
 Lists run in the background and can be cancelled; cancellation does not mean no matches
 exist. Results and diagrams are cached during the session. Each ancestor group shows one
@@ -723,12 +754,20 @@ only at shortest paths can hide this case.</p>
 Recorded common parent couples are grouped when their lower branches match. This does
 not enumerate every possible path combination in a strongly collapsed pedigree. Each
 entry's underlined degree uses its actual two paths and can differ from the pair-row degree.</p>
+<p>DNA relatedness between partners uses all biological lines in the GEDCOM file,
+including lines beyond the selected display depth. Half this value is the expected F
+of a child they have together. The DNA column is blank for a single common ancestor.
+An unavailable pair value is shown as n/a.</p>
 <h3>Diagrams, limits and caches</h3>
 <p>A diagram is created only through Show paths or Show loop. It contains verified biological
 paths and recorded partnerships between included people. Existing colours, line widths,
 box fills and junction sizes are reused; main-network MRCA highlighting is not applied.
 The embedded view supports zoom and panning. Large view reuses completed geometry and
 provides SVG and single-page PDF export.</p>
+<p>To <b>Adopt current marriage loop</b>, select an entry beneath a couple or open its diagram.
+That couple becomes the starting selection. The common ancestors, exact descent paths and
+visible partnerships form the fixed core for <b>Calculate ancestry network</b>. Other rules
+can be added afterward. <b>Undo adoption</b> restores the previous starting selection and rules.</p>
 <p>Repeated-ancestor paths are loaded only on request, targeted to that ancestor, with at
 most 100 displayed paths. An explicit sample message appears if further paths exist.
 Statistical counts remain complete. List paths displays loaded paths with Ahnentafel
@@ -773,7 +812,10 @@ searched, the generation range, the degree for collateral relationships, and the
 sexes and spouses. Copying, diagram links, column resizing and sorting work there too.
 The views share the sort order. Column widths can be set independently in each window.</p>
 <p>Turn on <b>Show spouses</b> to see recorded partners to the right of each match,
-including partnerships without a marriage event. The right column shows their closest
+including partnerships without a marriage event. <b>Couple DNA relatedness / %</b>
+compares the match with each partner and is available regardless of the separate
+DNA option. A dash indicates a match without a partner.</p>
+<p>The right column shows the partner's closest
 biological relationship to the highlighted reference person, even outside the degrees
 selected for the search. A diagram is available when a path is found. The DNA relatedness
 and inbreeding options also apply to partners. List view has separate partner columns for name,
@@ -957,10 +999,11 @@ COMPLEX_EN += _COPY_HELP
 
 _INBREEDING_EASY_EN = """
 <h3 id="coefficient">Inbreeding coefficient</h3>
-<p>Values are displayed to three decimal places. Zero appears as 0.0%. An unavailable value appears as n/a.</p>
-<p>In Marriage loops, the <b>F</b> column shows inbreeding coefficients in the order
+<p>F and DNA relatedness are displayed to at most three decimal places.
+Zero appears as 0.0%. An unavailable F value appears as n/a.</p>
+<p>In Marriage loops, the <b>F / %</b> column shows inbreeding coefficients in the order
 of the names. In a couple row they refer to the two partners. In a loop row they refer
-to the common ancestors. Select a loop to see the <b>F</b> column for every person in
+to the common ancestors. Select a loop to see the <b>F / %</b> column for every person in
 that loop below the list. Drag the divider to adjust the height of this pane.
 In Relationships and Relative search, turn on <b>Show inbreeding
 coefficient</b>. Embedded diagrams display the numbers in a separate list.</p>
@@ -976,7 +1019,7 @@ EASY_EN += _INBREEDING_EASY_EN
 COMPLEX_EN += _INBREEDING_EASY_EN + """
 <p>The coefficient is half the additive autosomal relationship coefficient of the
 two parents. It accounts for all recorded biological paths, including older links
-outside the display limits. A value of 0.00% indicates that the recorded parental
+outside the display limits. An exact zero indicates that the recorded parental
 lines show no shared ancestry. The coefficient is unavailable without two
 unambiguous biological parents. A positive estimate based on unambiguous lines
 is marked as partial when older parent records conflict. The DNA relatedness

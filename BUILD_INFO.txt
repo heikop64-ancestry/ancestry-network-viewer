@@ -19,3 +19,4 @@ Update 2026.12.20.11: keep child routes with different visible parents separate 
 Update 2026.12.20.12: spouse column, generation range, list view, spreadsheet clipboard and separate results window for relative search, plus F in marriage loops.
 Update 2026.12.20.13: interactive relative results, search context header, Linux setup and Ubuntu desktop CI.
 Update 2026.12.20.14: one-step system and Python setup on Ubuntu and Debian.
+Update 2026.12.20.15: start-person paths with optional partner bridges and route limits, marriage-loop adoption, couple DNA relatedness, sibling options and search-table improvements.

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from gedcom.model import Family, GedcomDocument, Person
-from genealogy.analysis_graph import build_connection_layout
+from genealogy.analysis_graph import build_analysis_layout, build_connection_layout
 from genealogy.kinship import KinshipIndex
 from genealogy.layout_adapter import build_layout_input
 from genealogy.layout_model import LayoutOptions
@@ -19,6 +19,8 @@ from test_all_relationship_paths import alternate_document
 from test_relationship_view import global_document, window
 from test_kinship_navigation import relatives_document
 from test_relationship_path_graph import graph_url, open_with_watchdog
+from test_ancestry_analysis import collapsed_document
+from test_ancestry_tabs import activate, wait_until
 
 
 def signature(layout):
@@ -40,6 +42,31 @@ def normal_calculation(w, monkeypatch):
     layout = build_layout_input(w.doc, calculation, siblings=siblings, side_lines=side_lines,
                                 mrca=mrca, spouses=spouses, options=w.layout_options)
     return layout, mrca, report
+
+
+def test_adopt_selected_marriage_loop_preserves_both_partnerships_and_undo(window, monkeypatch):
+    doc = collapsed_document()
+    window._apply_document(doc, None, ['s'])
+    before = window._capture_network_rule_state()
+    panel, ctx = activate(window, 'circles')
+    root = ctx['tree'].topLevelItem(0)
+    assert not window.mrca_adopt_circle_button.isEnabled()
+    root.setExpanded(True)
+    wait_until(lambda: bool(panel.circle_cache))
+    ctx['tree'].setCurrentItem(root.child(1))
+    circle = panel.current_circle()
+    assert window.mrca_adopt_circle_button.isEnabled()
+    window.mrca_adopt_circle_button.click()
+    pin = window.mrca_selected_connection
+    assert tuple(window.selected_ids) == circle.pair
+    assert pin.paths == circle.paths and pin.ancestors == circle.ancestors
+    assert MRCAPathSelection.from_dict(pin.to_dict()) == pin
+    actual, _result, _report = normal_calculation(window, monkeypatch)
+    expected = build_analysis_layout(doc, circle.paths, LayoutOptions(), 's',
+                                     pair=circle.pair, ancestors=circle.ancestors)
+    assert signature(actual) == signature(expected)
+    window.mrca_clear_adoption_button.click()
+    assert window._capture_network_rule_state() == before
 
 
 @pytest.mark.parametrize('group', [False, True])

@@ -46,6 +46,8 @@ def test_tabs_are_lazy_and_share_summary_without_changing_network_rules(window):
     assert panel._task is None  # The first tab's summary was reused.
     assert partners['tree'].topLevelItemCount() == 1
     assert partners['tree'].topLevelItem(0).font(1).underline()
+    assert partners['tree'].headerItem().text(3) == 'DNA-Gleichheit der Ehe / %'
+    assert partners['tree'].topLevelItem(0).text(3) == '25'
     assert not panel.graph_cache
     assert (w.start_rules, w.selected_ids, w.layout_options, w._project_dirty) == before
 
@@ -56,9 +58,13 @@ def test_circles_expand_on_demand_and_graph_only_on_explicit_click(window):
     panel, ctx = activate(w, 'circles')
     root = ctx['tree'].topLevelItem(0)
     assert not panel.circle_cache and not panel.graph_cache
+    assert ctx['tree'].headerItem().text(4) == 'DNA-Gleichheit Ehe / %'
+    assert root.text(4) == '25'
     root.setExpanded(True)
     wait_until(lambda: bool(panel.circle_cache) or ctx['state'] == 'error')
     assert root.childCount() == 2, ctx['status'].text()
+    assert ' ↔ ' in root.child(0).text(0)
+    assert root.child(0).text(4) == '0,0'
     assert not panel.graph_cache
     assert isinstance(root.child(0).data(0, Qt.UserRole), AncestryCircle)
     assert ctx['action'].isEnabled()
@@ -122,6 +128,8 @@ def test_language_switch_preserves_selection_and_translates_new_tabs(window):
         'Relationships', 'Relative search', 'Pedigree collapse', 'Related partnerships', 'Marriage loops']
     assert ctx['tree'].currentItem().data(0, Qt.UserRole) == chosen
     assert ctx['tree'].headerItem().text(1) == 'Relationship'
+    assert ctx['tree'].headerItem().text(4) == 'Couple DNA relatedness / %'
+    assert ctx['tree'].currentItem().text(4) == '0.0'
     assert panel.pages['circles']['run'].text() == 'Analyze'
     assert 'All reachable generations' in ctx['status'].text() or 'ancestor groups' in ctx['status'].text()
     assert panel._task is None

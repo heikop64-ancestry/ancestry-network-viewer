@@ -26,8 +26,8 @@ zeichnet ihre Familienverbindungen. Mehrere Regeln können gleichzeitig Personen
 <li>Suche links nach einer Person und klicke <b>Ausgewählte Person hinzufügen →</b>.
 Wiederhole das für weitere Startpersonen.</li>
 <li>Oben rechts stehen die <b>Startpersonen</b> links und die <b>Regeln der markierten
-Startperson</b> direkt daneben. Klicke auf jede Startperson und stelle dort
-ihre Vorfahren und Nachfahren ein.</li>
+Startperson</b> direkt daneben. Die Tabelle zeigt Name, Geburtsjahr und GEDCOM-ID.
+Klicke auf eine Zeile, um die Vorfahren und Nachfahren dieser Startperson einzustellen.</li>
 <li>Klicke unter diesen beiden Bereichen auf <b>Ahnen-Netzwerk Berechnen</b>.</li>
 <li>Kontrolliere die Personenübersicht und öffne dort die Layoutvorschau.</li>
 </ol>
@@ -96,7 +96,7 @@ Mit <b>Auswahlmodus Alle gemeinsamen Vorfahren</b> erhältst du alle zulässigen
 bis zu dieser Tiefe. Dafür ist keine Übernahme nötig; der Hinweis ändert keine Einstellung.
 Die Listenbezeichnung MRCA−1B ist dagegen relativ zum jüngsten MRCA und kann eine andere Zahl haben.</p>
 <p>Du möchtest genau diese Verbindung im normalen Netzwerk weiterbearbeiten?
-Wähle unter Gemeinsame Vorfahren <b>Übernahme aus aktueller Beziehung</b> und danach
+Wähle unter Vorfahren/Verbindungswege <b>Übernahme aus aktueller Beziehung</b> und danach
 <b>Ahnen-Netzwerk berechnen</b>. Die gewählten Vorfahren und Personenwege werden festgehalten.
 Die Startpersonenauswahl wird auf diese Verbindung ausgerichtet; andere Vorfahren-, Nachfahren-,
 Geschwister- und Partnererweiterungen werden zunächst ausgeschaltet. Danach kannst du beispielsweise
@@ -165,8 +165,10 @@ mit den Töchtern. Anschließend wird die jeweilige Verzweigung vollständig wei
 −1 umfasst die Eltern, −2 auch die Großeltern, bis −15. <b>Alle</b> hebt diese Grenze auf.
 Bei Vorfahren = Keine ist das Feld ausgegraut.</p>
 
-<h2 id="siblings">4. Geschwister von Vorfahren</h2>
+<h2 id="siblings">4. Geschwister</h2>
 <p>Damit ergänzst du zum Beispiel Onkel, Tanten oder Geschwister der Großeltern.</p>
+<p><b>Geschwister nie anzeigen</b> unter den Regeln der markierten Startperson überspringt
+die Geschwisterregeln für diese eine Startperson.</p>
 <ul>
 <li><b>Eigene Geschwister einbeziehen</b> ergänzt die biologischen Geschwister der Startpersonen.</li>
 <li><b>Nur für Personen mit aktivierten Vorfahren</b> bindet die Suche an die Vorfahrenauswahl
@@ -180,19 +182,31 @@ der jeweiligen Startperson. Bei Vorfahren = Keine liefert sie keine Geschwister 
 oder biologischen Nachfahren. Beim letzten Modus werden auch die weiteren
 biologischen Nachfahrengenerationen ergänzt.</p>
 <p>Gemeinsame Eltern werden aufgenommen, damit Geschwister im Baum verbunden sind.
-Auch die unmittelbare Familie eines aufgenommenen Geschwisters kann hinzukommen. Bei <b>Mit biologischen Kindern</b> wird die gesamte biologische Nachfahrenlinie verfolgt; Personen werden nur aufgenommen, wenn sie selbst biologische Kinder haben. Die Kinder-Jahresregel kann auch kinderlose Kinder aufnehmen. Mit <b>Ehepartner der Geschwisternachfahren anzeigen</b> werden dokumentierte Ehe- und Partnerschaftspartner aller bereits ausgewählten biologischen Geschwisternachfahren ergänzt (auch eigene Geschwister). Die Option ist standardmäßig ausgeschaltet und erweitert keine weiteren Familienzweige dieser Partner.</p>
+Auch die unmittelbare Familie eines aufgenommenen Geschwisters kann hinzukommen. Bei <b>Mit biologischen Kindern</b> wird die gesamte biologische Nachfahrenlinie verfolgt; Personen werden nur aufgenommen, wenn sie selbst biologische Kinder haben. Die Kinder-Jahresregel kann auch kinderlose Kinder aufnehmen. <b>Partner der Geschwisternachfahren</b> ergänzt dokumentierte Partner bereits ausgewählter biologischer Nachfahren von Geschwistern. Das gilt auch für Nachfahren eigener Geschwister. Die Option ist standardmäßig ausgeschaltet und erweitert keine weiteren Familienzweige dieser Partner.</p>
 <p><b>Kinder immer darstellen ab</b> ergänzt biologische Kinder aller bereits dargestellten Personen, auch direkter Vorfahren und zusätzlicher Partner, wenn das Geburtsjahr des Elternteils mindestens der gewählten Jahresgrenze entspricht. Die Regel gilt auch für neu ergänzte Kinder als Eltern und eigene Geschwister. Fehlende Geburtsjahre werden aus dem letzten bekannten Geburtsjahr in der biologischen Familienlinie mit 30 Jahren je Generation geschätzt. Ohne bekannten Anhaltspunkt erfolgt keine Erweiterung. Nie (Standard) deaktiviert die Regel.</p>
 <p>Für <b>eigene Geschwister</b> bestimmt die <b>Nachfahrenregel der jeweiligen Startperson</b>,
 welche Nachfahren ergänzt werden: Keine nimmt keine Kinder auf, Alle sämtliche biologischen
 Nachfahren. X beginnt bei den Töchtern des Geschwisters, Y bei dessen Söhnen; danach werden
-deren weitere biologische Nachfahren unabhängig vom Geschlecht verfolgt. Dokumentierte
-Partner des Geschwisters bleiben enthalten. Die Einstellungen der verschiedenen Startpersonen
+deren weitere biologische Nachfahren unabhängig vom Geschlecht verfolgt.
+<b>Partner eigener Geschwister anzeigen</b> ergänzt ihre dokumentierten Partner.
+Das Häkchen ist standardmäßig aus und nur bei <b>Eigene Geschwister einbeziehen</b> verfügbar.
+Die Einstellungen der verschiedenen Startpersonen
 werden weiterhin addiert; andere Regeln können dieselbe Person ebenfalls aufnehmen.</p>
 
-<h2 id="mrca">5. Gemeinsame Vorfahren (MRCA)</h2>
+<h2 id="mrca">5. Vorfahren/Verbindungswege</h2>
 <p>MRCA steht für die nächsten gemeinsamen Vorfahren. Aktiviere
 <b>MRCA-Verbindungen einbeziehen</b>, um die Startpersonen paarweise zu vergleichen.
 Das funktioniert auch bei Vorfahren = Keine.</p>
+<p>Mit <b>Verbindungen der Startpersonen anzeigen</b> kannst du Startpersonen auch
+ohne gemeinsamen Vorfahren verbinden. Die Suche folgt biologischen Eltern-Kind-Kanten
+in beide Richtungen. <b>Partner als Brücke erlauben</b> bezieht zusätzlich dokumentierte
+Partnerschaften als Übergänge ein. Ohne gefundenen Weg bleibt die Startperson sichtbar.</p>
+<p>Ein nicht ausgewähltes Kind zählt nicht als Übergang zwischen seinen Eltern.
+Geschwister kannst du gezielt
+im Bereich <b>Geschwister</b> ergänzen, etwa über <b>Eigene Geschwister einbeziehen</b>.</p>
+<p><b>Max. Anzahl Routenpunkte zwischen Personen</b> zählt nur die Zwischenpersonen.
+Mit der Voreinstellung 1 passt A → X → B. A → X → Y → B braucht mindestens 2.
+Wählbar sind 1 bis 30 und Unbegrenzt.</p>
 <table>
 <tr><th>Einstellung</th><th>Bedeutung</th></tr>
 <tr><td>Alle gemeinsamen Vorfahren</td><td>Alle passenden gemeinsamen Vorfahren mit ihren Verbindungspfaden.</td></tr>
@@ -226,7 +240,7 @@ MRCA-Zweig. Mit <b>Vorherige / Nächste</b> blätterst du weitere Verbindungen d
 Für einen gemeinsamen Zweig aller Startpersonen aktiviere dort ebenfalls
 <b>MRCA aller Startpersonen</b>.</p>
 
-<h2 id="partners">6. Ehepartner von Vorfahren</h2>
+<h2 id="partners">6. Ehepartner</h2>
 <p><b>Ehepartner einblenden</b> ergänzt dokumentierte Partner von bereits ausgewählten
 Vorfahren. <b>Gen.-Limit −3</b> berücksichtigt dafür höchstens die ersten drei Generationen.
 Ein höheres Limit erschließt keine zusätzlichen Ahnenlinien.</p>
@@ -372,7 +386,11 @@ erhalten, das Eingabefeld ist deaktiviert.</p>
 <p>Diese Grenze gilt für die normale Vorfahrenberechnung. MRCA hat eine eigenständige,
 von der Richtungsauswahl unabhängige Suche und sein eigenes maximales Gen.-Limit.</p>
 
-<h2 id="sibling">4. Geschwister von Vorfahren</h2>
+<h2 id="sibling">4. Geschwister</h2>
+<p>Mit <b>Geschwister nie anzeigen</b> in den individuellen Regeln entfallen für diese
+Startperson eigene Geschwister, Geschwister von Vorfahren und die darüber ergänzten
+Familienzweige. Andere Startpersonen und Regeln können dieselben Personen weiterhin
+einbeziehen. Das Häkchen wird pro Startperson im Projekt gespeichert.</p>
 <p>Biologische Geschwister werden über gemeinsame biologische Elternverbindungen
 ermittelt. Halbgeschwister sind damit eingeschlossen. Für die grafische Verbindung
 werden die gemeinsamen Eltern und die erforderlichen Ahnenpfade ergänzt.
@@ -404,7 +422,8 @@ biologische Nachfahren über weitere Generationen auf.</li>
 <p>Für Geschwister von Vorfahren werden weiterhin dokumentierte Partner und unmittelbare
 biologische Kinder als Familieneinheit ergänzt. Mit biologischen Kindern verfolgt alle Generationen der Nebenlinie, sofern die Personen selbst biologische Kinder haben; Mit biologischen Nachfahren verfolgt auch kinderlose Endpersonen. Eigene Geschwister einbeziehen ist separat: Es wählt
 Geschwister der Startpersonen unabhängig von Vor-/Nach-Grenze und dem Häkchen zur aktivierten
-Vorfahrenregel. Deren dokumentierte Partner bleiben enthalten. Für die Nachfahren dieser
+Vorfahrenregel. <b>Partner eigener Geschwister anzeigen</b> schaltet dokumentierte Partner
+dieser Geschwister separat hinzu. Für die Nachfahren dieser
 eigenen Geschwister wird dagegen die individuelle Nachfahrenregel der zugehörigen Startperson
 angewendet: Keine = keine Kinder, Alle = alle biologischen Nachfahren, X = zunächst Töchter,
 Y = zunächst Söhne; nach dem ersten Schritt jeweils sämtliche weiteren biologischen Nachfahren.
@@ -413,10 +432,10 @@ wird im ersten Schritt von X/Y nicht ausgewählt. Adoptiv-/Pflegekinder werden d
 <p>Die Nachfahrenregel wird auch dann übertragen, wenn die Startperson selbst keine Kinder hat.
 Bei mehreren Startpersonen bleibt ihre Herkunft getrennt und das Gesamtergebnis additiv:
 Keine schließt eine Person nicht global aus, wenn eine andere Regel sie aufnimmt. Bestehende
-Projekte verwenden automatisch ihre gespeicherte Nachfahrenregel; ein zusätzliches Häkchen
-oder eine neue Projekteinstellung ist nicht erforderlich.</p>
+Projekte verwenden automatisch ihre gespeicherte Nachfahrenregel. Fehlt in einem älteren
+Projekt die Einstellung für Partner eigener Geschwister, ist sie ausgeschaltet.</p>
 
-<h2 id="mrca">5. Gemeinsame Vorfahren – Auswahlmodus</h2>
+<h2 id="mrca">5. Vorfahren/Verbindungswege – MRCA-Auswahlmodus</h2>
 <p>Mit mindestens zwei Startpersonen lässt sich MRCA aktivieren. Für jedes
 ungeordnete Paar wird der Schnitt der biologisch erreichbaren Vorfahren bestimmt.
 Die Suchgraphen enthalten die Startpersonen selbst mit Abstand 0, sodass auch direkte
@@ -500,7 +519,7 @@ gemeinsamen Vorfahren, meldet die Anwendung dies ohne die normale Auswahl zu ver
 unter Grafik → Darstellung… festgelegt. Partnersegmente einer hervorgehobenen Familie
 können ebenfalls diese Farbe erhalten. Die Familienknoten bleiben Teil der Routinggeometrie.</p>
 
-<h2 id="spouse">9. Ehepartner von Vorfahren</h2>
+<h2 id="spouse">9. Ehepartner</h2>
 <p>Diese Regel arbeitet auf der bereits durch Startregeln, Geschwister und MRCA
 bestimmten Personenmenge. Ehepartner einblenden ergänzt dokumentierte Partner
 geeigneter Vorfahren. Ihr Gen.-Limit ist eine Obergrenze für die Tiefe der Person,
@@ -791,6 +810,16 @@ enthält, wird daraus MRCA = Alle mit dem früheren Seitenlinien-Limit als maxim
 Limit. War MRCA bereits aktiv, bleiben seine bisherigen Auswahloptionen maßgeblich.
 Die alte Auswahl pro Person wird in beiden Fällen durch den Vergleich aller
 Personenpaare ersetzt. Beim ersten Laden solcher Einstellungen erscheint ein Hinweis.</p>
+<p>Die separate Funktion <b>Verbindungen der Startpersonen anzeigen</b> nimmt alle Kanten
+auf, die auf einem zulässigen Weg zwischen zwei Startpersonen liegen. Ein Weg darf
+hinauf zu Vorfahren und danach hinunter zu Nachfahren führen. Der Wechsel über ein
+gemeinsames Kind zurück zu dessen anderem Elternteil zählt nur, wenn dieses Kind selbst
+eine Startperson ist. Die direkte Partnerschaft zählt dann als eigener Übergang,
+wenn die Brückenoption aktiv ist. Jeder Weg besucht jede Person höchstens einmal. Die
+MRCA-Grenzen gelten nur für MRCA. Das Routenpunktelimit gilt für jeden einzelnen Weg,
+auch wenn es zwischen denselben Startpersonen weitere, kürzere Wege gibt.
+Die Brückenoption und das Routenpunktelimit sind bei aktiver Verbindungssuche verfügbar.
+Diese Einstellungen werden im Projekt gespeichert.</p>
 <p>Nach dem Speichern ist das Projekt auf die neue gemeinsame MRCA-Einstellung umgestellt.
 Die eingeblendete Verbindungsliste im Personenfeld ist eine Arbeitsansicht und wird
 bei Auswahlwechsel frisch aus der importierten Abstammung ermittelt.</p>
@@ -818,8 +847,13 @@ und unbekannte Positionen. Fehlende Forschung ist kein nachgewiesener Ahnenimple
 <li><a name="related-partners"></a><b>Verwandtenpartnerschaften:</b> zeigt biologisch verwandte Partnerpaare innerhalb
 der Abstammung sowie eigene verwandte Partner. Eine Partnerschaft zählt auch ohne
 Heiratseintrag. Die Paare sind nach dem Geburts- oder Taufjahr des jüngeren Partners
-sortiert, jüngste zuerst; unbekannte Jahre stehen am Ende. Verbindungen ermitteln führt zur passenden Heiratskreis-Liste.</li>
+sortiert, jüngste zuerst; unbekannte Jahre stehen am Ende. <b>DNA-Gleichheit der Ehe / %</b>
+vergleicht die beiden Partner der Zeile. Verbindungen ermitteln führt zur passenden Heiratskreis-Liste.</li>
 <li><a name="marriage-loops"></a><b>Heiratskreise:</b> Partnerpaar aufklappen, um seine Verbindungen untersuchen zu lassen.
+Die Spalte <b>DNA-Gleichheit Ehe / %</b> zeigt den Stammbaumwert für das Startpaar und für
+jedes Vorfahrenpaar in der jeweiligen Zeile. <b>F / %</b> gehört zu den einzelnen Personen.
+Mit <b>Übernahme aus aktuellem Heiratskreis</b> unter Vorfahren/Verbindungswege kannst du
+den markierten Kreis als Grundlage für <b>Ahnen-Netzwerk berechnen</b> verwenden.
 Einen untergeordneten Eintrag auswählen und Kreis anzeigen anklicken. Erst jetzt entsteht
 seine Grafik direkt im Frame. Zurück zur Liste, Vorheriger/Nächster Kreis und Großansicht
 helfen beim Durchgehen. Die Großansicht bietet SVG und PDF.</li></ul>
@@ -871,7 +905,8 @@ Ein Abstammungszyklus erzeugt eine erklärende Fehlermeldung statt unbegrenzter 
 <p>Berücksichtigt werden dokumentierte Partnerpaare, deren beide Personen in der
 untersuchten Abstammung liegen, sowie eigene Partnerschaften der Startperson.
 Ein Heiratseintrag ist nicht erforderlich. Mehrere Familiennummern desselben Paars
-werden zusammengefasst. Die Paarzeile nennt die nächste ermittelte biologische Beziehung.</p>
+werden zusammengefasst. Die Paarzeile nennt die nächste ermittelte biologische Beziehung
+und die aus allen GEDCOM-Linien berechnete DNA-Gleichheit des Paars.</p>
 <h3 id="marriage-loops">Heiratskreise</h3>
 <p>Erst beim Aufklappen eines Paars werden konkrete Kreise ermittelt. Für einen gemeinsamen
 Vorfahren wird geprüft, ob zwei Abstammungswege existieren, die unterhalb dieses Vorfahren
@@ -884,6 +919,10 @@ Ein als Partnerpaar dokumentiertes gemeinsames Elternpaar wird zusammengefasst, 
 seine unteren Zweige übereinstimmen. Dies ist keine vollständige Aufzählung aller denkbaren
 Wegkombinationen bei starkem Ahnenimplex. Der unterstrichene Grad eines Eintrags wird aus
 seinen beiden tatsächlichen Zweigen ermittelt und kann vom Grad der Paarzeile abweichen.</p>
+<p>Die DNA-Gleichheit eines Paars berücksichtigt alle biologischen Linien im GEDCOM,
+auch solche außerhalb der gewählten Anzeigetiefe. Die Hälfte dieses Werts entspricht
+dem erwarteten F eines gemeinsamen Kindes. Bei einem einzelnen gemeinsamen Vorfahren
+bleibt die DNA-Spalte leer. Ein nicht berechenbarer Paarwert steht als n/a.</p>
 <h3>Grafiken, Grenzen und Zwischenspeicherung</h3>
 <p>Eine Grafik entsteht nur durch Wege anzeigen oder Kreis anzeigen. Sie enthält nur die
 verifizierten biologischen Pfade und dokumentierte Partnerschaften zwischen enthaltenen
@@ -891,6 +930,12 @@ Personen. Die bestehenden Farben, Linienbreiten, Boxfüllungen und Knotenpunktgr
 übernommen; die Hauptnetzwerk-MRCA-Hervorhebung wird nicht auf diese Analyse übertragen.
 Die eingebettete Ansicht unterstützt Zoom und Verschieben. Großansicht verwendet die
 bereits fertige Geometrie und ermöglicht den einseitigen PDF- und SVG-Export.</p>
+<p>Für <b>Übernahme aus aktuellem Heiratskreis</b> markiere einen Eintrag unter dem
+Partnerpaar oder öffne dessen Kreisgrafik. Das Partnerpaar wird zur Startauswahl.
+Die gemeinsamen Vorfahren, die konkreten Abstammungswege und die sichtbaren
+Partnerschaften des Kreises bilden den festen Kern für <b>Ahnen-Netzwerk berechnen</b>.
+Weitere Regeln kannst du danach ergänzen. <b>Übernahme aufheben</b> stellt die vorherige
+Startauswahl und die früheren Berechnungsregeln wieder her.</p>
 <p>Mehrfachvorfahren-Wege werden erst auf Klick ermittelt, zielgerichtet und auf höchstens
 100 angezeigte Wege begrenzt. Sind weitere vorhanden, erscheint eine Auszugsmeldung.
 Die statistischen Anzahlen bleiben vollständig. Wege als Liste zeigt die geladenen
@@ -939,8 +984,11 @@ für beide Geschlechter und Ehepartner. Kopieren, Grafiklinks, Spaltenbreiten un
 funktionieren auch dort.
 Beide Ansichten teilen die Sortierreihenfolge. Die Spaltenbreiten lassen sich je Fenster einstellen.</p>
 <p>Mit <b>Ehepartner anzeigen</b> stehen die im GEDCOM eingetragenen Partner rechts
-neben dem jeweiligen Treffer, auch wenn kein Heiratseintrag vorliegt. Die rechte Spalte
-zeigt ihre nächste biologische Verwandtschaft zur markierten Bezugsperson, auch wenn sie
+neben dem jeweiligen Treffer, auch wenn kein Heiratseintrag vorliegt.
+<b>DNA-Gleichheit der Ehe / %</b> vergleicht den Treffer mit
+jedem seiner Partner und ist auch ohne die separate DNA-Option verfügbar. Ohne Partner
+steht dort ein Strich.</p>
+<p>Die Partnerspalte zeigt ihre nächste biologische Verwandtschaft zur markierten Bezugsperson, auch wenn sie
 außerhalb der gesuchten Grade liegt. Wenn ein Weg ermittelt wird, lässt er sich als Grafik
 öffnen. Die Optionen für DNA-Gleichheit und Inzuchtkoeffizient gelten auch für die Partner.
 Die Listenansicht hat eigene Partnerspalten für Name, Verwandtschaft, DNA und F.
@@ -1131,12 +1179,12 @@ auf ein Mitglied öffnet die bestehenden Personendetails.</p>
 
 _INBREEDING_EASY = """
 <h3 id="coefficient">Inzuchtkoeffizient</h3>
-<p>Die Anzeige rundet auf drei Nachkommastellen. Null erscheint als 0,0 %. Bei fehlendem
-oder nicht berechenbarem Wert steht n/a.</p>
-<p>Unter Heiratskreise stehen in der Spalte <b>F</b> die Inzuchtkoeffizienten in der
+<p>Die Anzeige rundet F und DNA-Gleichheit auf höchstens drei Nachkommastellen.
+Null erscheint als 0,0 %. Bei fehlendem oder nicht berechenbarem F steht n/a.</p>
+<p>Unter Heiratskreise stehen in der Spalte <b>F / %</b> die Inzuchtkoeffizienten in der
 Reihenfolge der Namen. In der Paarzeile gelten sie für die beiden Partner, in der
 Kreiszeile für die gemeinsamen Vorfahren. Wähle einen Kreis, um darunter die Spalte
-<b>F</b> für alle Personen des Kreises zu sehen. Ziehe die Trennleiste, um die Höhe
+<b>F / %</b> für alle Personen des Kreises zu sehen. Ziehe die Trennleiste, um die Höhe
 dieses Bereichs zu ändern.
 In Beziehungen und Verwandtensuche schaltet <b>Inzest-Coeff. anzeigen</b>
 die Werte ein. In den eingebetteten Diagrammen stehen sie in einer separaten Liste.</p>
@@ -1151,7 +1199,7 @@ Beispiel einfach Cousin und Cousine ersten Grades, beträgt der Wert des Kindes 
 _INBREEDING_COMPLEX = _INBREEDING_EASY + """
 <p>Der Wert entspricht der Hälfte des additiven autosomalen Verwandtschaftskoeffizienten
 der beiden Eltern. Alle dokumentierten biologischen Abstammungswege fließen ein,
-einschließlich älterer Wege außerhalb der Anzeigegrenzen. 0,00 % bedeutet, dass
+einschließlich älterer Wege außerhalb der Anzeigegrenzen. Ein exakter Nullwert bedeutet, dass
 aus den erfassten Elternlinien keine gemeinsame Abstammung hervorgeht. Fehlen
 eindeutige biologische Eltern, ist der Wert nicht berechenbar. Bei widersprüchlichen
 älteren Elternangaben wird ein positiver Wert aus eindeutigen Linien als Teilwert

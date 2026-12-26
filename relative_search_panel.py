@@ -15,9 +15,10 @@ from clipboard_export import copy_browser, copy_table
 from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
     MAX_GENERATION, RelativeSearchSettings, relationship_steps)
 from i18n import tr, language
+from genealogy.pedigree_format import pedigree_percentage, pedigree_percentage_digits
 from inbreeding_display import CHECKBOX, TOOLTIP, InbreedingDisplay
 from layout_process import LayoutCalculationDialog
-from relative_results_table import COLUMNS, RelativeResultsModel, RelativeResultsTable
+from relative_results_table import COLUMNS, COUPLE_DNA_HEADER, RelativeResultsModel, RelativeResultsTable
 from search_filters import birth_year, name_parts
 
 
@@ -37,12 +38,7 @@ def _name_sort_key(name):
 def _dna_caption(relatedness, *, compact=False):
     if relatedness.coefficient == 0 and relatedness.partial:
         return tr('DNA-Verwandtschaft: aus eindeutigen Linien nicht berechenbar')
-    percentage = 100 * relatedness.coefficient
-    digits = f'{percentage:.8f}'.rstrip('0').rstrip('.')
-    if 0 < percentage < 0.00000001:
-        digits = '<0.00000001'
-    if language() == 'de':
-        digits = digits.replace('.', ',')
+    digits = pedigree_percentage_digits(relatedness.coefficient)
     if relatedness.partial:
         return tr('DNA-Verwandtschaft (Teilwert aus eindeutigen Linien): {0} %', digits)
     return tr('{0} %' if compact else 'DNA-Verwandtschaft (Stammbaum): {0} %', digits)
@@ -468,6 +464,7 @@ class RelativeSearchPanel(QWidget):
                 columns.append(6)
             if self.show_inbreeding.isChecked():
                 columns.append(7)
+            columns.append(8)
         return columns
 
     def _sort_order_changed(self, *_):
@@ -528,6 +525,8 @@ class RelativeSearchPanel(QWidget):
                 partner = partners[0]
                 if order == 'partner_dna':
                     return _sortable_dna_value(partner.dna_relatedness)
+                if order == 'partner_couple_dna':
+                    return _sortable_dna_value(partner.couple_relatedness)
                 if order == 'partner_inbreeding':
                     return self._inbreeding.coefficient(partner.person_xref)
                 if order == 'partner_degree':
@@ -587,14 +586,14 @@ class RelativeSearchPanel(QWidget):
                 partner_cells = [self._partner_result_cells(partner, partner_links, compact=True) for partner in partners]
                 partner_columns = (tuple('<br>'.join(value or '-' for value in column)
                                          for column in zip(*partner_cells))
-                                   if partner_cells else ('', '', '', ''))
+                                   if partner_cells else ('', '', '', '', '-'))
                 table_rows.append((rows[0], '<br>'.join(relationships), *rows[1:], *partner_columns))
             else:
                 hit = '<p>' + '<br>'.join(filter(None, (*rows, *relationships))) + '</p>'
                 if text_with_partners:
-                    partner_html = ''.join('<p>' + '<br>'.join(filter(None, (name, dna, coefficient, relation))) + '</p>'
-                                           for name, relation, dna, coefficient in (
-                                               self._partner_result_cells(partner, partner_links) for partner in partners))
+                    partner_html = ''.join('<p>' + '<br>'.join(filter(None, (name, dna, coefficient, couple_dna, relation))) + '</p>'
+                                           for name, relation, dna, coefficient, couple_dna in (
+                                               self._partner_result_cells(partner, partner_links) for partner in partners)) or '-'
                     sections.append(self._result_row([hit, partner_html]))
                 else:
                     sections.append(hit + '<hr>')
@@ -630,7 +629,10 @@ class RelativeSearchPanel(QWidget):
             relation = html.escape(tr('Bezugsperson selbst'))
         else:
             relation = html.escape(tr('Keine ermittelt' if compact else 'Keine biologische Verwandtschaft zur Bezugsperson ermittelt'))
-        return name, relation, dna, coefficient
+        couple_dna = pedigree_percentage(partner.couple_relatedness, include_unit=False)
+        if not compact:
+            couple_dna = f'{tr(COUPLE_DNA_HEADER)}: {couple_dna}'
+        return name, relation, dna, coefficient, html.escape(couple_dna)
 
     @staticmethod
     def _graph_link(term, scheme, index):

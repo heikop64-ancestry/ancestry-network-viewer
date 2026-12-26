@@ -25,6 +25,7 @@ class MRCAPathSelection:
     paths: tuple[tuple[str, ...], ...]
     label: str = ''
     context_starts: tuple[str, ...] = ()
+    include_context_partners: bool = False
 
     def __post_init__(self):
         if (any(not isinstance(pid, str) or not pid
@@ -33,7 +34,8 @@ class MRCAPathSelection:
                 or not 1 <= len(self.ancestors) <= 2
                 or len(set(self.ancestors)) != len(self.ancestors)
                 or len(self.paths) != len(self.starts)
-                or not isinstance(self.label, str)):
+                or not isinstance(self.label, str)
+                or not isinstance(self.include_context_partners, bool)):
             raise ValueError(tr('Ungültige übernommene MRCA-Verbindung.'))
         for start, path in zip(self.starts, self.paths):
             if (not path or path[0] != start or path[-1] != self.ancestors[0]
@@ -57,7 +59,8 @@ class MRCAPathSelection:
     def to_dict(self):
         return {'starts': list(self.starts), 'ancestors': list(self.ancestors),
                 'paths': [list(path) for path in self.paths], 'label': self.label,
-                'context_starts': list(self.context_starts)}
+                'context_starts': list(self.context_starts),
+                'include_context_partners': self.include_context_partners}
 
     @classmethod
     def from_dict(cls, data):
@@ -68,7 +71,7 @@ class MRCAPathSelection:
             raise ValueError(tr('Ungültige übernommene MRCA-Verbindung.'))
         return cls(tuple(data['starts']), tuple(data['ancestors']),
                    tuple(tuple(path) for path in data['paths']), data.get('label', ''),
-                   tuple(data.get('context_starts', [])))
+                   tuple(data.get('context_starts', [])), data.get('include_context_partners', False))
 
     @property
     def depth(self):

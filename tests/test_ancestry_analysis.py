@@ -4,7 +4,8 @@ import pytest
 from gedcom.model import Family, Person, GedcomDocument, ChildRelationship
 from gedcom.model import GedcomNode
 from genealogy.ancestry_analysis import (analyze_ancestry, analyze_circles,
-    ancestor_paths, parent_graph, disjoint_ancestor_paths)
+    ancestor_paths, parent_graph, disjoint_ancestor_paths, marriage_loop_details)
+from genealogy.pedigree_relatedness import pedigree_inbreeding
 from genealogy.analysis_graph import build_analysis_layout
 from genealogy.layout_model import LayoutOptions
 from test_kinship_navigation import relatives_document
@@ -80,6 +81,21 @@ def test_circle_parent_pairs_are_grouped_and_upper_continuations_are_not_new_cir
     for circle in circles:
         assert not set(circle.paths[0][:-1]) & set(circle.paths[1][:-1])
     assert all('Grand' not in circle.ancestors for circle in circles)
+
+
+def test_circle_dna_uses_all_parental_lines_beyond_display_depth():
+    doc = collapsed_document()
+    doc.families['Grand:None'].child_xrefs.append('P2')
+
+    summary = analyze_ancestry(doc, 's', 3)
+    pair, = summary.partnerships
+    assert 'Grand' not in summary.people
+    assert pair.relatedness.coefficient == 0.28125
+    assert pedigree_inbreeding(doc, ['s'])['s'].coefficient == pair.relatedness.coefficient / 2
+
+    details = marriage_loop_details(doc, 's', 3, ('a', 'b'))
+    assert details.relatedness['P1', 'P2'].coefficient == 0.25
+    assert details.relatedness['Q1', 'Q2'].coefficient == 0
 
 
 def test_flow_finds_a_real_alternative_that_shortest_paths_would_hide():

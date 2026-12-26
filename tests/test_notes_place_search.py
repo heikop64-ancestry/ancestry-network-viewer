@@ -1,8 +1,32 @@
 from copy import deepcopy
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 from gedcom.model import GedcomDocument,Person,Note,GedcomNode
 from search_filters import matches_person
 from test_relationship_view import window
+
+
+def test_person_search_sorts_birth_dates_by_year(window):
+    doc = document()
+    dates = {'a': '27 DEC 1890', 'b': '1 JAN 1900', 'c': '2 JAN 1890',
+             'd': '', 'e': 'BET 1870 AND 1880'}
+    for pid, date in dates.items():
+        doc.people.setdefault(pid, Person(pid, name=pid)).birth_date = date
+    window._apply_document(doc, None, [])
+    column = window.model.BIRTH_COLUMN
+    for order, expected in ((Qt.AscendingOrder, [1890, 1890, 1900]),
+                            (Qt.DescendingOrder, [1900, 1890, 1890])):
+        window.table.sortByColumn(column, order)
+        ids = [window.proxy.index(row, 0).data() for row in range(len(dates))]
+        assert [window.proxy.index(row, column).data(Qt.UserRole) for row in range(3)] == expected
+        assert set(ids[3:]) == {'d', 'e'}
+        assert [window.proxy.index(row, column).data() for row in range(len(dates))] == [
+            dates[pid] for pid in ids
+        ]
+    first, second = [window.proxy.mapToSource(window.proxy.index(ids.index(pid), column))
+                     for pid in ('a', 'c')]
+    assert not window.proxy.lessThan(first, second)
+    assert not window.proxy.lessThan(second, first)
 
 
 def document():

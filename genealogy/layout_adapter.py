@@ -163,6 +163,10 @@ def build_layout_input(
 
     if side_lines:
         people.update(side_lines.people)
+        if side_lines.start_connections:
+            for edge in side_lines.edges:
+                key = (edge.parent_xref, edge.child_xref, edge.family_xref, edge.parent_role)
+                edge_sources[key].add("start_connections")
         for start_xref, edges in side_lines.per_start_edges.items():
             for edge in edges:
                 key = (edge.parent_xref, edge.child_xref, edge.family_xref, edge.parent_role)
@@ -217,6 +221,20 @@ def build_layout_input(
             people.update((edge.person_xref, edge.partner_xref))
             partner_keys[key].add("always_show_spouses")
 
+    scoped_connection_people = set()
+    connection_only_people = set()
+    if side_lines and side_lines.start_connections:
+        scoped_connection_people = side_lines.people | starts
+        other_people = set(calculation.people) - starts
+        for result in (siblings, mrca, spouses):
+            if result is not None:
+                other_people.update(result.people)
+        connection_only_people = scoped_connection_people - other_people
+
+    def outside_connection_result(first, second):
+        pair = {first, second}
+        return pair <= scoped_connection_people and bool(pair & connection_only_people)
+
     # Complete the visible family unit without expanding the calculated graph:
     # add a documented biological parent-child edge only when both endpoint
     # people are already present from a calculation or another display option.
@@ -227,6 +245,8 @@ def build_layout_input(
             continue
         key = (edge.parent_xref, edge.child_xref, edge.family_xref, edge.parent_role)
         if key not in edge_sources:
+            if outside_connection_result(edge.parent_xref, edge.child_xref):
+                continue
             if (mrca and mrca.selected_connection
                     and {edge.parent_xref, edge.child_xref} <= mrca.people):
                 # The adopted core is an explicit path selection. Do not silently
@@ -245,7 +265,13 @@ def build_layout_input(
         relationship_type = ("marriage" if family.raw_record
                              and family.raw_record.first("MARR") else "partnership")
         first, second = sorted((first, second))
+        key = (first, second, family.xref, relationship_type)
+        if side_lines and family.xref in side_lines.bridge_families:
+            partner_keys[key].add("start_connections")
+        if key not in partner_keys and outside_connection_result(first, second):
+            continue
         if (mrca and mrca.selected_connection and {first, second} <= mrca.people
+                and not mrca.selected_connection.include_context_partners
                 and not any(key[:3] == (first, second, family.xref) for key in partner_keys)
                 and not any(
                     any(key[:3] == (first, child, family.xref) for key in edge_sources)

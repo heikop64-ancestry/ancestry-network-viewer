@@ -25,7 +25,7 @@ def main():
         return 2
     try:
         from i18n import set_language
-        from .ancestry_analysis import analyze_ancestry, analyze_circles, ancestor_paths
+        from .ancestry_analysis import analyze_ancestry, ancestor_paths, marriage_loop_details
         from .kinship import KinshipIndex
         from .relative_search import (search_relationship_paths, search_relative_partners,
                                       search_relatives, with_pedigree_relatedness)
@@ -35,7 +35,7 @@ def main():
         with (directory / 'input.pickle').open('rb') as stream:
             request, language = pickle.load(stream)
         set_language(language)
-        functions = {'summary': analyze_ancestry, 'circles': analyze_circles,
+        functions = {'summary': analyze_ancestry, 'circles': marriage_loop_details,
                      'paths': ancestor_paths,
                      'relationships': relationship_catalog,
                      'relative_paths': search_relationship_paths,

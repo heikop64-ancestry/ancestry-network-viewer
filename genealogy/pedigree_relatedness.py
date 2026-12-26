@@ -30,6 +30,22 @@ def pedigree_relatedness(document, start, targets):
     }
 
 
+def pedigree_pair_relatedness(document, pairs):
+    """Evaluate the requested pairs with a shared pedigree and coefficient cache."""
+    pairs = tuple(dict.fromkeys(pairs))
+    if not pairs:
+        return {}
+    people = tuple(dict.fromkeys(pid for pair in pairs for pid in pair))
+    position, parents, ambiguous = _ancestry(document, people, skip_cycles=True)
+    coefficient = _relationship_calculator(parents)
+    return {
+        (a, b): PedigreeRelatedness(coefficient(position[a], position[b]),
+                                   a in ambiguous or b in ambiguous)
+        if a in position and b in position and a in document.people and b in document.people else None
+        for a, b in pairs
+    }
+
+
 def pedigree_inbreeding(document, people):
     """Return each person's parental kinship, with None for indeterminate parents."""
     people = tuple(dict.fromkeys(people))

@@ -118,10 +118,30 @@ def test_result_window_displays_both_views_and_copies_spreadsheet_rows(window, m
     assert not detached.isVisible()
 
 
+def test_couple_dna_column_shows_dash_without_partner_or_reference_dna(window):
+    doc, panel = setup(window, view='table')
+    choose(panel, 'cousin_m')
+    panel.show_partners.setChecked(True)
+    panel._show_hits(search_relatives(doc, 's', panel.settings()), False)
+    deadline = time.monotonic() + 15
+    while panel._task and time.monotonic() < deadline:
+        QTest.qWait(20)
+    assert panel._task is None, panel.status.text()
+    assert panel.result_table.isColumnHidden(2)
+    assert not panel.result_table.isColumnHidden(8)
+    assert panel._table_model.index(0, 8).data() == '-'
+    panel.show_partners.setChecked(False)
+    assert panel.result_table.isColumnHidden(8)
+
+
 def test_list_headers_resize_and_sort_in_both_windows_and_f_dropdown(window):
     doc, panel = setup(window, view='table')
     sample = search_relatives(doc, 's', RelativeSearchSettings('cousin_m'))[0]
-    scores = {'Alpha': (0.12, 0.02), 'Beta': (0.02, 0.12), 'Gamma': (None, None)}
+    scores = {
+        'Alpha': (0.120123456, 0.020126789),
+        'Beta': (0.0201234, 0.12012678),
+        'Gamma': (None, None),
+    }
     hits = []
     panel._inbreeding.doc = doc
     panel._inbreeding._values['s'] = None
@@ -174,6 +194,8 @@ def test_list_headers_resize_and_sort_in_both_windows_and_f_dropdown(window):
     assert names() == ('Beta', 'Alpha', 'Gamma')
     click_header(panel._window_table, 2)
     assert names() == ('Alpha', 'Beta', 'Gamma')
+    assert model.index(0, 2).data() == '12,012 %'
+    assert model.index(0, 3).data() == '2,013 %'
     assert model.index(2, 3).data() == 'n/a'
     f_sort = panel.sort_order.findData('inbreeding')
     assert panel.sort_order.model().item(f_sort).isEnabled()
@@ -188,6 +210,11 @@ def test_list_headers_resize_and_sort_in_both_windows_and_f_dropdown(window):
     panel._window_copy.click()
     lines = QApplication.clipboard().text().splitlines()
     assert lines[1].startswith('Beta\t') and lines[-1].endswith('\tn/a')
+    assert lines[1].split('\t')[-2:] == ['2,012 %', '12,013 %']
+
+    panel.result_view.setCurrentIndex(panel.result_view.findData('text'))
+    assert 'DNA-Verwandtschaft (Stammbaum): 2,012 %' in panel._window_results.toPlainText()
+    assert 'Inzuchtkoeffizient: 12,013 %' in panel.results.toPlainText()
 
 
 def test_real_background_search_is_lazy_read_only_and_returns_both_sexes(window):
@@ -251,13 +278,14 @@ def test_spouses_are_a_separate_column_with_relationships_and_optional_coefficie
     assert 'related-partner' in copied and 'Grafik anzeigen' not in copied
     panel.result_view.setCurrentIndex(panel.result_view.findData('table'))
     model = panel.result_table.model()
-    assert model.rowCount() == 1 and all(not panel.result_table.isColumnHidden(i) for i in range(8))
+    assert model.rowCount() == 1 and all(not panel.result_table.isColumnHidden(i) for i in range(9))
     assert 'related-partner' in model.index(0, 4).data() and 'wife' in model.index(0, 4).data()
     assert 'Cousine 1. Grades' in model.index(0, 5).data()
     assert model.index(0, 6).data().split('<br>')[0] == '12,5 %'
     assert model.index(0, 7).data() == '0,0 %<br>n/a'
+    assert model.index(0, 8).data() == '25<br>0,0'
     panel.copy_button.click()
-    assert 'Verwandtschaft (Partner)\tDNA (Partner)\tF (Partner)' in QApplication.clipboard().text()
+    assert 'Verwandtschaft (Partner)\tDNA (Partner)\tF (Partner)\tDNA-Gleichheit der Ehe / %' in QApplication.clipboard().text()
     panel.result_view.setCurrentIndex(panel.result_view.findData('text'))
 
     class Job:

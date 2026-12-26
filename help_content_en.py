@@ -27,6 +27,9 @@ Turn off additional sibling and partner rules if you do not need them.</p>
 <p>Switch languages under <b>Help → Sprache / Language</b>. Only one language can be selected.
 The choice is remembered on this computer. Names and other GEDCOM content stay unchanged.</p>
 <h2 id="persons">2. Search and person information</h2>
+<p>Drag the horizontal divider between <b>Person search</b> and
+<b>Highlighted starting person – Relationships</b> up or down to adjust their heights.
+You can scroll within either area when space is limited.</p>
 <p>The top-right button in <b>Person search</b> collapses the entire search area,
 including filters, results and person actions. Its title bar stays visible for restoring
 the area. Filters, table selection and column widths are retained; the freed space

@@ -37,6 +37,9 @@ stelle bei beiden Vorfahren und Nachfahren auf <b>Keine</b> und aktiviere MRCA m
 
 <p>Unter <b>Hilfe → Sprache / Language</b> wechselst du zwischen Deutsch und Englisch. Die Sprache wird auf diesem Rechner gespeichert. GEDCOM-Inhalte wie Namen und Notizen bleiben unverändert.</p>
 <h2 id="persons">2. Suchen und Personeninformationen</h2>
+<p>Ziehe die waagerechte Trennlinie zwischen <b>Personensuche</b> und
+<b>Markierte Startperson – Beziehungen</b> nach oben oder unten, um ihre Höhen
+anzupassen. In einem kleinen Bereich kannst du den Inhalt scrollen.</p>
 <p>Der Knopf oben rechts in <b>Personensuche</b> klappt den gesamten Suchbereich
 mit Suchfeldern, Trefferliste und Personenbuttons ein. Die Titelleiste bleibt zum
 Wiederaufklappen sichtbar. Filter, Tabellenauswahl und Spaltenbreiten bleiben erhalten;

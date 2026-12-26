@@ -1345,6 +1345,102 @@ def _route_single_parent_child(parent, child, preferred_hub, rects, reserved,
     return path, LayoutPoint(start.x, hub_y)
 
 
+def _merge_parent_paths(first, second):
+    """Split two orthogonal paths at the first contact along the second path."""
+    for j, (c, d) in enumerate(zip(second, second[1:]), 1):
+        contacts = []
+        for i, (a, b) in enumerate(zip(first, first[1:]), 1):
+            left = max(min(a.x, b.x), min(c.x, d.x))
+            right = min(max(a.x, b.x), max(c.x, d.x))
+            top = max(min(a.y, b.y), min(c.y, d.y))
+            bottom = min(max(a.y, b.y), max(c.y, d.y))
+            if left <= right and top <= bottom:
+                contact = LayoutPoint(min(max(c.x, left), right), min(max(c.y, top), bottom))
+                distance = abs(contact.x - c.x) + abs(contact.y - c.y)
+                contacts.append((distance, i, contact))
+        if contacts:
+            _, i, contact = min(contacts)
+            first_arm = first[:i] if contact == first[i - 1] else first[:i] + (contact,)
+            second_arm = second[:j] if contact == c else second[:j] + (contact,)
+            trunk = first[i + 1:] if contact == first[i] else first[i:]
+            return contact, first_arm, second_arm, trunk
+    raise ValueError('Parent paths must share their endpoint')
+
+
+def _route_family_without_partner(parents, children, preferred_hub, rects, reserved,
+                                  options, owner, fast=False):
+    """Find one hub with valid routes for every visible parent and child."""
+    clearance, spacing = options.vertical_object_clearance, options.parallel_line_spacing
+    starts = {}
+    for parent in parents:
+        rect = rects[parent]
+        starts[parent] = LayoutPoint(
+            _free_parent_bottom_x(rect, clearance, spacing, reserved, owner),
+            rect.y + rect.height,
+        )
+    low = max(point.y for point in starts.values()) + clearance + 0.3
+    high = min(rects[child].y for child in children) - clearance - 0.3
+    if high < low:
+        return None
+
+    step = max(1.0, spacing, clearance)
+    center_y = min(high, max(low, preferred_hub.y))
+    xs = {preferred_hub.x, preferred_hub.x - step, preferred_hub.x + step}
+    xs.update(point.x for point in starts.values())
+    xs.update(rects[child].x + rects[child].width / 2.0 for child in children)
+    ys = {low, high, (low + high) / 2.0, center_y}
+    for offset in (-3, -2, -1, 1, 2, 3):
+        y = center_y + offset * step
+        if low <= y <= high:
+            ys.add(y)
+    candidates = sorted(
+        {LayoutPoint(round(x, 3), round(y, 3)) for x in xs for y in ys},
+        key=lambda point: (abs(point.x - preferred_hub.x) + abs(point.y - preferred_hub.y),
+                           point.x, point.y),
+    )
+    candidates = [point for point in candidates
+                  if _route_step_is_clear(point, point, reserved, spacing, owner)]
+
+    # Try nearby channels before invoking the full visibility search for a hub.
+    for exhaustive in ((False,) if fast else (False, True)):
+        candidate_limit = 8 if fast else 12 if exhaustive else 28
+        for junction in candidates[:candidate_limit]:
+            parent_paths = {}
+            for parent, start in starts.items():
+                path = _family_route_down(
+                    start, junction, rects, {parent}, clearance, reserved, spacing, owner,
+                    max_channels=None if exhaustive else 16 if fast else 48,
+                    max_approach_lanes=32 if fast else None,
+                )
+                if not path:
+                    break
+                parent_paths[parent] = path
+            else:
+                child_paths = {}
+                for child in children:
+                    path = _route_to_child(
+                        junction, child, rects, {child}, options, reserved, owner,
+                        fast=not exhaustive,
+                    )
+                    if not path:
+                        break
+                    child_paths[child] = path
+                else:
+                    if len(parents) == 2:
+                        first, second = parents
+                        junction, first_arm, second_arm, trunk = _merge_parent_paths(
+                            parent_paths[first], parent_paths[second],
+                        )
+                        parent_paths = {first: first_arm, second: second_arm}
+                        child_paths = {child: (junction,) + trunk + path[1:]
+                                       for child, path in child_paths.items()}
+                        if not all(_route_lines_are_clear(path, reserved, spacing, owner)
+                                   for path in (*parent_paths.values(), *child_paths.values())):
+                            continue
+                    return junction, parent_paths, child_paths
+    return None
+
+
 def _place_adjacent_extra_partners(layout, rects, paths, gap, canvas_right):
     """Move a partner leaf only if the box and its short link have a free corridor."""
     incident = defaultdict(list)
@@ -2168,78 +2264,33 @@ def layout_graph_family_grid(layout: LayoutInput, *, progress=None, _attempts=No
                 reserved_segments.extend(
                     (owner, first, second) for first, second in zip(path, path[1:]))
                 continue
-        parent_paths = {}
-        for child in children:
-            leg_id = single_draw_ids[(key, "child", child)]
-            target = rects[child]
-            child_center = LayoutPoint(target.x + target.width / 2.0, target.y)
-            child_leg = _route_to_child(
-                junction, child, rects, {child}, opts, reserved_segments, owner,
-                _fast_attempt,
+        family = _route_family_without_partner(
+            parents, children, junction, rects, reserved_segments, opts, owner, _fast_attempt,
+        )
+        if family is None:
+            graphviz_fallback_count += len(children)
+            route_fallback_details.append(tr(
+                'Familienknoten {0}: kein freier Kanal für Eltern- und Kinderanschlüsse nahe {1}',
+                repr(key), repr(junction),
+            ))
+            continue
+        junction, parent_paths, child_paths = family
+        hub_points[hub] = junction
+        for edge in edges:
+            routes_by_edge[edge.edge_id] = (
+                parent_paths[edge.source_xref] + child_paths[edge.target_xref][1:]
             )
-            if not child_leg:
-                graphviz_fallback_count += 1
-                route_fallback_details.append(
-                    tr('Ein-Eltern-Kinderzweig {0} -> {1}: Generationenkorridor {2} bis {3}', f'{owner}', f'{child}', f'{junction!r}', f'{child_center!r}')
-                )
-                child_leg = _orient(parsed.get(leg_id, ()), junction, child_center)
-                if len(child_leg) < 2:
-                    child_leg = (junction, LayoutPoint(junction.x, child_center.y),
-                                 child_center)
-                child_leg = _snap_orthogonal(child_leg)
-            for parent in parents:
-                if parent not in parent_paths:
-                    source_id = single_draw_ids[(key, "source", parent)]
-                    source_rect = rects[parent]
-                    source_center = LayoutPoint(
-                        _free_parent_bottom_x(
-                            source_rect, opts.vertical_object_clearance,
-                            opts.parallel_line_spacing, reserved_segments, owner,
-                        ),
-                        source_rect.y + source_rect.height,
-                    )
-                    # DOT may attach this parent leg at a side port, notably
-                    # when the same person belongs to multiple unions. Rebuild
-                    # it from the bottom border so it cannot resemble another
-                    # person's child branch.
-                    source_leg = _family_route_down(
-                        source_center, junction, rects, {parent},
-                        opts.vertical_object_clearance, reserved_segments,
-                        opts.parallel_line_spacing, owner,
-                        max_channels=16 if _fast_attempt else 48,
-                        max_approach_lanes=32 if _fast_attempt else None,
-                    )
-                    if not source_leg and not _fast_attempt:
-                        source_leg = _family_route_down(
-                            source_center, junction, rects, {parent},
-                            opts.vertical_object_clearance, reserved_segments,
-                            opts.parallel_line_spacing, owner,
-                            max_channels=None,
-                        )
-                    if not source_leg:
-                        graphviz_fallback_count += 1
-                        route_fallback_details.append(
-                            tr('Elternausgang {0} <- {1}: Generationenkorridor {2} bis {3}', f'{owner}', f'{parent}', f'{source_center!r}', f'{junction!r}')
-                        )
-                        source_leg = (source_center, junction)
-                    parent_paths[parent] = source_leg
-                    reserved_segments.extend((owner, first, second)
-                                             for first, second in zip(source_leg, source_leg[1:]))
-            for parent in parents:
-                joined = _snap_orthogonal(
-                    tuple(parent_paths[parent]) + tuple(child_leg[1:])
-                )
-                for edge in edges:
-                    if edge.source_xref == parent and edge.target_xref == child:
-                        routes_by_edge[edge.edge_id] = joined
-            reserved_segments.extend((owner, first, second)
-                                     for first, second in zip(child_leg, child_leg[1:]))
+        reserved_segments.extend(
+            (owner, first, second)
+            for path in (*parent_paths.values(), *child_paths.values())
+            for first, second in _route_segments(path)
+        )
 
     routing_durations.append(time.perf_counter() - routing_started)
     report('Routen und Familienknoten werden zusammengeführt…')
     for hub, family_id, parents, children in family_meta:
         pair = tuple(parents) if len(parents) == 2 else None
-        point = couple_anchors.get(pair) if pair else hub_points.get(hub)
+        point = couple_anchors.get(pair) if pair in couple_ids else hub_points.get(hub)
         if point is None:
             continue
         junctions.append(LayoutFamilyJunction(

@@ -1,6 +1,9 @@
 import pytest
 
-from genealogy.layout_engine_family_grid import _route_single_parent_child, _valid_family_path
+from genealogy.layout_engine_family_grid import (
+    _merge_parent_paths, _route_family_without_partner, _route_single_parent_child,
+    _valid_family_path,
+)
 from genealogy.layout_model import LayoutOptions, LayoutPoint, LayoutRect
 from genealogy.layout_model import LayoutInput, LayoutNode, LayoutEdge
 from genealogy.layout_engine import layout_graph
@@ -8,7 +11,7 @@ from genealogy.route_rendering import visible_route_segments, visible_connection
 
 
 @pytest.mark.parametrize("fast", [False, True])
-def test_unbranched_example_route_needs_only_one_horizontal_offset(fast):
+def test_reported_dreyer_route_needs_only_one_horizontal_offset(fast):
     rects = {
         "father": LayoutRect(1729.5, 935.97, 129, 52),
         "child": LayoutRect(1698, 1142.48, 318, 36),
@@ -47,11 +50,56 @@ def test_simplifying_a_route_still_avoids_boxes_and_reserved_verticals():
     assert path[0].y <= hub.y <= path[1].y
 
 
+@pytest.mark.parametrize('fast', [False, True])
+def test_family_without_partner_edge_moves_hub_off_foreign_family_line(fast):
+    rects = {
+        'mother': LayoutRect(0, 0, 100, 52),
+        'father': LayoutRect(400, 0, 100, 52),
+        'child': LayoutRect(200, 300, 100, 52),
+    }
+    reserved = (('foreign', LayoutPoint(100, 176.5), LayoutPoint(400, 176.5)),)
+    options = LayoutOptions(parallel_line_spacing=24.0)
+    preferred = LayoutPoint(250, 176.2)
+    hub, parents, children = _route_family_without_partner(
+        ('mother', 'father'), ('child',), preferred, rects, reserved, options, 'family', fast,
+    )
+    assert hub != preferred
+    assert all(path[-1] == hub for path in parents.values())
+    assert children['child'][0] == hub
+    for xref, path in (*parents.items(), *children.items()):
+        assert _valid_family_path(path, rects, {xref}, options.vertical_object_clearance,
+                                  reserved, options.parallel_line_spacing, 'family')
+
+
+def test_two_parents_without_partner_edge_have_one_shared_family_junction():
+    nodes = tuple(LayoutNode(xref, xref) for xref in ('mother', 'father', 'child'))
+    edges = tuple(LayoutEdge(parent, parent, 'child', 'biological_parent_child', '@F1@')
+                  for parent in ('mother', 'father'))
+    geometry = layout_graph(LayoutInput(nodes, edges))
+    junction, = geometry.family_junctions
+    assert junction.family_xref == '@F1@'
+    assert junction.parent_xrefs == ('father', 'mother')
+    assert junction.child_xrefs == ('child',)
+    first, second = (route.points for route in geometry.routes)
+    assert first[first.index(junction.point):] == second[second.index(junction.point):]
+
+
+def test_parent_paths_that_meet_early_do_not_form_a_loop():
+    hub = LayoutPoint(200, 200)
+    first = (LayoutPoint(0, 0), LayoutPoint(0, 100), LayoutPoint(200, 100), hub)
+    second = (LayoutPoint(100, 0), LayoutPoint(100, 150), LayoutPoint(200, 150), hub)
+    junction, first_arm, second_arm, trunk = _merge_parent_paths(first, second)
+    assert junction == LayoutPoint(100, 100)
+    assert first_arm == first[:2] + (junction,)
+    assert second_arm == (second[0], junction)
+    assert trunk == first[2:]
+
+
 @pytest.mark.parametrize("engine", ["family_grid", "family_grid_fast"])
 def test_unbranched_family_hub_lies_on_the_completed_route(engine):
     layout = LayoutInput(
-        (LayoutNode("father", "Example Parent\n1940"),
-         LayoutNode("child", "Example Child With A Longer Name")),
+        (LayoutNode("father", "Heinrich Dreyer\n1928"),
+         LayoutNode("child", "Friedrich Wilhelm Dreier gnt. Frielinghaus")),
         (LayoutEdge("parent", "father", "child", "biological_parent_child", "F", "father"),),
         LayoutOptions(engine=engine))
     result = layout_graph(layout)

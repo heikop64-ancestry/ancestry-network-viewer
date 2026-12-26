@@ -582,6 +582,8 @@
   "Vergleichsperson:": "Comparison person:",
   "Alle zeigt die Wege sämtlicher Startpersonen. Ein Name zeigt nur die Wege der markierten Person und dieser Vergleichsperson. MRCA aller Startpersonen wird trotzdem aus allen Startpersonen ermittelt.": "All displays paths for every starting person. A name displays only paths for the highlighted and comparison person. MRCA of all starting people is still calculated using everyone.",
   "Ziehen, um die Breite von Suche und Beziehungsansicht zu ändern.": "Drag to change the width of the search and relationship areas.",
+  "Ziehen, um die Höhe von Suche und Beziehungsansicht zu ändern.": "Drag to change the height of the search and relationship areas.",
+  "Familienknoten {0}: kein freier Kanal für Eltern- und Kinderanschlüsse nahe {1}": "Family junction {0}: no clear channel for parent and child branches near {1}",
   "Mehrfache Verwandtschaft: {0} unabhängige gemeinsame Vorfahrengruppen.": "Multiple relationships: {0} independent common ancestor groups.",
   "Ermittelt für {0} Startpersonen · angezeigte Wege: {1}": "Calculated for {0} starting people · displayed paths: {1}",
   "Keine gemeinsamen Vorfahren aller Startpersonen auf der ausgewählten Ebene.": "No ancestors common to all starting people at the selected level.",

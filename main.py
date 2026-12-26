@@ -2303,7 +2303,11 @@ class _SearchPanel(QGroupBox):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         self.content = QWidget()
-        layout.addWidget(self.content)
+        self.content_scroll = QScrollArea()
+        self.content_scroll.setWidgetResizable(True)
+        self.content_scroll.setFrameShape(QScrollArea.NoFrame)
+        self.content_scroll.setWidget(self.content)
+        layout.addWidget(self.content_scroll)
         self.collapse_button = QToolButton(self)
         self.collapse_button.setCheckable(True)
         self.collapse_button.setAutoRaise(False)
@@ -3009,14 +3013,8 @@ class MainWindow(QMainWindow):
         left.addWidget(person_group)
         left.setStretchFactor(0, 1)
         left.setSizes([500, 220])
-        # Keep the splitters and controls accessible on short screens or at
-        # larger font scaling without propagating their combined minimum size
-        # into the native maximized window geometry.
-        self.relationship_scroll = QScrollArea()
-        self.relationship_scroll.setWidgetResizable(True)
-        self.relationship_scroll.setFrameShape(QScrollArea.NoFrame)
-        self.relationship_scroll.setWidget(left)
-        splitter.addWidget(self.relationship_scroll)
+        left.handle(1).setToolTip(tr('Ziehen, um die Höhe von Suche und Beziehungsansicht zu ändern.'))
+        splitter.addWidget(left)
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
@@ -3327,7 +3325,7 @@ class MainWindow(QMainWindow):
             self.search_panel.maximize_button.setChecked(False)
         if collapsed:
             self._expanded_search_sizes = splitter.sizes()
-        self.search_panel.content.setVisible(not collapsed)
+        self.search_panel.content_scroll.setVisible(not collapsed)
         self.search_panel.retranslate_toggle()
         if collapsed:
             height = self.search_panel.collapsed_height()
@@ -3336,20 +3334,7 @@ class MainWindow(QMainWindow):
         else:
             self.search_panel.setMaximumHeight(16777215)
             self.search_panel.layout().activate()
-            sizes = list(getattr(self, '_expanded_search_sizes', [500, 220]))
-            splitter.setSizes(sizes)
-            def restore_search_height():
-                if (not self.search_panel.collapse_button.isChecked()
-                        and not self.search_panel.maximize_button.isChecked()
-                        and not self.relationship_group.maximize_button.isChecked()):
-                    # The scroll area's viewport may still have the collapsed
-                    # pane's height. Restore the splitter's content minimum
-                    # before applying the saved division.
-                    splitter.resize(splitter.width(), max(
-                        self.relationship_scroll.viewport().height(),
-                        splitter.minimumSizeHint().height()))
-                    splitter.setSizes(sizes)
-            QTimer.singleShot(0, restore_search_height)
+            splitter.setSizes(getattr(self, '_expanded_search_sizes', [500, 220]))
         self.search_panel.updateGeometry()
 
     def _maximize_search_panel(self, maximized):
@@ -3375,13 +3360,7 @@ class MainWindow(QMainWindow):
             self.search_panel.hide()
         else:
             self.search_panel.show()
-            sizes = list(getattr(self, '_normal_relationship_sizes', [500, 220]))
-            splitter.setSizes(sizes)
-            # The outer scroll area first restores the splitter's full height.
-            # Apply the saved division again after that layout pass.
-            QTimer.singleShot(0, lambda: splitter.setSizes(sizes)
-                              if not self.relationship_group.maximize_button.isChecked()
-                              and not self.search_panel.maximize_button.isChecked() else None)
+            splitter.setSizes(getattr(self, '_normal_relationship_sizes', [500, 220]))
         self.relationship_group.retranslate_toggle()
 
     def _notes_filter_changed(self, checked):

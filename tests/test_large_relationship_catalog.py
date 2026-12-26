@@ -1,5 +1,6 @@
 import random,sys
 import pytest
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtTest import QTest
 from ancestry_task import AncestryTask
@@ -93,7 +94,21 @@ def test_window_fits_short_screen_and_long_source_labels(window,point_size):
         w.relationship_tabs.setCurrentIndex(tab);QTest.qWait(20)
         assert w.minimumHeight()<=720 and w.height()<=720
         assert w.minimumWidth()<=1280
-    assert w.relationship_scroll.widget() is w.search_relationship_splitter
+    splitter = w.search_relationship_splitter
+    minimum, maximum = splitter.getRange(1)
+    assert maximum - minimum > 100
+    handle = splitter.handle(1)
+    for target, narrowed_panel in (
+        (minimum + 25, w.search_panel),
+        (maximum - 25, w.relationship_group),
+    ):
+        pos = handle.rect().center()
+        QTest.mousePress(handle, Qt.LeftButton, pos=pos)
+        QTest.mouseMove(handle, pos + QPoint(0, target - handle.y()))
+        QTest.mouseRelease(handle, Qt.LeftButton, pos=handle.rect().center())
+        QTest.qWait(20)
+        assert abs(handle.y() - target) < 5
+        assert narrowed_panel.content_scroll.verticalScrollBar().maximum() > 0
 
 
 def test_background_reduced_full_guard_and_recovery(window):

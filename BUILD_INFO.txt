@@ -20,3 +20,4 @@ Update 2026.12.20.12: spouse column, generation range, list view, spreadsheet cl
 Update 2026.12.20.13: interactive relative results, search context header, Linux setup and Ubuntu desktop CI.
 Update 2026.12.20.14: one-step system and Python setup on Ubuntu and Debian.
 Update 2026.12.20.15: start-person paths with optional partner bridges and route limits, marriage-loop adoption, couple DNA relatedness, sibling options and search-table improvements.
+Update 2026.12.20.16: route family junctions with all parent and child branches; resize the search and relationship panes independently.

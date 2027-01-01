@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const [site, driver, executablePath] = process.argv.slice(2);
+const { chromium } = driver ? await import(pathToFileURL(resolve(driver))) : await import("playwright");
+const root = resolve(site);
+const mime = {
+    ".html": "text/html", ".wasm": "application/wasm", ".js": "text/javascript",
+    ".mjs": "text/javascript", ".json": "application/json", ".css": "text/css",
+    ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml",
+};
+const server = createServer(async (request, response) => {
+    let path = new URL(request.url, "http://localhost").pathname;
+    if (path === "/mobile/") path = "/mobile/index.html";
+    const file = resolve(root, path.slice("/mobile/".length));
+    try {
+        if (!path.startsWith("/mobile/") || !file.startsWith(root + sep)) {
+            response.writeHead(404).end();
+            return;
+        }
+        const content = await readFile(file);
+        response.writeHead(200, {
+            "Content-Type": mime[extname(file)] ?? "application/octet-stream",
+        }).end(content);
+    } catch {
+        response.writeHead(404).end();
+    }
+});
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const url = `http://127.0.0.1:${server.address().port}/mobile/`;
+let browser;
+try {
+    browser = await chromium.launch({ executablePath });
+    const context = await browser.newContext({
+        viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    });
+    const page = await context.newPage();
+    const requests = [];
+    context.on("request", request => requests.push([request.method(), request.url()]));
+    await page.goto(url);
+    await page.getByText("App offline verfügbar").waitFor();
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        if (navigator.serviceWorker.controller) return;
+        await new Promise(resolve => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
+    });
+    await context.setOffline(true);
+    await page.reload();
+    await page.locator("#gedcom").setInputFiles(fileURLToPath(new URL("./synthetic.ged", import.meta.url)));
+    await page.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+
+    async function select(picker, search, person) {
+        const area = page.locator(`#${picker}`);
+        await area.getByRole("searchbox").fill(search);
+        await area.getByRole("button", { name: person }).click();
+    }
+    await select("first", "Gesa", /Gesa Muster/);
+    await select("second", "Irma", /Irma Wald/);
+    await page.getByRole("button", { name: "Verbindung suchen" }).click();
+    await page.locator("#results summary").filter({ hasText: "Halb-Cousine 1. Grades" }).click();
+    await page.locator("#results li.ancestor").getByText("Anton Muster").waitFor();
+
+    await page.getByRole("button", { name: "Verwandtensuche" }).click();
+    await select("reference", "Gesa", /Gesa Muster/);
+    await page.locator("#kind").selectOption("cousin_m");
+    await page.getByRole("checkbox", { name: "Beide anzeigen" }).check();
+    await page.locator("#degree-to").selectOption("2");
+    await page.getByRole("button", { name: "Verwandte suchen" }).click();
+    await page.getByText("2 Treffer", { exact: true }).waitFor();
+    await page.locator("#results summary").filter({ hasText: "Hanno Berg" }).click();
+    await page.locator("#results summary").filter({ hasText: "Cousin 1. Grades · MRCA" }).click();
+    await page.locator("#results li.ancestor").getByText("Berta Muster").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));
+    await page.getByRole("button", { name: "Datei schließen" }).click();
+    assert.equal(await page.locator("#workspace").isVisible(), false);
+    console.log("Mobile browser, offline: GEDCOM import, both lists, exact ancestry and local-only requests passed.");
+} finally {
+    if (browser) await browser.close();
+    server.close();
+}

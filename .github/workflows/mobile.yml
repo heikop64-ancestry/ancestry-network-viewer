@@ -1,0 +1,58 @@
+name: Mobile Web App
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build static app from the shared Python source
+        run: python mobile/build.py --out _site/mobile --revision "$GITHUB_SHA"
+      - name: Compare native Python and Pyodide results
+        run: node mobile/tests/parity.mjs _site/mobile python
+      - name: Test offline use on a mobile viewport
+        run: |
+          npm install --prefix "$RUNNER_TEMP/mobile-test" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/mobile-test/node_modules/.bin/playwright" install --with-deps chromium
+          node mobile/tests/browser.mjs _site/mobile "$RUNNER_TEMP/mobile-test/node_modules/playwright/index.mjs"
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: mobile-pages
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}mobile/
+    steps:
+      - name: Deploy verified static app
+        id: deployment
+        uses: actions/deploy-pages@v4

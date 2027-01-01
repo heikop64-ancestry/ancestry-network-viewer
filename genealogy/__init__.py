@@ -22,8 +22,16 @@ from .layout_model import (
 from .layout_adapter import build_layout_input
 from .layout_engine import layout_graph
 from .svg_renderer import render_svg, write_svg
-from .pdf_renderer import write_pdf
 from .spouses import SpouseResult, calculate_spouses
+
+
+def __getattr__(name):
+    # Import the optional desktop PDF backend only when it is requested.
+    if name == "write_pdf":
+        from .pdf_renderer import write_pdf
+        globals()[name] = write_pdf
+        return write_pdf
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "GenealogyPath", "TraversalResult", "biological_ancestors",

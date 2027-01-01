@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183a38">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Ahnen-Netz</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="top">
+      <h1>Ahnen-Netz</h1>
+      <select id="language" aria-label="Sprache / Language">
+        <option value="de">Deutsch</option>
+        <option value="en">English</option>
+      </select>
+    </div>
+  </header>
+  <main>
+    <section class="file-panel" aria-label="GEDCOM">
+      <div class="actions">
+        <label class="primary file-action">
+          <span data-label="open">GEDCOM öffnen</span>
+          <input id="gedcom" type="file" accept=".ged,.gedcom,text/plain">
+        </label>
+        <button id="clear" type="button" data-label="clear" hidden>Datei schließen</button>
+      </div>
+      <p class="muted" data-label="private">Import und Berechnung bleiben auf deinem Gerät.</p>
+      <p id="file-status" role="status"></p>
+    </section>
+
+    <div id="workspace" hidden>
+      <nav class="tabs" aria-label="Ansicht / View">
+        <button id="pair-tab" type="button" aria-controls="pair" aria-pressed="true" data-label="relationships">Beziehungen</button>
+        <button id="search-tab" type="button" aria-controls="search" aria-pressed="false" data-label="relatives">Verwandtensuche</button>
+      </nav>
+
+      <section id="pair" class="view">
+        <div class="picker" id="first"></div>
+        <div class="picker" id="second"></div>
+        <button id="compare" class="primary" type="button" disabled data-label="compare">Verbindung suchen</button>
+      </section>
+
+      <section id="search" class="view" hidden>
+        <div class="picker" id="reference"></div>
+        <div class="fields">
+          <label><span data-label="kind">Verwandtschaft</span><select id="kind"></select></label>
+          <label class="check"><input id="both" type="checkbox"> <span data-label="both">Beide anzeigen</span></label>
+          <div class="range" id="degrees">
+            <label><span data-label="firstDegree">Von Grad</span><select id="degree-from"></select></label>
+            <label><span data-label="lastDegree">Bis Grad</span><select id="degree-to"></select></label>
+          </div>
+          <div class="range" id="generations">
+            <label><span data-label="firstGeneration">Generationsstufe von</span><select id="generation-from"></select></label>
+            <label><span data-label="lastGeneration">Generationsstufe bis</span><select id="generation-to"></select></label>
+          </div>
+        </div>
+        <button id="find" class="primary" type="button" disabled data-label="find">Verwandte suchen</button>
+      </section>
+
+      <p id="result-status" role="status"></p>
+      <div id="results"></div>
+    </div>
+  </main>
+  <footer>
+    <span id="offline-status" role="status"></span>
+    <span id="version"></span>
+  </footer>
+</body>
+</html>

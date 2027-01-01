@@ -1,0 +1,55 @@
+0 HEAD
+1 GEDC
+2 VERS 5.5.1
+1 CHAR UTF-8
+0 @G1@ INDI
+1 NAME Anton /Muster/
+1 SEX M
+0 @G2@ INDI
+1 NAME Berta /Muster/
+1 SEX F
+0 @G3@ INDI
+1 NAME Carla /Wald/
+1 SEX F
+0 @P1@ INDI
+1 NAME Daniel /Muster/
+1 SEX M
+0 @P2@ INDI
+1 NAME Eva /Muster/
+1 SEX F
+0 @P3@ INDI
+1 NAME Farah /Wald/
+1 SEX F
+0 @A@ INDI
+1 NAME Gesa /Muster/
+1 SEX F
+1 BIRT
+2 DATE 1984
+0 @B@ INDI
+1 NAME Hanno /Berg/
+1 SEX M
+0 @C@ INDI
+1 NAME Irma /Wald/
+1 SEX F
+0 @D@ INDI
+1 NAME Jan /Feld/
+1 SEX M
+0 @F1@ FAM
+1 HUSB @G1@
+1 WIFE @G2@
+1 CHIL @P1@
+1 CHIL @P2@
+0 @F2@ FAM
+1 HUSB @G1@
+1 WIFE @G3@
+1 CHIL @P3@
+0 @F3@ FAM
+1 HUSB @P1@
+1 CHIL @A@
+0 @F4@ FAM
+1 WIFE @P2@
+1 CHIL @B@
+0 @F5@ FAM
+1 WIFE @P3@
+1 CHIL @C@
+0 TRLR

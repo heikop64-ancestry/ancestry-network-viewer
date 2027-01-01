@@ -301,3 +301,7 @@ Knickpunkten und Linienenden. Mit **Gültig auch für Geschwisterlinien** kann
 Parallel line spacing now also applies to bends and endpoints between families.
 Under **Show partners**, **Also apply to sibling branches** extends the
 generation limit to selected sibling branches.
+
+## Mobile Web App
+
+Für Beziehungen und Verwandtensuche auf dem Smartphone gibt es eine Web-App mit lokalem GEDCOM-Import. [Zur mobilen Dokumentation](mobile/README.md).

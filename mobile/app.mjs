@@ -1,0 +1,376 @@
+const $ = id => document.getElementById(id);
+const english = {
+    open: "Open GEDCOM", clear: "Close file", private: "Import and calculations stay on your device.",
+    relationships: "Relationships", relatives: "Find relatives", compare: "Find connections",
+    kind: "Relationship", both: "Include both sexes", firstDegree: "From degree",
+    lastDegree: "To degree", firstGeneration: "From generation offset", lastGeneration: "To generation offset",
+    find: "Find relatives", first: "First person", second: "Second person", reference: "Starting person",
+    placeholder: "Name, birth year or ID", loading: "Opening GEDCOM…", working: "Calculating…",
+    empty: "No matches.", noPaths: "No ancestry paths found.", more: "Show more",
+    offline: "App available offline", ancestors: "Common ancestors", graph: "connections",
+    people: "people", families: "families", hits: "matches",
+};
+const german = {
+    open: "GEDCOM öffnen", clear: "Datei schließen", private: "Import und Berechnung bleiben auf deinem Gerät.",
+    relationships: "Beziehungen", relatives: "Verwandtensuche", compare: "Verbindung suchen",
+    kind: "Verwandtschaft", both: "Beide anzeigen", firstDegree: "Von Grad",
+    lastDegree: "Bis Grad", firstGeneration: "Generationsstufe von", lastGeneration: "Generationsstufe bis",
+    find: "Verwandte suchen", first: "Erste Person", second: "Zweite Person", reference: "Bezugsperson",
+    placeholder: "Name, Geburtsjahr oder ID", loading: "GEDCOM wird geöffnet…", working: "Berechnung läuft…",
+    empty: "Keine Treffer.", noPaths: "Keine Ahnenpfade gefunden.", more: "Weitere anzeigen",
+    offline: "App offline verfügbar", ancestors: "Gemeinsame Vorfahren", graph: "Verbindungen",
+    people: "Personen", families: "Familien", hits: "Treffer",
+};
+
+let language = "de";
+const label = key => (language === "en" ? english : german)[key];
+let worker = null;
+let sequence = 0;
+const pending = new Map();
+let activeView = "pair";
+let session = 0;
+let resultVersion = 0;
+let documentSummary = null;
+let busy = false;
+let offline = false;
+let initialized = false;
+
+function node(tag, text, className) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+}
+
+function startWorker() {
+    const instance = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+    worker = instance;
+    instance.addEventListener("message", ({ data: { id, result, error } }) => {
+        const request = pending.get(id);
+        if (!request) return;
+        pending.delete(id);
+        if (error) request.reject(new Error(error));
+        else request.resolve(result);
+    });
+    instance.addEventListener("error", event => {
+        if (instance !== worker) return;
+        const error = new Error(event.message || "Python worker could not start.");
+        for (const request of pending.values()) request.reject(error);
+        pending.clear();
+        worker.terminate();
+        worker = null;
+    });
+}
+
+function call(operation, payload = {}, transfer = []) {
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        worker.postMessage({ id, operation, payload: { ...payload, language } }, transfer);
+    });
+}
+
+function personText(person) {
+    const years = [person.birth ? `* ${person.birth}` : "", person.death ? `† ${person.death}` : ""]
+        .filter(Boolean).join(" · ");
+    return years ? `${person.name} · ${years}` : person.name;
+}
+
+function makePicker(id) {
+    const element = $(id);
+    const field = node("input");
+    field.type = "search";
+    field.autocomplete = "off";
+    const title = node("span");
+    const fieldLabel = node("label");
+    const selected = node("p", "", "selected");
+    const matches = node("ul", "", "matches");
+    const picker = { person: null, title, field, selected, matches, reset };
+    fieldLabel.append(title, field);
+    element.append(fieldLabel, selected, matches);
+    let timer;
+    let revision = 0;
+
+    function reset() {
+        clearTimeout(timer);
+        revision++;
+        picker.person = null;
+        field.value = "";
+        selected.textContent = "";
+        matches.replaceChildren();
+    }
+
+    field.addEventListener("input", () => {
+        clearTimeout(timer);
+        const token = ++revision;
+        const value = field.value.trim();
+        picker.person = null;
+        selected.textContent = "";
+        matches.replaceChildren();
+        clearResults();
+        updateButtons();
+        if (!value) return;
+        timer = setTimeout(async () => {
+            try {
+                if (token !== revision || !worker) return;
+                const list = await call("people", { query: value });
+                if (token !== revision) return;
+                if (!list.length) matches.append(node("li", label("empty")));
+                for (const person of list) {
+                    const row = node("li");
+                    const choice = node("button", personText(person));
+                    choice.type = "button";
+                    choice.addEventListener("click", () => {
+                        picker.person = person;
+                        field.value = person.name;
+                        selected.textContent = personText(person);
+                        matches.replaceChildren();
+                        clearResults();
+                        updateButtons();
+                        (id === "first" ? pickers.second.field : id === "second" ? $("compare") : $("kind")).focus();
+                    });
+                    row.append(choice);
+                    matches.append(row);
+                }
+            } catch (error) {
+                if (token === revision) $("result-status").textContent = error.message;
+            }
+        }, 160);
+    });
+    return picker;
+}
+
+const pickers = Object.fromEntries(["first", "second", "reference"].map(id => [id, makePicker(id)]));
+
+function updateButtons() {
+    const { first, second, reference } = pickers;
+    $("compare").disabled = busy || !first.person || !second.person || first.person.id === second.person.id;
+    $("find").disabled = busy || !reference.person || !$("kind").value;
+}
+
+function clearResults() {
+    resultVersion++;
+    $("results").replaceChildren();
+    $("result-status").textContent = "";
+}
+
+function selectView(next) {
+    activeView = next;
+    for (const [view, toggle] of [["pair", "pair-tab"], ["search", "search-tab"]]) {
+        $(view).hidden = activeView !== view;
+        $(toggle).setAttribute("aria-pressed", String(activeView === view));
+    }
+    clearResults();
+}
+
+function resetSession() {
+    session++;
+    if (worker) worker.terminate();
+    worker = null;
+    for (const request of pending.values()) request.reject(new Error("Session closed"));
+    pending.clear();
+    for (const picker of Object.values(pickers)) picker.reset();
+    documentSummary = null;
+    busy = false;
+    initialized = false;
+    $("gedcom").value = "";
+    $("workspace").hidden = true;
+    $("clear").hidden = true;
+    $("file-status").textContent = "";
+    clearResults();
+}
+
+function showImportSummary() {
+    if (!documentSummary) return;
+    const { people, families, version } = documentSummary;
+    $("file-status").textContent = [
+        `${people} ${label("people")}`, `${families} ${label("families")}`, version ? `GEDCOM ${version}` : "",
+    ].filter(Boolean).join(" · ");
+}
+
+function updateRanges() {
+    const kind = $("kind").value;
+    const cousin = kind.startsWith("cousin_");
+    $("degrees").hidden = !cousin && !["uncle", "aunt", "niece", "nephew"].includes(kind);
+    $("generations").hidden = cousin;
+}
+
+function setOptions(id, options, initial) {
+    const select = $(id);
+    const current = select.value;
+    select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+    if (options.some(([value]) => String(value) === current)) select.value = current;
+    else select.value = initial;
+}
+
+const direct = new Set(["grandfather", "grandmother", "father", "mother", "son", "daughter"]);
+
+async function loadOptions() {
+    const current = session;
+    const requestedLanguage = language;
+    const config = await call("settings");
+    if (current !== session || requestedLanguage !== language) return;
+    setOptions("kind", config.relations, "cousin_m");
+    for (const [range, minimum, maximum] of [
+        ["degree", 1, config.maxDegree], ["generation", 0, config.maxGeneration],
+    ]) {
+        const options = Array.from({ length: maximum - minimum + 1 }, (_, index) => {
+            const value = minimum + index;
+            return [value, range === "generation" && value > 0 ? `+${value}` : String(value)];
+        });
+        for (const end of ["from", "to"]) setOptions(`${range}-${end}`, options, minimum);
+    }
+    updateRanges();
+}
+
+function connectionDetails(path) {
+    const details = node("details");
+    details.append(node("summary", path.label ? `${path.term} · ${path.label}` : path.term));
+    const list = node("ol", "", "path");
+    for (const person of path.left) list.append(node("li", personText(person)));
+    for (const person of path.ancestors) {
+        list.append(node("li", personText(person), "ancestor"));
+    }
+    for (const person of path.right) list.append(node("li", personText(person)));
+    details.append(list);
+    return details;
+}
+
+function renderPages(items, render) {
+    const container = $("results");
+    const more = node("button", label("more"), "more");
+    let offset = 0;
+    const append = () => {
+        more.remove();
+        for (const item of items.slice(offset, offset + 30)) container.append(render(item));
+        offset += 30;
+        if (offset < items.length) container.append(more);
+    };
+    more.addEventListener("click", append);
+    append();
+}
+
+async function calculate(operation, payload, render) {
+    clearResults();
+    const current = session;
+    const version = resultVersion;
+    busy = true;
+    updateButtons();
+    $("result-status").textContent = label("working");
+    try {
+        const result = await call(operation, payload);
+        if (current === session && version === resultVersion) render(result);
+    } catch (error) {
+        if (current === session && version === resultVersion) $("result-status").textContent = error.message;
+    } finally {
+        if (current === session) {
+            busy = false;
+            updateButtons();
+        }
+    }
+}
+
+$("gedcom").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    resetSession();
+    const current = session;
+    $("clear").hidden = false;
+    $("file-status").textContent = label("loading");
+    try {
+        const bytes = await file.arrayBuffer();
+        if (current !== session) return;
+        startWorker();
+        const summary = await call("load", { bytes }, [bytes]);
+        if (current !== session) return;
+        documentSummary = summary;
+        initialized = true;
+        await loadOptions();
+        if (current !== session) return;
+        showImportSummary();
+        $("workspace").hidden = false;
+        selectView("pair");
+        updateButtons();
+    } catch (error) {
+        if (current === session) {
+            resetSession();
+            $("file-status").textContent = error.message;
+        }
+    }
+});
+
+$("clear").addEventListener("click", resetSession);
+$("pair-tab").addEventListener("click", () => selectView("pair"));
+$("search-tab").addEventListener("click", () => selectView("search"));
+$("kind").addEventListener("change", updateRanges);
+for (const range of ["degree", "generation"]) {
+    for (const [left, right, bound] of [["from", "to", "max"], ["to", "from", "min"]]) {
+        $(`${range}-${left}`).addEventListener("change", event => {
+            const other = $(`${range}-${right}`);
+            other.value = Math[bound](Number(other.value), Number(event.target.value));
+        });
+    }
+}
+
+$("compare").addEventListener("click", () => {
+    calculate("relationships", { first: pickers.first.person.id, second: pickers.second.person.id },
+        ({ summary, paths }) => {
+            $("result-status").textContent = paths.length ? `${summary} · ${paths.length} ${label("graph")}` : summary;
+            renderPages(paths, connectionDetails);
+        });
+});
+
+$("find").addEventListener("click", () => {
+    const kind = $("kind").value;
+    const value = id => Number($(id).value);
+    const options = {
+        kind, both: $("both").checked,
+        first_degree: direct.has(kind) ? 1 : value("degree-from"),
+        last_degree: direct.has(kind) ? 1 : value("degree-to"),
+        generation: kind.startsWith("cousin_") ? 0 : value("generation-from"),
+        last_generation: kind.startsWith("cousin_") ? 0 : value("generation-to"),
+    };
+    calculate("relatives", { start: pickers.reference.person.id, options }, groups => {
+        $("result-status").textContent = groups.length ? `${groups.length} ${label("hits")}` : label("empty");
+        renderPages(groups, ({ person, paths }) => {
+            const details = node("details");
+            const terms = [...new Set(paths.map(path => path.term))].join(", ");
+            details.append(node("summary", `${personText(person)} · ${terms}`), ...paths.map(connectionDetails));
+            return details;
+        });
+    });
+});
+
+function translate() {
+    document.documentElement.lang = language;
+    for (const element of document.querySelectorAll("[data-label]")) {
+        element.textContent = label(element.dataset.label);
+    }
+    for (const [key, picker] of Object.entries(pickers)) {
+        picker.title.textContent = label(key);
+        picker.field.placeholder = label("placeholder");
+    }
+    if (offline) $("offline-status").textContent = label("offline");
+    showImportSummary();
+}
+$("language").addEventListener("change", async event => {
+    language = event.target.value;
+    translate();
+    clearResults();
+    if (!initialized) return;
+    try {
+        await loadOptions();
+    } catch (error) {
+        if (initialized) $("result-status").textContent = error.message;
+    }
+});
+translate();
+fetch("version.json").then(response => response.json()).then(({ revision }) => {
+    $("version").textContent = `Build ${revision.slice(0, 12)}`;
+}).catch(() => {});
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").then(() => navigator.serviceWorker.ready).then(() => {
+        offline = true;
+        $("offline-status").textContent = label("offline");
+    }).catch(() => {});
+}

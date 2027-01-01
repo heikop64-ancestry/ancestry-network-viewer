@@ -64,6 +64,31 @@ def test_full_ancestry_intersection_precedes_nearest_selection():
     assert index.nearest_all(('a', 'b', 'unrelated')) == ()
 
 
+@pytest.mark.parametrize('view', ['text', 'table'])
+def test_show_comparison_partners_in_relationships(window, view):
+    doc = global_document()
+    doc.people['b'].name = 'Vergleich B'
+    doc.people['e'].name = 'Partnerin E'
+    doc.people['e'].sex = 'F'
+    doc.people['unrelated'].name = 'Partner C'
+    doc.families['b-partnership'] = Family('b-partnership', husband_xref='b', wife_xref='e')
+    doc.families['c-partnership'] = Family('c-partnership', husband_xref='c', wife_xref='unrelated')
+    window._apply_document(doc, None, ['a', 'b', 'c'])
+    window.kinship_result_view.setCurrentIndex(window.kinship_result_view.findData(view))
+    assert 'Partnerin E' not in window.start_person_info.toPlainText()
+    window.kinship_show_partners.setChecked(True)
+    text = window.start_person_info.toPlainText()
+    assert 'Ehepartner von Vergleich B' in text
+    assert 'Partnerin E' in text and 'Schwester' in text
+    assert 'Partner C' in text
+    window.show_kinship_path.setChecked(True)
+    window.kinship_compare_combo.setCurrentIndex(window.kinship_compare_combo.findData('b'))
+    text = window.start_person_info.toPlainText()
+    assert 'Partnerin E' in text and 'Partner C' not in text
+    window.kinship_show_partners.setChecked(False)
+    assert 'Partnerin E' not in window.start_person_info.toPlainText()
+
+
 def test_independent_groups_do_not_count_every_older_ancestor():
     index = KinshipIndex(relatives_document())
     assert index.independent_ancestor_groups(('a', 'b')) == (('P1', 'P2'), ('Q1', 'Q2'))

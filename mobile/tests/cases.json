@@ -5,5 +5,6 @@
   ["relationships", {"first": "@A@", "second": "@D@"}],
   ["relatives", {"start": "@A@", "options": {"kind": "cousin_m", "both": true, "first_degree": 1, "last_degree": 2}}],
   ["relatives", {"start": "@A@", "options": {"kind": "father", "both": true, "generation": 0, "last_generation": 1}}],
+  ["relationships", {"first": "@A@", "second": "@B@", "show_partners": true}],
   ["relationships", {"first": "@A@", "second": "@C@", "language": "en"}]
 ]

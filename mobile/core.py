@@ -8,7 +8,8 @@ from gedcom.importer import import_gedcom
 from genealogy.exclusions import excluded_person_xrefs
 from genealogy.kinship import KinshipIndex, select_connection_catalog
 from genealogy.relative_search import (
-    MAX_DEGREE, MAX_GENERATION, RELATIONS, RelativeSearchSettings, search_relatives,
+    MAX_DEGREE, MAX_GENERATION, RELATIONS, RelativeSearchSettings,
+    describe_relative_partner, search_relative_partners, search_relatives,
 )
 from i18n import set_language, tr
 from search_filters import name_parts
@@ -64,16 +65,31 @@ class Session:
             "right": [people[pid] for pid in right],
         }
 
-    def relationships(self, first, second):
+    def relationships(self, first, second, show_partners=False):
         if first not in self.directory or second not in self.directory or first == second:
             raise ValueError(tr("Bitte zwei verschiedene Personen auswählen."))
         entries = select_connection_catalog(
             self.index.connection_catalog((first, second), representatives_only=True))
         sex = self.document.people[second].sex
-        return {
+        answer = {
             "summary": self.index.describe(first, second, sex, connection=entries[0] if entries else None),
             "paths": [self._connection(first, second, entry) for entry in entries],
         }
+        if show_partners:
+            partners = search_relative_partners(
+                self.document, first, (second,), index=self.index, calculate_couple_dna=False,
+            )[second]
+            answer["partners"] = [
+                {
+                    "person": self.directory[partner.person_xref],
+                    "term": describe_relative_partner(
+                        self.index, first, partner, self.document.people[partner.person_xref].sex),
+                    "path": self._connection(first, partner.person_xref, partner.connection)
+                            if partner.connection else None,
+                }
+                for partner in partners
+            ]
+        return answer
 
     def relatives(self, start, options):
         if start not in self.directory:

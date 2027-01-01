@@ -52,4 +52,10 @@
 0 @F5@ FAM
 1 WIFE @P3@
 1 CHIL @C@
+0 @F6@ FAM
+1 HUSB @B@
+1 WIFE @C@
+0 @F7@ FAM
+1 HUSB @B@
+1 WIFE @D@
 0 TRLR

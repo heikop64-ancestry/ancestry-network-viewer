@@ -15,6 +15,7 @@ const english = {
     storageError: "The browser could not store this GEDCOM for the next start.",
     install: "Install app",
     installHelp: "iPhone: In Safari, tap Share → Add to Home Screen. Android or desktop: Open the browser menu and look for Install app or Add to Home screen.",
+    showPartners: "Show spouses or partners", partners: "Spouses or partners",
 };
 const german = {
     open: "GEDCOM öffnen", clear: "Datei schließen", private: "Import und Berechnung bleiben auf deinem Gerät.",
@@ -30,6 +31,7 @@ const german = {
     storageError: "Der Browser konnte dieses GEDCOM nicht für den nächsten Start speichern.",
     install: "App installieren",
     installHelp: "iPhone: In Safari auf Teilen → Zu Home-Bildschirm hinzufügen tippen. Android oder PC: Im Browser-Menü App installieren oder Zum Startbildschirm hinzufügen wählen.",
+    showPartners: "Ehepartner anzeigen", partners: "Ehepartner",
 };
 
 let language = "de";
@@ -157,6 +159,7 @@ function updateButtons() {
     const { first, second, reference } = pickers;
     $("compare").disabled = busy || !first.person || !second.person || first.person.id === second.person.id;
     $("find").disabled = busy || !reference.person || !$("kind").value;
+    $("show-partners").disabled = busy;
 }
 
 function clearResults() {
@@ -252,8 +255,7 @@ function connectionDetails(path) {
     return details;
 }
 
-function renderPages(items, render) {
-    const container = $("results");
+function renderPages(items, render, container = $("results")) {
     const more = node("button", label("more"), "more");
     let offset = 0;
     const append = () => {
@@ -342,12 +344,37 @@ for (const range of ["degree", "generation"]) {
     }
 }
 
-$("compare").addEventListener("click", () => {
-    calculate("relationships", { first: pickers.first.person.id, second: pickers.second.person.id },
-        ({ summary, paths }) => {
+function comparePeople() {
+    calculate("relationships", {
+        first: pickers.first.person.id,
+        second: pickers.second.person.id,
+        show_partners: $("show-partners").checked,
+    }, ({ summary, paths, partners }) => {
             $("result-status").textContent = paths.length ? `${summary} · ${paths.length} ${label("graph")}` : summary;
-            renderPages(paths, connectionDetails);
+            const connections = node("div");
+            $("results").append(connections);
+            renderPages(paths, connectionDetails, connections);
+            if (partners?.length) {
+                const panel = node("section");
+                const title = node("h2", label("partners"));
+                title.id = "relationship-partners";
+                panel.setAttribute("aria-labelledby", title.id);
+                panel.append(title);
+                $("results").append(panel);
+                renderPages(partners, ({ person, term, path }) => {
+                    if (path) {
+                        const details = connectionDetails(path);
+                        details.querySelector("summary").textContent = `${personText(person)} · ${term}`;
+                        return details;
+                    }
+                    return node("p", `${personText(person)} · ${term}`);
+                }, panel);
+            }
         });
+}
+$("compare").addEventListener("click", comparePeople);
+$("show-partners").addEventListener("change", () => {
+    if (!$("compare").disabled && $("result-status").textContent) comparePeople();
 });
 
 $("find").addEventListener("click", () => {

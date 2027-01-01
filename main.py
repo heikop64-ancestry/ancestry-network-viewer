@@ -32,6 +32,7 @@ from genealogy.start_connections import calculate_start_connections
 from genealogy.mrca import (MRCASettings, MRCAPathSelection, MRCA_GENERATIONS,
                             calculate_mrca_for_starts, calculate_selected_mrca)
 from genealogy.kinship import KinshipIndex, select_connection_catalog
+from genealogy.relative_search import describe_relative_partner, search_relative_partners
 from genealogy.analysis_graph import build_connection_layout
 from genealogy.layout_adapter import build_layout_input, _birth_year_for_layout, _year
 from layout_process import LayoutCalculationDialog
@@ -3037,6 +3038,10 @@ class MainWindow(QMainWindow):
         self.kinship_result_view.currentIndexChanged.connect(self._render_start_person_info)
         result_controls = QHBoxLayout()
         result_controls.addWidget(self.kinship_result_view)
+        self.kinship_show_partners = QCheckBox(tr('Ehepartner anzeigen'))
+        self.kinship_show_partners.setToolTip(tr('Zeigt die eingetragenen Partner der Vergleichspersonen und ihre biologische Verwandtschaft zur markierten Startperson.'))
+        self.kinship_show_partners.toggled.connect(self._render_start_person_info)
+        result_controls.addWidget(self.kinship_show_partners)
         result_controls.addStretch(1)
         result_controls.addWidget(self.copy_relationships_button)
         person_form.addLayout(result_controls)
@@ -4022,6 +4027,28 @@ class MainWindow(QMainWindow):
         self.start_person_info.show_info(content)
         self._kinship_inbreeding.request(self.doc, self._kinship_inbreeding_people)
 
+    def _kinship_partners_html(self, marked, compared):
+        if not self.kinship_show_partners.isChecked() or not compared:
+            return ''
+        partners = search_relative_partners(
+            self.doc, marked, compared, index=self._kinship_index, calculate_couple_dna=False,
+        )
+        sections = []
+        for other, people in partners.items():
+            if not people:
+                continue
+            name = self.doc.people[other].name.replace('/', '').strip() or other
+            sections.append('<p><b>' + html.escape(tr('Ehepartner von {0}', name)) + '</b></p>')
+            sections.append(self._kinship_lines_html([
+                _RelationshipInfoLine(
+                    self._kinship_person_label(partner.person_xref),
+                    describe_relative_partner(self._kinship_index, marked, partner,
+                                              self.doc.people[partner.person_xref].sex),
+                )
+                for partner in people
+            ], person_heading=tr('Ehepartner')))
+        return ''.join(sections)
+
     def _render_start_person_info(self):
         self._kinship_graph_links.clear()
         self._kinship_overview_links.clear()
@@ -4056,12 +4083,14 @@ class MainWindow(QMainWindow):
             sections.append(tr('<p><b>Beziehungen zur markierten Person</b></p>'))
             comparison = self.kinship_compare_combo.currentData() if self.show_kinship_path.isChecked() else None
             show_all_common = self.show_kinship_path.isChecked() and self.kinship_all_checkbox.isChecked()
+            compared = []
             for other_row, other in enumerate(self.selected_ids):
                 if other not in active or other == xref or comparison is not None and other != comparison:
                     continue
                 lines = []
                 relative = self.doc.people.get(other)
                 if relative:
+                    compared.append(other)
                     name = relative.name.replace("/", "").strip() or other
                     nearest = self._kinship_index.nearest(xref, other)
                     relation = self._kinship_index.describe(xref, other, relative.sex, nearest)
@@ -4121,6 +4150,7 @@ class MainWindow(QMainWindow):
             if show_all_common:
                 visible = active if comparison is None else [p for p in active if p in (xref, comparison)]
                 sections.append(self._all_common_connections_html(active, visible))
+            sections.append(self._kinship_partners_html(xref, compared))
         self._show_kinship_info("".join(sections))
 
     def _kinship_overview_html(self, marked):
@@ -4186,9 +4216,10 @@ class MainWindow(QMainWindow):
                 list_rows))
         if not row_count:
             sections.append('<p>' + html.escape(tr('Keine Verbindung')) + '</p>')
+        sections.append(self._kinship_partners_html(marked, [other for other, _ in groups]))
         return ''.join(sections)
 
-    def _kinship_lines_html(self, lines):
+    def _kinship_lines_html(self, lines, *, person_heading=None):
         def relation_html(line, include_name=True):
             caption = html.escape(line.caption) + ': ' if line.caption else ''
             name = html.escape(line.name) + ' → ' if include_name else ''
@@ -4221,7 +4252,7 @@ class MainWindow(QMainWindow):
                          for section in group)))
                 elif kind is _RelationshipInfoLine:
                     parts.append(self._kinship_list_table(
-                        (tr('Vergleichsperson:').rstrip(':'), tr('Verwandtschaft')),
+                        (person_heading or tr('Vergleichsperson:').rstrip(':'), tr('Verwandtschaft')),
                         ((html.escape(line.name), relation_html(line, include_name=False))
                          for line in group)))
                 else:

@@ -7,6 +7,7 @@ angezeigt wird, lassen sich beide Ansichten auch ohne Internet öffnen und benut
 
 1. Öffne **GEDCOM öffnen** und wähle eine lokale GEDCOM-Datei.
 2. Wähle im Reiter **Beziehungen** zwei Personen. Tippe auf einen Verbindungsweg, um die beteiligten Personen zu sehen.
+   **Ehepartner anzeigen** ergänzt die eingetragenen Partner der zweiten Person und ihre Verwandtschaft zur ersten Person.
 3. Für **Verwandtensuche** wähle eine Bezugsperson, die Verwandtschaftsart und den passenden Bereich.
 
 Die App speichert die zuletzt erfolgreich geöffnete GEDCOM-Datei lokal im Browser (IndexedDB)

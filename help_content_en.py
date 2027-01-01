@@ -110,6 +110,8 @@ grouped, and identical connections are shown only once.</p>
 <p>Older levels show only connections not already encountered at a younger level,
 including in the combined level view. Navigation moves directly to the next new
 connection and stops when no further connection is available.</p>
+<p><b>Show spouses</b> adds recorded spouses or partners of the comparison people and
+their biological relationship to the highlighted starting person.</p>
 <p>The controls use two columns. <b>Comparison person</b> offers all other starting people or
 one person to keep the detailed list short. Without Show connection, the compact relationship
 overview still shows everyone.</p>

@@ -129,6 +129,8 @@ Ein gemeinsames Elternpaar bleibt zusammen; identische Verbindungen erscheinen n
 <p>Auf älteren Ebenen erscheinen nur Verbindungen, die nicht schon auf einer jüngeren
 Ebene vorkamen. Das gilt auch bei gemeinsamer Ebenenansicht. Die Navigation führt
 direkt zur nächsten neuen Verbindung und endet, sobald keine weitere vorhanden ist.</p>
+<p><b>Ehepartner anzeigen</b> ergänzt die eingetragenen Partner der Vergleichspersonen
+und deren biologische Verwandtschaft zur markierten Startperson.</p>
 <p>Die Bedienelemente stehen platzsparend in zwei Spalten. <b>Vergleichsperson</b>
 zeigt entweder alle anderen Startpersonen oder nur die gewählte Verbindung.
 Ohne Verbindung anzeigen bleibt die kompakte Übersicht aller Verwandtschaftsgrade erhalten.</p>

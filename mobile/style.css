@@ -48,9 +48,9 @@ button:disabled { opacity: .58; cursor: default; }
 .tabs button[aria-pressed=true] { border-color: var(--green); background: #deeee5; font-weight: 700; }
 .view, .fields, .picker { display: grid; gap: .5rem; }
 .view { gap: .8rem; }
-.picker label, .fields label { display: grid; gap: .2rem; }
+.picker label, .fields label:not(.check) { display: grid; gap: .2rem; }
 .picker input, .fields select { width: 100%; }
-.fields .check { display: flex; align-items: center; min-height: 44px; gap: .55rem; }
+.check { display: flex; align-items: center; min-height: 44px; gap: .55rem; }
 .check input { width: 1.2rem; height: 1.2rem; accent-color: var(--green); }
 .range { display: grid; gap: .4rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .matches, .path { padding: 0; margin: 0; list-style: none; }

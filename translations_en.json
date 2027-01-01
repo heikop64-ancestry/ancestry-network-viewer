@@ -857,6 +857,8 @@
   "DNA-Gleichheit zwischen den beiden Personen der Zeile, geschätzt aus allen biologischen Linien im GEDCOM. Die Hälfte dieses Werts ist das erwartete F eines gemeinsamen Kindes. Bei einem einzelnen Vorfahren bleibt die Zelle leer.": "DNA relatedness between the two people in the row, estimated from all biological lines in the GEDCOM file. Half this value is the expected F of a child they have together. The cell is blank for a single ancestor.",
   "Inzest-Coeff. anzeigen": "Show inbreeding coefficient",
   "Ehepartner anzeigen": "Show spouses",
+  "Ehepartner von {0}": "Spouses or partners of {0}",
+  "Zeigt die eingetragenen Partner der Vergleichspersonen und ihre biologische Verwandtschaft zur markierten Startperson.": "Shows recorded spouses or partners of the comparison people and their biological relationship to the highlighted starting person.",
   "Gefundene Person": "Matched person",
   "Ehepartner": "Spouses / partners",
   "Bezugsperson selbst": "Reference person",

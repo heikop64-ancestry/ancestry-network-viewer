@@ -51,7 +51,7 @@ try {
     await context.setOffline(true);
     await page.reload();
     await page.locator("#gedcom").setInputFiles(fileURLToPath(new URL("./synthetic.ged", import.meta.url)));
-    await page.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+    await page.getByText("10 Personen · 7 Familien · GEDCOM 5.5.1").waitFor();
     await page.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
 
     async function select(picker, search, person) {
@@ -64,6 +64,14 @@ try {
     await page.getByRole("button", { name: "Verbindung suchen" }).click();
     await page.locator("#results summary").filter({ hasText: "Halb-Cousine 1. Grades" }).click();
     await page.locator("#results li.ancestor").getByText("Anton Muster").waitFor();
+    await select("second", "Hanno", /Hanno Berg/);
+    await page.getByRole("checkbox", { name: "Ehepartner anzeigen" }).check();
+    await page.getByRole("button", { name: "Verbindung suchen" }).click();
+    const partners = page.getByRole("region", { name: "Ehepartner" });
+    await partners.locator("summary").filter({ hasText: "Irma Wald · Halb-Cousine 1. Grades" }).click();
+    await partners.locator("li.ancestor").getByText("Anton Muster").waitFor();
+    await page.getByRole("checkbox", { name: "Ehepartner anzeigen" }).uncheck();
+    await page.getByRole("heading", { name: "Ehepartner" }).waitFor({ state: "hidden" });
 
     await page.getByRole("button", { name: "Verwandtensuche" }).click();
     await select("reference", "Gesa", /Gesa Muster/);
@@ -82,14 +90,14 @@ try {
     await page.close();
     const reopened = await context.newPage();
     await reopened.goto(url);
-    await reopened.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+    await reopened.getByText("10 Personen · 7 Familien · GEDCOM 5.5.1").waitFor();
     const original = await readFile(new URL("./synthetic.ged", import.meta.url), "utf8");
     await reopened.locator("#gedcom").setInputFiles({
         name: "replacement.ged", mimeType: "text/plain", buffer: Buffer.from(original.replace("Gesa", "Gerda")),
     });
     await reopened.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
     await reopened.reload();
-    await reopened.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+    await reopened.getByText("10 Personen · 7 Familien · GEDCOM 5.5.1").waitFor();
     await reopened.locator("#first").getByRole("searchbox").fill("Gerda");
     await reopened.getByRole("button", { name: /Gerda Muster/ }).waitFor();
     assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));

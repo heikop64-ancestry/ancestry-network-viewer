@@ -96,9 +96,11 @@ class RelativeSearchPartner:
     half_cousin: bool = False
 
 
-def search_relative_partners(doc, start, people, calculate_dna=False):
+def search_relative_partners(doc, start, people, calculate_dna=False, *,
+                             index=None, calculate_couple_dna=True):
     """Find recorded partners and one nearest biological path per partner."""
-    index = KinshipIndex(doc)
+    if index is None:
+        index = KinshipIndex(doc)
     available = doc.people.keys() - excluded_person_xrefs(doc)
     by_person = {
         pid: sorted(index.partner_people.get(pid, set()) & available,
@@ -109,7 +111,8 @@ def search_relative_partners(doc, start, people, calculate_dna=False):
     coefficients = pedigree_relatedness(doc, start, sorted(partners - {start})) if calculate_dna else {}
     pair_keys = {(pid, partner): tuple(sorted((pid, partner)))
                  for pid, ids in by_person.items() for partner in ids}
-    couple_coefficients = pedigree_pair_relatedness(doc, pair_keys.values())
+    couple_coefficients = (pedigree_pair_relatedness(doc, pair_keys.values())
+                           if calculate_couple_dna else {})
     details = {}
     for pid in sorted(partners):
         nearest = index.nearest(start, pid) if pid != start else ()
@@ -126,10 +129,20 @@ def search_relative_partners(doc, start, people, calculate_dna=False):
         details[pid] = RelativeSearchPartner(pid, connection, index.are_half_siblings(start, pid),
                                              coefficients.get(pid), half_cousin=half_cousin)
     return {
-        pid: tuple(replace(details[partner], couple_relatedness=couple_coefficients[pair_keys[pid, partner]])
+        pid: tuple(replace(details[partner], couple_relatedness=couple_coefficients.get(pair_keys[pid, partner]))
                    for partner in ids)
         for pid, ids in by_person.items()
     }
+
+
+def describe_relative_partner(index, start, partner, sex):
+    """Describe a partner's biological relationship to the search origin."""
+    pid = partner.person_xref
+    if pid == start:
+        return tr('Bezugsperson selbst')
+    if partner.connection is None:
+        return tr('Keine biologische Verwandtschaft zur Bezugsperson ermittelt')
+    return index.describe_path_connection(start, pid, sex, partner.connection)
 
 
 class _Witnesses:

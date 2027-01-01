@@ -34,6 +34,7 @@
       </div>
       <p class="muted" data-label="private">Import und Berechnung bleiben auf deinem Gerät.</p>
       <p id="file-status" role="status"></p>
+      <p class="muted" id="storage-status" role="status"></p>
     </section>
 
     <div id="workspace" hidden>
@@ -70,6 +71,8 @@
     </div>
   </main>
   <footer>
+    <button id="install" type="button" data-label="install" aria-describedby="install-status" hidden>App installieren</button>
+    <p id="install-status" role="status"></p>
     <span id="offline-status" role="status"></span>
     <span id="version"></span>
   </footer>

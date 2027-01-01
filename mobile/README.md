@@ -1,17 +1,19 @@
 # Ahnen-Netz auf dem Smartphone
 
 Die mobile Web-App zeigt Beziehungen und Ergebnisse der Verwandtensuche als Listen.
-Sie lässt sich über den Browser zum Startbildschirm hinzufügen. Sobald **App offline verfügbar**
+Über **App installieren** öffnet sich je nach Browser der Installationsdialog oder eine
+kurze Anleitung zum Hinzufügen über das Browser-Menü. Sobald **App offline verfügbar**
 angezeigt wird, lassen sich beide Ansichten auch ohne Internet öffnen und benutzen.
 
 1. Öffne **GEDCOM öffnen** und wähle eine lokale GEDCOM-Datei.
 2. Wähle im Reiter **Beziehungen** zwei Personen. Tippe auf einen Verbindungsweg, um die beteiligten Personen zu sehen.
 3. Für **Verwandtensuche** wähle eine Bezugsperson, die Verwandtschaftsart und den passenden Bereich.
 
-**Datei schließen** beendet die Sitzung und gibt die Daten im Browser frei. Die App speichert
-die GEDCOM-Daten nur für die Sitzung. Der Webserver liefert Programmdateien. Es gibt keinen
-GEDCOM-Upload, keinen Konto-Zwang und keine serverseitige Berechnung. Für den Offline-Betrieb
-speichert der Browser die Programmdateien im Cache.
+Die App speichert die zuletzt erfolgreich geöffnete GEDCOM-Datei lokal im Browser (IndexedDB)
+und öffnet sie beim nächsten Start automatisch. **Datei schließen** beendet die Sitzung.
+Eine andere erfolgreich geöffnete Datei ersetzt die gemerkte Datei. Der Webserver liefert
+Programmdateien. Es gibt keinen GEDCOM-Upload, keinen Konto-Zwang und keine serverseitige
+Berechnung. Für den Offline-Betrieb speichert der Browser die Programmdateien im Cache.
 
 ## Entwicklung und Veröffentlichung
 

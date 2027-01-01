@@ -2,7 +2,8 @@ const CACHE = "ahnen-netz-mobile:" + self.registration.scope + "__BUILD_ID__";
 const ASSETS = __ASSETS__;
 
 self.addEventListener("install", event => {
-    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
+    const freshAssets = ASSETS.map(url => new Request(url, { cache: "reload" }));
+    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(freshAssets)));
 });
 
 self.addEventListener("activate", event => {

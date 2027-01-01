@@ -42,6 +42,7 @@ try {
     context.on("request", request => requests.push([request.method(), request.url()]));
     await page.goto(url);
     await page.getByText("App offline verfügbar").waitFor();
+    assert.ok(await page.getByRole("button", { name: "App installieren" }).isVisible());
     await page.evaluate(async () => {
         await navigator.serviceWorker.ready;
         if (navigator.serviceWorker.controller) return;
@@ -51,6 +52,7 @@ try {
     await page.reload();
     await page.locator("#gedcom").setInputFiles(fileURLToPath(new URL("./synthetic.ged", import.meta.url)));
     await page.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+    await page.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
 
     async function select(picker, search, person) {
         const area = page.locator(`#${picker}`);
@@ -77,7 +79,21 @@ try {
     assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));
     await page.getByRole("button", { name: "Datei schließen" }).click();
     assert.equal(await page.locator("#workspace").isVisible(), false);
-    console.log("Mobile browser, offline: GEDCOM import, both lists, exact ancestry and local-only requests passed.");
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(url);
+    await reopened.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+    const original = await readFile(new URL("./synthetic.ged", import.meta.url), "utf8");
+    await reopened.locator("#gedcom").setInputFiles({
+        name: "replacement.ged", mimeType: "text/plain", buffer: Buffer.from(original.replace("Gesa", "Gerda")),
+    });
+    await reopened.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
+    await reopened.reload();
+    await reopened.getByText("10 Personen · 5 Familien · GEDCOM 5.5.1").waitFor();
+    await reopened.locator("#first").getByRole("searchbox").fill("Gerda");
+    await reopened.getByRole("button", { name: /Gerda Muster/ }).waitFor();
+    assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));
+    console.log("Mobile browser, offline: both lists, remembered GEDCOM across restarts and local-only requests passed.");
 } finally {
     if (browser) await browser.close();
     server.close();

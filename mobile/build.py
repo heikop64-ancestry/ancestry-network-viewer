@@ -22,7 +22,7 @@ RUNTIME_FILES = (
     "pyodide-lock.json", "python_stdlib.zip",
 )
 SITE_FILES = (
-    "index.html", "app.mjs", "style.css", "engine.mjs", "worker.mjs",
+    "index.html", "app.mjs", "style.css", "engine.mjs", "worker.mjs", "local-gedcom.mjs",
     "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png",
 )
 

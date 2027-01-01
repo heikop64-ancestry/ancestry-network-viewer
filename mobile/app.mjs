@@ -1,3 +1,5 @@
+import { readLastFile, rememberFile } from "./local-gedcom.mjs";
+
 const $ = id => document.getElementById(id);
 const english = {
     open: "Open GEDCOM", clear: "Close file", private: "Import and calculations stay on your device.",
@@ -9,6 +11,10 @@ const english = {
     empty: "No matches.", noPaths: "No ancestry paths found.", more: "Show more",
     offline: "App available offline", ancestors: "Common ancestors", graph: "connections",
     people: "people", families: "families", hits: "matches",
+    remembered: "Last opened GEDCOM is stored on this device.",
+    storageError: "The browser could not store this GEDCOM for the next start.",
+    install: "Install app",
+    installHelp: "iPhone: In Safari, tap Share → Add to Home Screen. Android or desktop: Open the browser menu and look for Install app or Add to Home screen.",
 };
 const german = {
     open: "GEDCOM öffnen", clear: "Datei schließen", private: "Import und Berechnung bleiben auf deinem Gerät.",
@@ -20,6 +26,10 @@ const german = {
     empty: "Keine Treffer.", noPaths: "Keine Ahnenpfade gefunden.", more: "Weitere anzeigen",
     offline: "App offline verfügbar", ancestors: "Gemeinsame Vorfahren", graph: "Verbindungen",
     people: "Personen", families: "Familien", hits: "Treffer",
+    remembered: "Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.",
+    storageError: "Der Browser konnte dieses GEDCOM nicht für den nächsten Start speichern.",
+    install: "App installieren",
+    installHelp: "iPhone: In Safari auf Teilen → Zu Home-Bildschirm hinzufügen tippen. Android oder PC: Im Browser-Menü App installieren oder Zum Startbildschirm hinzufügen wählen.",
 };
 
 let language = "de";
@@ -34,6 +44,7 @@ let documentSummary = null;
 let busy = false;
 let offline = false;
 let initialized = false;
+let storageNotice = "";
 
 function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -188,6 +199,11 @@ function showImportSummary() {
     ].filter(Boolean).join(" · ");
 }
 
+function showStorageNotice(notice) {
+    storageNotice = notice;
+    $("storage-status").textContent = notice ? label(notice) : "";
+}
+
 function updateRanges() {
     const kind = $("kind").value;
     const cousin = kind.startsWith("cousin_");
@@ -270,10 +286,9 @@ async function calculate(operation, payload, render) {
     }
 }
 
-$("gedcom").addEventListener("change", async event => {
-    const file = event.target.files[0];
-    if (!file) return;
+async function openGedcom(file, restore = false) {
     resetSession();
+    showStorageNotice("");
     const current = session;
     $("clear").hidden = false;
     $("file-status").textContent = label("loading");
@@ -291,12 +306,27 @@ $("gedcom").addEventListener("change", async event => {
         $("workspace").hidden = false;
         selectView("pair");
         updateButtons();
+        if (restore) {
+            showStorageNotice("remembered");
+        } else {
+            try {
+                await rememberFile(file);
+                if (current === session) showStorageNotice("remembered");
+            } catch {
+                if (current === session) showStorageNotice("storageError");
+            }
+        }
     } catch (error) {
         if (current === session) {
             resetSession();
             $("file-status").textContent = error.message;
         }
     }
+}
+
+$("gedcom").addEventListener("change", event => {
+    const file = event.target.files[0];
+    if (file) void openGedcom(file);
 });
 
 $("clear").addEventListener("click", resetSession);
@@ -351,7 +381,9 @@ function translate() {
         picker.field.placeholder = label("placeholder");
     }
     if (offline) $("offline-status").textContent = label("offline");
+    if ($("install-status").textContent) $("install-status").textContent = label("installHelp");
     showImportSummary();
+    showStorageNotice(storageNotice);
 }
 $("language").addEventListener("change", async event => {
     language = event.target.value;
@@ -365,6 +397,37 @@ $("language").addEventListener("change", async event => {
     }
 });
 translate();
+const installButton = $("install");
+let installPrompt = null;
+installButton.hidden = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    installPrompt = event;
+});
+window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    installButton.hidden = true;
+    $("install-status").textContent = "";
+});
+installButton.addEventListener("click", async () => {
+    const prompt = installPrompt;
+    installPrompt = null;
+    if (prompt) {
+        try {
+            await prompt.prompt();
+            return;
+        } catch {
+            // The browser menu remains available if a prompt cannot be shown.
+        }
+    }
+    $("install-status").textContent = label("installHelp");
+});
+const startupSession = session;
+readLastFile().then(file => {
+    if (file instanceof Blob && startupSession === session) return openGedcom(file, true);
+}).catch(() => {
+    if (startupSession === session) showStorageNotice("storageError");
+});
 fetch("version.json").then(response => response.json()).then(({ revision }) => {
     $("version").textContent = `Build ${revision.slice(0, 12)}`;
 }).catch(() => {});

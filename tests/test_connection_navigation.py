@@ -137,6 +137,28 @@ def test_overview_pages_list_degrees_and_links_jump_to_exact_connection(window, 
     assert 'Connection overview' in w.start_person_info.toPlainText()
 
 
+def test_selectable_relationship_list_keeps_overview_links_and_text_spacing(window):
+    w = window
+    w._apply_document(layered_document(), None, ['a', 'b'])
+    w.show_kinship_path.setChecked(True)
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('table'))
+    text = w.start_person_info.toPlainText()
+    assert 'Vergleichsperson\nVerwandtschaft\nGemeinsame Vorfahren' in text
+    assert len(w._kinship_overview_links) == 4
+    w.start_person_info.anchorClicked.emit(QUrl('kinship-connection:0'))
+    text = w.start_person_info.toPlainText()
+    assert 'Abschnitt\nPersonen' in text
+    assert 'Gemeinsames Elternpaar' in text
+    assert 'href="kinship-graph:' in w.start_person_info.toHtml()
+
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
+    text = w.start_person_info.toPlainText()
+    assert 'Grafik dieser Verbindung anzeigen\n\n' in text
+    assert '\n---\nGemeinsames Elternpaar:\n' in text
+    assert text.splitlines().count('---') == 2
+    assert w.kinship_connection_counter.text() == 'Verbindung 1 von 4'
+
+
 def test_overview_link_picks_exact_all_start_path_from_combined_view(window):
     w = window
     w._apply_document(global_document(), None, ['a', 'b', 'c'])

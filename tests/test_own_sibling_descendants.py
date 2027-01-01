@@ -64,6 +64,29 @@ def test_switching_own_siblings_off_does_not_add_their_descendants():
     assert not result.people and not result.parent_edges
 
 
+def test_generation_zero_applies_after_limit_only_to_own_siblings():
+    doc = sibling_family()
+    doc.people.update({pid: Person(pid, name=pid) for pid in ('grandparent', 'uncle')})
+    doc.families['grandparent'] = Family('grandparent', husband_xref='grandparent',
+                                        child_xrefs=['p', 'uncle'])
+    base = calculate_multiple_start_persons(doc, [StartPersonRules('a')])
+    siblings = calculate_siblings(doc, base, SiblingSettings(0, 'all', 'all'))
+    assert siblings.people == {'a', 'sib', 'half', 'p', 'm'}
+    descendants = calculate_siblings(doc, base, SiblingSettings(0, 'all', 'biological_descendants'))
+    assert descendants.people == siblings.people | ALL_DESCENDANTS
+
+
+def test_descendant_depth_caps_direct_and_inherited_sibling_rules():
+    doc = sibling_family()
+    base = calculate_multiple_start_persons(doc, [
+        StartPersonRules('sib', descendants='X', descendant_depth=2),
+        StartPersonRules('a', descendants='Y', descendant_depth=1),
+    ])
+    assert base.start_results['sib'].people == {'sib', 'daughter', 'd_son'}
+    siblings = calculate_siblings(doc, base, SiblingSettings(include_own_siblings=True))
+    assert siblings.start_results['a'].people & ALL_DESCENDANTS == {'son'}
+
+
 def test_individual_sibling_override_is_additive_and_survives_project_reload(window, monkeypatch):
     from types import SimpleNamespace
     from test_mrca_adoption import normal_calculation
@@ -187,7 +210,7 @@ def test_sibling_limit_controls_and_project_restore(window):
     doc = sibling_family()
     window._apply_document(doc, None, ['a'])
     combo = window.sibling_boundary_combo
-    assert [combo.itemData(i) for i in range(combo.count())] == [*range(-1, -11, -1), 'all']
+    assert [combo.itemData(i) for i in range(combo.count())] == [*range(0, -11, -1), 'all']
     window.sibling_before_combo.setCurrentIndex(window.sibling_before_combo.findData('partnered'))
     window.sibling_after_combo.setCurrentIndex(window.sibling_after_combo.findData('all'))
     combo.setCurrentIndex(combo.findData('all'))
@@ -196,12 +219,14 @@ def test_sibling_limit_controls_and_project_restore(window):
     assert window.sibling_after_combo.isEnabled()
     assert window.sibling_settings.before_mode == 'partnered'
     assert window.sibling_settings.after_mode == 'all'
+    combo.setCurrentIndex(combo.findData(0))
+    assert not window.sibling_before_combo.isEnabled() and window.sibling_after_combo.isEnabled()
     saved = {}
     window.project_manager = SimpleNamespace(project_name='Test', manifest={},
                                             update_state=lambda **state: saved.update(state))
     window.save_project(show_message=False, check_daily_backup=False)
     window._apply_document(doc, None, ['a'], saved['start_person_rules'], saved['global_settings'])
-    assert combo.currentData() == 'all'
+    assert combo.currentData() == 0
     assert not window.sibling_before_combo.isEnabled()
     combo.setCurrentIndex(combo.findData(-10))
     assert window.sibling_before_combo.isEnabled()
@@ -219,11 +244,11 @@ def test_explanations_and_live_translation_cover_the_inherited_rule(window):
     from help_content import EASY, COMPLEX
     from help_content_en import EASY_EN, COMPLEX_EN
     w = window
-    assert 'Keine ergänzt keine Kinder' in w.sibling_own_checkbox.toolTip()
+    assert 'Nachfahrentiefe' in w.sibling_own_checkbox.toolTip()
     assert 'eigenen Geschwistern' in w.descendant_rule_combo.toolTip()
     w._set_language('en', persist=False)
-    assert 'None adds no children' in w.sibling_own_checkbox.toolTip()
-    assert 'same descendant rule' in w.descendant_rule_combo.toolTip()
+    assert 'descendant rule and depth' in w.sibling_own_checkbox.toolTip()
+    assert 'selected depth' in w.descendant_rule_combo.toolTip()
     for text in (EASY, COMPLEX):
         plain = ' '.join(text.split())
         assert 'Nachfahrenregel' in plain and 'eigene geschwister' in plain.lower()

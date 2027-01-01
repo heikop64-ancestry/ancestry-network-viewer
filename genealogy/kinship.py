@@ -108,7 +108,7 @@ def _limit_connection_levels(catalog, maximum):
     return tuple(selected)
 
 
-def _term(up, down, sex, *, half_sibling=False):
+def _term(up, down, sex, *, half_sibling=False, half_cousin=False):
     def word(male, female, neutral):
         return {"M": male, "F": female}.get(sex, neutral)
 
@@ -129,7 +129,7 @@ def _term(up, down, sex, *, half_sibling=False):
             return ('great-' * (abs(up - down) - 1) + base).capitalize()
         degree = min(up, down) - 1
         suffix = 'th' if 10 <= degree % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(degree % 10, 'th')
-        term = f'{degree}{suffix} cousin'
+        term = ('half ' if half_cousin else '') + f'{degree}{suffix} cousin'
         if up != down:
             removed = abs(up - down)
             term += (' once removed' if removed == 1 else ' twice removed' if removed == 2
@@ -150,17 +150,30 @@ def _term(up, down, sex, *, half_sibling=False):
     if up != down:
         difference = abs(up - down)
         def prefix(base):
-            if difference == 1:
-                return base
-            stem = 'Groß' if difference == 2 else 'Ur' + 'ur' * (difference - 3) + 'groß'
-            return stem + base.lower()
+            if difference > 1:
+                stem = 'Groß' if difference == 2 else 'Ur' + 'ur' * (difference - 3) + 'groß'
+                base = stem + base.lower()
+            return 'Halb' + base.lower() if half_cousin else base
         male, female = ('Onkel', 'Tante') if up > down else ('Neffe', 'Nichte')
         term = word(prefix(male), prefix(female), prefix(male) + '/' + prefix(female))
         # German avuncular ordinals are one greater than the corresponding
         # English cousin degree: first cousin once removed = Onkel/Neffe 2.
         degree = min(up, down)
         return term + (f' {degree}. Grades' if degree > 1 else '')
+    if half_cousin:
+        return f"{word('Halb-Cousin', 'Halb-Cousine', 'Halb-Cousin/Halb-Cousine')} {up - 1}. Grades"
     return f"{word('Cousin', 'Cousine', 'Cousin/Cousine')} {up - 1}. Grades"
+
+
+def _share_one_of_two_parents(parents, a, b):
+    first, second = parents.get(a, ()), parents.get(b, ())
+    return len(first) == len(second) == 2 and len(set(first).intersection(second)) == 1
+
+
+def is_half_cousin_path(parents, left, right, up, down):
+    """Classify the two branches at the actual meeting point of these paths."""
+    return min(up, down) >= 2 and _share_one_of_two_parents(
+        parents, left[up - 1], right[down - 1])
 
 
 class KinshipIndex:
@@ -454,9 +467,15 @@ class KinshipIndex:
     def describe_path_connection(self, a, b, sex, connection):
         left = self.path_for_connection(a, connection)
         right = self.path_for_connection(b, connection)
+        return self._describe_paths(left, right, sex)
+
+    def _describe_paths(self, left, right, sex):
         shared = set(left) & set(right)
         meeting = next(pid for pid in left if pid in shared)
-        return self._describe_distances(a, b, sex, left.index(meeting), right.index(meeting))
+        up, down = left.index(meeting), right.index(meeting)
+        return _term(up, down, sex,
+                     half_sibling=up == down == 1 and self.are_half_siblings(left[0], right[0]),
+                     half_cousin=is_half_cousin_path(self.parents, left, right, up, down))
 
     def paths_for_groups(self, first, second, groups):
         for ancestors in groups:
@@ -498,23 +517,19 @@ class KinshipIndex:
     def describe_connection(self, a, b, sex, ancestor):
         """Describe the biological relationship along this specific displayed connection."""
         ancestor = self.connection_root((a, b), ancestor)
-        up = self._ancestors(a)[0][ancestor]
-        down = self._ancestors(b)[0][ancestor]
-        return self._describe_distances(a, b, sex, up, down)
+        return self._describe_paths(self.path(a, ancestor), self.path(b, ancestor), sex)
 
     def are_half_siblings(self, a, b):
-        pa, pb = self.parents.get(a, set()), self.parents.get(b, set())
-        return len(pa) == len(pb) == 2 and len(pa & pb) == 1
+        return _share_one_of_two_parents(self.parents, a, b)
 
-    def _describe_distances(self, a, b, sex, up, down):
-        return _term(up, down, sex, half_sibling=(up == down == 1 and self.are_half_siblings(a, b)))
-
-    def describe(self, a, b, sex, nearest=None):
+    def describe(self, a, b, sex, nearest=None, *, connection=None):
         terms = sorted(self.other_relations.get((a, b), ()))
         if frozenset((a, b)) in self.partners:
             terms.append({"M": "Partner", "F": tr('Partnerin')}.get(sex, tr('Partnerschaft')))
         if any(pid in self.parents and pid not in self.order for pid in (a, b)):
             terms.append(tr('Abstammung wegen eines Zyklus in den GEDCOM-Daten unklar'))
+        elif connection is not None:
+            terms.append(self.describe_path_connection(a, b, sex, connection))
         else:
             nearest = self.nearest(a, b) if nearest is None else nearest
             if nearest:

@@ -10,7 +10,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from i18n import tr
 from .exclusions import excluded_person_xrefs
-from .kinship import KinshipConnection, KinshipIndex
+from .kinship import KinshipConnection, KinshipIndex, is_half_cousin_path
 from .pedigree_relatedness import PedigreeRelatedness, pedigree_pair_relatedness, pedigree_relatedness
 from .relationships import biological_parent_edges
 
@@ -83,6 +83,7 @@ class RelativeSearchHit:
     down: int
     connection: KinshipConnection
     dna_relatedness: PedigreeRelatedness | None = None
+    half_cousin: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class RelativeSearchPartner:
     half_sibling: bool = False
     dna_relatedness: PedigreeRelatedness | None = None
     couple_relatedness: PedigreeRelatedness | None = None
+    half_cousin: bool = False
 
 
 def search_relative_partners(doc, start, people, calculate_dna=False):
@@ -112,13 +114,17 @@ def search_relative_partners(doc, start, people, calculate_dna=False):
     for pid in sorted(partners):
         nearest = index.nearest(start, pid) if pid != start else ()
         connection = None
+        half_cousin = False
         if nearest:
             starts = (start, pid)
             ancestors = next(index.ancestor_groups(starts, nearest))
             paths = tuple(tuple(index.path(person, ancestors[0])) for person in starts)
             connection = KinshipConnection(0, 0, 1, 1, ancestors, starts, paths)
+            left, right = paths
+            half_cousin = is_half_cousin_path(
+                index.parents, left, right, len(left) - 1, len(right) - 1)
         details[pid] = RelativeSearchPartner(pid, connection, index.are_half_siblings(start, pid),
-                                              coefficients.get(pid))
+                                             coefficients.get(pid), half_cousin=half_cousin)
     return {
         pid: tuple(replace(details[partner], couple_relatedness=couple_coefficients[pair_keys[pid, partner]])
                    for partner in ids)
@@ -258,6 +264,8 @@ def search_relationship_paths(doc, start, targets, sexes):
                     if mate is not None:
                         ancestor_group += (mate,)
                 connection = KinshipConnection(0,0,1,1,ancestor_group,(start,target),paths)
-                found[key] = RelativeSearchHit(target,degree,up,down,connection)
+                found[key] = RelativeSearchHit(
+                    target, degree, up, down, connection,
+                    half_cousin=is_half_cousin_path(parents, *paths, up, down))
     return tuple(sorted(found.values(), key=lambda h:(
         h.degree, doc.people[h.person_xref].name.casefold(), h.person_xref, h.up + h.down)))

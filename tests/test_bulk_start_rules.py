@@ -18,7 +18,9 @@ def test_new_starts_default_to_no_ancestors_or_descendants(window):
     doc=global_document();w._apply_document(doc,None,[])
     assert not w.apply_all_start_rules_button.isEnabled()
     w.add_start_person('a')
-    assert w.start_rules['a']=={'ancestors':'none','ancestor_depth':'all','descendants':'none'}
+    assert w.start_rules['a'] == _START_RULE_DEFAULTS
+    assert w.descendant_depth_combo.currentData() == 'all'
+    assert not w.descendant_depth_combo.isEnabled()
     assert not w.ancestor_depth_combo.isEnabled()
     assert w.apply_all_start_rules_button.isEnabled() and w.reset_all_start_rules_button.isEnabled()
     w.clear_selected_people()
@@ -41,6 +43,8 @@ def test_bulk_rules_for_thirty_starts_and_reset_leave_mrca_and_extras_alone(wind
     w.ancestor_rule_combo.setCurrentIndex(w.ancestor_rule_combo.findData('X'))
     w.ancestor_depth_combo.setCurrentIndex(w.ancestor_depth_combo.findData(4))
     w.descendant_rule_combo.setCurrentIndex(w.descendant_rule_combo.findData('Y'))
+    assert w.descendant_depth_combo.isEnabled()
+    w.descendant_depth_combo.setCurrentIndex(w.descendant_depth_combo.findData(3))
     mrca_before=(w.mrca_enabled,w.mrca_mode,w.mrca_maximum_generation,w.mrca_show_connections,
                  w.mrca_only_common_to_all,w.mrca_independent_paths,w.mrca_selected_connection,
                  w.sibling_settings,w.spouse_settings)
@@ -52,7 +56,8 @@ def test_bulk_rules_for_thirty_starts_and_reset_leave_mrca_and_extras_alone(wind
     monkeypatch.setattr(w,'_mark_project_dirty',lambda:dirty_marks.append(True))
     w.apply_all_start_rules_button.click()
     assert len(dirty_marks)==1
-    assert all(r=={'ancestors':'X','ancestor_depth':4,'descendants':'Y'} for r in w.start_rules.values())
+    assert all(r=={'ancestors':'X','ancestor_depth':4,'descendants':'Y','descendant_depth':3}
+               for r in w.start_rules.values())
     assert len({id(r) for r in w.start_rules.values()})==30
     assert w.selected_list.currentRow()==11
     w.reset_all_start_rules_button.click()
@@ -60,6 +65,7 @@ def test_bulk_rules_for_thirty_starts_and_reset_leave_mrca_and_extras_alone(wind
     assert len(dirty_marks)==2 and w.selected_list.currentRow()==11
     assert w.ancestor_rule_combo.currentData()==w.descendant_rule_combo.currentData()=='none'
     assert w.ancestor_depth_combo.currentData()=='all' and not w.ancestor_depth_combo.isEnabled()
+    assert w.descendant_depth_combo.currentData()=='all' and not w.descendant_depth_combo.isEnabled()
     assert (w.mrca_enabled,w.mrca_mode,w.mrca_maximum_generation,w.mrca_show_connections,
             w.mrca_only_common_to_all,w.mrca_independent_paths,w.mrca_selected_connection,
             w.sibling_settings,w.spouse_settings)==mrca_before
@@ -70,10 +76,11 @@ def test_bulk_rules_for_thirty_starts_and_reset_leave_mrca_and_extras_alone(wind
 
 def test_saved_individual_rules_survive_loading_and_bulk_changes_round_trip(window):
     w=window;doc=global_document()
-    saved_rules={'a':{'ancestors':'all','ancestor_depth':7,'descendants':'X'},
+    saved_rules={'a':{'ancestors':'all','ancestor_depth':7,'descendants':'X','descendant_depth':2},
                  'b':{'ancestors':'Y','ancestor_depth':2,'descendants':'all'}}
     w._apply_document(doc,None,['a','b'],saved_rules)
-    assert w.start_rules==saved_rules
+    assert w.start_rules == {**saved_rules, 'b': {**saved_rules['b'], 'descendant_depth': 'all'}}
+    assert w.descendant_depth_combo.currentText() == '+2'
     assert w.ancestor_rule_combo.currentData()=='all'
     w.apply_all_start_rules_button.click()
     saved={}

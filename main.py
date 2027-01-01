@@ -4,17 +4,18 @@ import sys
 import hashlib
 from dataclasses import asdict, dataclass, replace
 from collections import defaultdict, OrderedDict
+from itertools import groupby
 from pathlib import Path
 from legal_info import LegalInformationDialog
 from PySide6.QtCore import (Qt, QSortFilterProxyModel, QAbstractTableModel, QModelIndex,
                            QTimer, QObject, Signal, QRunnable, QThreadPool, QRectF,
                            QSettings, QTranslator, QLibraryInfo, QSignalBlocker)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QBrush, QFont, QPainter,
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QBrush, QFont, QPainter, QPalette,
                            QPen, QPainterPath, QPainterPathStroker, QTextDocument, QFontMetricsF)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, QMessageBox,
     QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QTableView, QComboBox,
     QSplitter, QGroupBox, QFormLayout, QGridLayout, QScrollArea, QStatusBar,
-    QHeaderView, QAbstractItemView,
+    QHeaderView, QAbstractItemView, QStyledItemDelegate,
     QDialog, QTabWidget, QStackedWidget, QTextBrowser, QDialogButtonBox, QGraphicsScene, QGraphicsView,
     QGraphicsItem, QGraphicsRectItem, QGraphicsTextItem, QGraphicsPathItem,
     QSizePolicy,
@@ -58,6 +59,19 @@ from help_content import EASY, COMPLEX
 from help_content_en import EASY_EN, COMPLEX_EN
 
 
+_START_PERSON_PAUSED_ROLE = Qt.UserRole + 1
+
+
+class _StartPersonDelegate(QStyledItemDelegate):
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if index.siblingAtColumn(0).data(_START_PERSON_PAUSED_ROLE):
+            muted = option.palette.color(QPalette.Disabled, QPalette.Text)
+            option.palette.setColor(QPalette.Text, muted)
+            option.palette.setColor(QPalette.HighlightedText, muted)
+            option.palette.setColor(QPalette.Highlight, option.palette.color(QPalette.Midlight))
+
+
 class StartPeopleTable(QTableWidget):
     HEADERS = ('Name', 'Geburtsjahr', 'ID')
 
@@ -66,6 +80,7 @@ class StartPeopleTable(QTableWidget):
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setItemDelegate(_StartPersonDelegate(self))
         self.verticalHeader().hide()
         header = self.horizontalHeader()
         header.setSectionsMovable(True)
@@ -85,7 +100,7 @@ class StartPeopleTable(QTableWidget):
         else:
             self.setCurrentCell(row, 0)
 
-    def append_person(self, xref, person):
+    def append_person(self, xref, person, *, paused=False):
         name = person.name.replace('/', '').strip() if person else ''
         fallback = None if name else (
             '(ohne Namen)' if person else '(nicht in dieser GEDCOM-Version gefunden)')
@@ -93,12 +108,22 @@ class StartPeopleTable(QTableWidget):
         self.insertRow(row)
         name_item = QTableWidgetItem(tr(fallback) if fallback else name)
         name_item.setData(Qt.UserRole, fallback)
-        name_item.setToolTip(name_item.text())
         self.setItem(row, 0, name_item)
         year = QTableWidgetItem(birth_year(person.birth_date) if person else '')
         year.setTextAlignment(Qt.AlignCenter)
         self.setItem(row, 1, year)
         self.setItem(row, 2, QTableWidgetItem(xref))
+        self.set_person_paused(row, paused)
+
+    def set_person_paused(self, row, paused):
+        item = self.item(row, 0)
+        item.setData(_START_PERSON_PAUSED_ROLE, paused)
+        tooltip = item.text()
+        if paused:
+            tooltip += '\n' + tr('Temporär deaktiviert')
+        for column in range(self.columnCount()):
+            self.item(row, column).setToolTip(tooltip)
+        self.viewport().update()
 
     def retranslate(self):
         self.setHorizontalHeaderLabels([tr(source) for source in self.HEADERS])
@@ -107,7 +132,7 @@ class StartPeopleTable(QTableWidget):
             source = item.data(Qt.UserRole)
             if source:
                 item.setText(tr(source))
-                item.setToolTip(item.text())
+            self.set_person_paused(row, bool(item.data(_START_PERSON_PAUSED_ROLE)))
 
 
 def _highlight_primary_button(button):
@@ -136,6 +161,7 @@ def _highlight_primary_button(button):
 
 _START_RULE_DEFAULTS = {
     "ancestors": "none", "descendants": "none", "ancestor_depth": "all",
+    "descendant_depth": "all",
 }
 _START_RULE_OPTIONS = (
     ('Alle', "all"),
@@ -164,7 +190,7 @@ def _normalize_start_scope(value, default):
     return default
 
 
-def _normalize_ancestor_depth(value):
+def _normalize_start_depth(value):
     if value in (None, "all", "Alle"):
         return "all"
     if isinstance(value, bool):
@@ -2129,6 +2155,7 @@ def _build_calculation_debug_report(document, rules, calculation, siblings,
     for rule in rules:
         lines.append(
             tr('  {0} | {1} | Vorfahren={2} | Vorfahrentiefe={3} | Nachfahren={4}', f'{rule.person_xref}', f'{name(rule.person_xref)}', f'{rule.ancestors!r}', f"{(-rule.ancestor_depth if rule.ancestor_depth is not None else tr('alle'))}", f'{rule.descendants!r}')
+            + tr(' | Nachfahrentiefe={0}', f'+{rule.descendant_depth}' if rule.descendant_depth is not None else tr('alle'))
             + (' | ' + tr('Geschwister nie anzeigen') if rule.hide_siblings else '')
         )
     lines.extend((
@@ -2244,12 +2271,18 @@ class _KinshipGraphLink:
     caption: str
 
 
+@dataclass(frozen=True)
+class _KinshipPathSection:
+    heading: str | _KinshipGraphLink
+    people: tuple[str, ...]
+    common_ancestors: bool = False
+
+
 _KINSHIP_OVERVIEW = (-1, 0)
 _KINSHIP_OVERVIEW_PAGE_SIZE = 200
 
 
 class _StartPersonInfo(QTextBrowser):
-    separator = "<!--ancestor-separator-->"
     path_separator = "<!--path-separator-->"
     path_rule = ('<table width="100%" cellspacing="0" cellpadding="0"><tr>'
                  '<td height="2" bgcolor="#000000" '
@@ -2262,31 +2295,20 @@ class _StartPersonInfo(QTextBrowser):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         self.setOpenLinks(False)
         self.setOpenExternalLinks(False)
-        self._resize_timer = QTimer(self)
-        self._resize_timer.setSingleShot(True)
-        self._resize_timer.timeout.connect(self._render_separators)
+        self._render_timer = QTimer(self)
+        self._render_timer.setSingleShot(True)
+        self._render_timer.timeout.connect(self._render_info)
 
     def show_info(self, template):
         self._template = template
-        self._render_separators()
+        self._render_info()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self.separator in self._template and event.size().width() != event.oldSize().width():
-            self._resize_timer.start(0)
-
-    def _render_separators(self):
-        margin = self.document().documentMargin()
-        width = self.viewport().width() - 2 * margin
-        # Measure a run to avoid accumulating per-character pixel rounding.
-        pitch = self.fontMetrics().horizontalAdvance("*" * 100) / 100
-        stars = "*" * max(1, int((width - 1) / max(1, pitch)))
-        rendered = self._template.replace(self.separator, stars).replace(
-            self.path_separator, self.path_rule)
+    def _render_info(self):
+        rendered = self._template.replace(self.path_separator, self.path_rule)
         if rendered == self._rendered_html:
             return
         if self.verticalScrollBar().isSliderDown():
-            self._resize_timer.start(100)
+            self._render_timer.start(100)
             return
         pos = self.verticalScrollBar().value()
         self._rendered_html = rendered
@@ -2914,7 +2936,21 @@ class MainWindow(QMainWindow):
         self.kinship_controls.addLayout(all_controls, 1, 1)
         self.kinship_level_limit_combo.currentIndexChanged.connect(self._refresh_start_person_info)
         self.kinship_compare_caption = QLabel(tr('Vergleichsperson:'))
+        compare_font = self.kinship_compare_caption.font()
+        compare_font.setBold(True)
+        self.kinship_compare_caption.setFont(compare_font)
         self.kinship_compare_combo = QComboBox()
+        self.kinship_compare_caption.setBuddy(self.kinship_compare_combo)
+        self.kinship_compare_combo.setStyleSheet("""
+            QComboBox:enabled {
+                border: 1px solid palette(mid);
+                border-radius: 4px;
+                padding: 2px 6px;
+            }
+            QComboBox:enabled:hover, QComboBox:enabled:focus {
+                border-color: palette(highlight);
+            }
+        """)
         self.kinship_compare_combo.setMinimumContentsLength(12)
         self.kinship_compare_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.kinship_compare_combo.setToolTip(tr(
@@ -2994,7 +3030,16 @@ class MainWindow(QMainWindow):
         self.copy_relationships_button=QPushButton(tr('Inhalte kopieren'))
         self.copy_relationships_button.setToolTip(tr('Kopiert den vollständigen Text der aktuellen Beziehungsansicht ohne Grafiklinks. Die Auswahl der Vergleichspersonen und Ansichtsgrenzen bleibt berücksichtigt.'))
         self.copy_relationships_button.clicked.connect(lambda:copy_browser(self.start_person_info))
-        person_form.addWidget(self.copy_relationships_button)
+        self.kinship_result_view = QComboBox()
+        self.kinship_result_view.addItem(tr('Textansicht'), 'text')
+        self.kinship_result_view.addItem(tr('Listenansicht'), 'table')
+        self.kinship_result_view.setToolTip(tr('Wechselt die Darstellung der Beziehungen.'))
+        self.kinship_result_view.currentIndexChanged.connect(self._render_start_person_info)
+        result_controls = QHBoxLayout()
+        result_controls.addWidget(self.kinship_result_view)
+        result_controls.addStretch(1)
+        result_controls.addWidget(self.copy_relationships_button)
+        person_form.addLayout(result_controls)
         self.relative_search_panel = RelativeSearchPanel(
             self.relationship_tabs, lambda: self.layout_options,
             lambda layout, result, parent, embedded: LayoutPreviewDialog(
@@ -3074,14 +3119,25 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(self.start_rules_splitter, 1)
 
         rule_group = QGroupBox(tr('Regeln der markierten Startperson'))
-        rule_form = QFormLayout(rule_group)
+        rule_layout = QVBoxLayout(rule_group)
+        self.pause_start_person_checkbox = QCheckBox(tr('Temporär deaktivieren'))
+        self.pause_start_person_checkbox.setToolTip(tr('Setzt diese Startperson bei Verbindungs- und Netzwerkberechnungen aus. Ihre Regeln bleiben gespeichert.'))
+        self.pause_start_person_checkbox.toggled.connect(self._set_start_person_paused)
+        rule_layout.addWidget(self.pause_start_person_checkbox)
+        self.start_rule_fields = QWidget()
+        rule_layout.addWidget(self.start_rule_fields)
+        rule_form = QFormLayout(self.start_rule_fields)
+        rule_form.setContentsMargins(0, 0, 0, 0)
         rule_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.ancestor_rule_combo = QComboBox()
         self.descendant_rule_combo = QComboBox()
         self.ancestor_depth_combo = QComboBox()
+        self.descendant_depth_combo = QComboBox()
+        self.descendant_depth_combo.addItem(tr('Alle'), "all")
         self.ancestor_depth_combo.addItem(tr('Alle'), "all")
         for depth in range(1, 16):
             self.ancestor_depth_combo.addItem(f"−{depth}", depth)
+            self.descendant_depth_combo.addItem(f"+{depth}", depth)
         for label, value in _START_RULE_OPTIONS:
             self.ancestor_rule_combo.addItem(tr(label), value)
             self.descendant_rule_combo.addItem(tr(label), value)
@@ -3090,12 +3146,14 @@ class MainWindow(QMainWindow):
         self.ancestor_rule_combo.setToolTip(
             tr('X wählt zuerst die Mutter, Y zuerst den Vater; danach wird die Linie bis zur eingestellten Vorfahrentiefe verfolgt.'))
         self.descendant_rule_combo.setToolTip(
-            tr('X wählt zuerst Töchter, Y zuerst Söhne; danach werden deren biologische Nachfahren vollständig verfolgt. Bei aktivierten eigenen Geschwistern gilt dieselbe Nachfahrenregel auch für deren Nachfahren.'))
+            tr('X wählt zuerst Töchter, Y zuerst Söhne; danach werden deren biologische Nachfahren bis zur eingestellten Nachfahrentiefe verfolgt. Bei aktivierten eigenen Geschwistern gilt dieselbe Regel auch für deren Nachfahren.'))
         rule_form.addRow(tr('Vorfahren:'), self.ancestor_rule_combo)
         self.ancestor_depth_combo.setToolTip(
             tr('−1 umfasst die Eltern, −2 auch die Großeltern usw. Bei „Alle“ wird die gesamte erreichbare Ahnenlinie berechnet.'))
         rule_form.addRow(tr('Vorfahrentiefe:'), self.ancestor_depth_combo)
         rule_form.addRow(tr('Nachfahren:'), self.descendant_rule_combo)
+        self.descendant_depth_combo.setToolTip(tr('+1 umfasst Kinder, +2 auch Enkel. Bei „Alle“ werden sämtliche erreichbaren biologischen Nachfahren berechnet.'))
+        rule_form.addRow(tr('Nachfahrentiefe:'), self.descendant_depth_combo)
         self.hide_siblings_checkbox = QCheckBox(tr('Geschwister nie anzeigen'))
         self.hide_siblings_checkbox.setToolTip(tr('Überspringt für diese Startperson die Geschwisterregel: eigene Geschwister, Geschwister von Vorfahren und die darüber ergänzten Familienzweige. Andere Startpersonen und Regeln können dieselben Personen weiterhin einbeziehen.'))
         rule_form.addRow(self.hide_siblings_checkbox)
@@ -3103,12 +3161,13 @@ class MainWindow(QMainWindow):
         self.ancestor_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.ancestor_depth_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.descendant_rule_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
+        self.descendant_depth_combo.currentIndexChanged.connect(self._start_rule_combo_changed)
         self.apply_all_start_rules_button = QPushButton(tr('Für alle Startpersonen übernehmen'))
-        self.apply_all_start_rules_button.setToolTip(tr('Überträgt Vorfahren, Vorfahrentiefe und Nachfahren der markierten Startperson auf alle Startpersonen. MRCA und andere Zusatzregeln bleiben unverändert. Die Netzwerkberechnung startet nicht automatisch.'))
+        self.apply_all_start_rules_button.setToolTip(tr('Überträgt Vorfahren, Nachfahren und beide Tiefengrenzen der markierten Startperson auf alle aktiven Startpersonen. MRCA und andere Zusatzregeln bleiben unverändert. Die Netzwerkberechnung startet nicht automatisch.'))
         self.apply_all_start_rules_button.clicked.connect(self._apply_start_rules_to_all)
         rule_form.addRow(self.apply_all_start_rules_button)
         self.reset_all_start_rules_button = QPushButton(tr('Alle auf Standard zurücksetzen'))
-        self.reset_all_start_rules_button.setToolTip(tr('Setzt bei allen Startpersonen Vorfahren und Nachfahren auf Keine und Vorfahrentiefe auf Alle. MRCA und andere Zusatzregeln bleiben unverändert.'))
+        self.reset_all_start_rules_button.setToolTip(tr('Setzt bei allen aktiven Startpersonen Vorfahren und Nachfahren auf Keine und beide Tiefengrenzen auf Alle. MRCA und andere Zusatzregeln bleiben unverändert.'))
         self.reset_all_start_rules_button.clicked.connect(self._reset_all_start_rules)
         rule_form.addRow(self.reset_all_start_rules_button)
         self.start_person_splitter.addWidget(rule_group)
@@ -3129,17 +3188,17 @@ class MainWindow(QMainWindow):
         self.sibling_before_combo.setToolTip(sibling_mode_tooltip)
         self.sibling_after_combo.setToolTip(sibling_mode_tooltip)
         self.sibling_before_combo.setToolTip(
-            tr('Zeitlich vor der Grenze: Bei Gen.-limit -3 Generationen -4 und älter, zusätzlich durch die Vorfahrentiefe begrenzt. Bei Alle deaktiviert. ')
+            tr('Zeitlich vor der Grenze: Bei Gen.-limit -3 Generationen -4 und älter, zusätzlich durch die Vorfahrentiefe begrenzt. Bei Alle und 0 deaktiviert. ')
             + sibling_mode_tooltip)
         self.sibling_after_combo.setToolTip(
-            tr('Näher an der Startperson einschließlich Grenze: Bei -3 Generationen -1 bis -3. Bei Alle sämtliche Vorfahrengenerationen. ')
+            tr('Näher an der Startperson einschließlich Grenze: Bei -3 Generationen -1 bis -3. Bei 0 gilt der Filter nur für eigene Geschwister. Bei Alle sämtliche Vorfahrengenerationen. ')
             + sibling_mode_tooltip)
         for label, value in _SIBLING_MODE_OPTIONS:
             self.sibling_before_combo.addItem(tr(label), value)
             self.sibling_after_combo.addItem(tr(label), value)
         self.sibling_own_checkbox = QCheckBox(tr('Eigene Geschwister einbeziehen'))
         self.sibling_own_checkbox.setToolTip(
-            tr('Bezieht die biologischen Geschwister der Startperson unabhängig von Gen.-limit sowie Vor-/Nach-Grenze ein. Deren Nachfahren folgen der Nachfahrenregel dieser Startperson: Keine ergänzt keine Kinder; Alle sämtliche biologischen Nachfahren; X beginnt bei Töchtern, Y bei Söhnen und folgt danach allen biologischen Nachfahren.')
+            tr('Bezieht die biologischen Geschwister der Startperson auch ohne Filter ein. Deren Nachfahren folgen der Nachfahrenregel und Nachfahrentiefe der Startperson. Bei Gen.-limit 0 kann „Nach Grenze“ zusätzlich biologische Nachfahren einbeziehen.')
         )
         sibling_form.addRow(self.sibling_own_checkbox)
         self.own_sibling_partners_checkbox = QCheckBox(tr('Partner eigener Geschwister anzeigen'))
@@ -3429,10 +3488,16 @@ class MainWindow(QMainWindow):
             if wait:
                 task.process.waitForFinished(1000)
 
+    def _active_start_ids(self):
+        return tuple(pid for pid in self.selected_ids if not self.start_rules.get(pid, {}).get('paused'))
+
     def _update_enabled(self):
         loaded = self.doc is not None
         has_current = loaded and self.table.currentIndex().isValid()
-        has_start = self.selected_list.currentRow() >= 0
+        row = self.selected_list.currentRow()
+        has_start = 0 <= row < len(self.selected_ids)
+        active = self._active_start_ids()
+        editable = has_start and self.selected_ids[row] in active
         self.add_button.setEnabled(has_current)
         self.details_button.setEnabled(has_current)
         self.search_inbreeding_button.setEnabled(
@@ -3440,15 +3505,20 @@ class MainWindow(QMainWindow):
         self.remove_button.setEnabled(has_start)
         self.clear_button.setEnabled(bool(self.selected_ids))
         self.copy_relationships_button.setEnabled(has_start)
+        self.pause_start_person_checkbox.setEnabled(has_start)
+        self.start_rule_fields.setEnabled(editable)
         self.ancestor_rule_combo.setEnabled(has_start)
         self.ancestor_depth_combo.setEnabled(
             has_start and self.ancestor_rule_combo.currentData() != "none"
         )
         self.descendant_rule_combo.setEnabled(has_start)
+        self.descendant_depth_combo.setEnabled(
+            has_start and self.descendant_rule_combo.currentData() != "none"
+        )
         self.hide_siblings_checkbox.setEnabled(has_start)
         self.apply_all_start_rules_button.setEnabled(loaded and has_start)
-        self.reset_all_start_rules_button.setEnabled(loaded and bool(self.selected_ids))
-        has_mrca_pair = loaded and len(self.selected_ids) >= 2
+        self.reset_all_start_rules_button.setEnabled(loaded and bool(active))
+        has_mrca_pair = loaded and len(active) >= 2
         self.start_connections_checkbox.setEnabled(has_mrca_pair)
         self.partner_bridges_checkbox.setEnabled(has_mrca_pair and self.start_connections_checkbox.isChecked())
         self.route_points_combo.setEnabled(self.partner_bridges_checkbox.isEnabled())
@@ -3462,7 +3532,7 @@ class MainWindow(QMainWindow):
         )
         self.spouse_sibling_lines_checkbox.setEnabled(self.always_show_spouses_checkbox.isChecked())
         self.calculate_button.setEnabled(
-            loaded and bool(self.selected_ids) and not self._calculation_in_progress
+            loaded and bool(active) and not self._calculation_in_progress
         )
         self._update_mrca_adoption_ui()
 
@@ -3474,6 +3544,8 @@ class MainWindow(QMainWindow):
         row = self.selected_list.currentRow()
         has_start = 0 <= row < len(self.selected_ids)
         rules = self.start_rules.get(self.selected_ids[row], _START_RULE_DEFAULTS) if has_start else {}
+        with QSignalBlocker(self.pause_start_person_checkbox):
+            self.pause_start_person_checkbox.setChecked(rules.get('paused', False))
         with QSignalBlocker(self.hide_siblings_checkbox):
             self.hide_siblings_checkbox.setChecked(rules.get("hide_siblings", False))
         if has_start:
@@ -3483,14 +3555,31 @@ class MainWindow(QMainWindow):
             self.ancestor_rule_combo.setCurrentIndex(self.ancestor_rule_combo.findData(rules["ancestors"]))
             self.ancestor_depth_combo.setCurrentIndex(
                 self.ancestor_depth_combo.findData(
-                    _normalize_ancestor_depth(rules.get("ancestor_depth", "all"))
+                    _normalize_start_depth(rules.get("ancestor_depth"))
                 )
             )
             self.descendant_rule_combo.setCurrentIndex(self.descendant_rule_combo.findData(rules["descendants"]))
+            with QSignalBlocker(self.descendant_depth_combo):
+                depth = _normalize_start_depth(rules.get("descendant_depth"))
+                self.descendant_depth_combo.setCurrentIndex(self.descendant_depth_combo.findData(depth))
             self.ancestor_rule_combo.blockSignals(False)
             self.ancestor_depth_combo.blockSignals(False)
             self.descendant_rule_combo.blockSignals(False)
         self._update_enabled()
+
+    def _set_start_person_paused(self, paused):
+        row = self.selected_list.currentRow()
+        if not 0 <= row < len(self.selected_ids):
+            return
+        pid = self.selected_ids[row]
+        rules = self.start_rules.setdefault(pid, dict(_START_RULE_DEFAULTS))
+        if paused:
+            rules['paused'] = True
+        else:
+            rules.pop('paused', None)
+        self.selected_list.set_person_paused(row, paused)
+        self._mark_project_dirty()
+        self._current_start_person_changed()
 
     def _kinship_path_visibility_changed(self, shown):
         if shown:
@@ -3780,9 +3869,10 @@ class MainWindow(QMainWindow):
 
     def _update_kinship_navigation(self):
         row = self.selected_list.currentRow() if hasattr(self, "selected_list") else -1
+        active = self._active_start_ids()
         valid = (self.doc is not None and 0 <= row < len(self.selected_ids)
-                 and self.selected_ids[row] in self.doc.people)
-        others = ([p for p in self.selected_ids if p != self.selected_ids[row] and p in self.doc.people]
+                 and self.selected_ids[row] in active and self.selected_ids[row] in self.doc.people)
+        others = ([p for p in active if p != self.selected_ids[row] and p in self.doc.people]
                   if valid else [])
         comparison = self.kinship_compare_combo.currentData()
         choices = [(tr('Alle'), None)]
@@ -3810,7 +3900,7 @@ class MainWindow(QMainWindow):
             if self._kinship_index is None:
                 self._kinship_index = KinshipIndex(self.doc)
             if self.kinship_all_checkbox.isChecked():
-                starts = tuple(sorted(self.selected_ids))
+                starts = tuple(sorted(active))
                 scope = ('all', starts, self._kinship_view_options(), together)
                 self._kinship_search_keys = (starts,)
             else:
@@ -3941,6 +4031,7 @@ class MainWindow(QMainWindow):
             self._show_kinship_info("")
             return
         xref = self.selected_ids[row]
+        active = self._active_start_ids()
         person = self.doc.people.get(xref)
         if not person:
             self._show_kinship_info(tr('{0} fehlt in dieser GEDCOM-Datei.', f'{html.escape(xref)}'))
@@ -3957,14 +4048,16 @@ class MainWindow(QMainWindow):
             if date or place:
                 lines.append(label + ": " + ", ".join(filter(None, (date, place))))
         sections = ["<br>".join(map(html.escape, lines))]
-        if len(self.selected_ids) > 1:
+        if xref not in active:
+            sections.append('<p>' + html.escape(tr('Temporär deaktiviert')) + '</p>')
+        elif len(active) > 1:
             if self._kinship_index is None:
                 self._kinship_index = KinshipIndex(self.doc)
             sections.append(tr('<p><b>Beziehungen zur markierten Person</b></p>'))
             comparison = self.kinship_compare_combo.currentData() if self.show_kinship_path.isChecked() else None
             show_all_common = self.show_kinship_path.isChecked() and self.kinship_all_checkbox.isChecked()
             for other_row, other in enumerate(self.selected_ids):
-                if other == xref or comparison is not None and other != comparison:
+                if other not in active or other == xref or comparison is not None and other != comparison:
                     continue
                 lines = []
                 relative = self.doc.people.get(other)
@@ -3974,7 +4067,7 @@ class MainWindow(QMainWindow):
                     relation = self._kinship_index.describe(xref, other, relative.sex, nearest)
                     paths_visible = self.show_kinship_path.isChecked()
                     entries = (self._selected_kinship_connections(
-                        self.selected_ids if show_all_common else (xref, other)) if paths_visible else ())
+                        active if show_all_common else (xref, other)) if paths_visible else ())
                     older_connection = paths_visible and (self._kinship_active_key != (0, 0) or show_all_common)
                     if older_connection:
                         lines.append(_RelationshipInfoLine(name, relation, tr('Jüngste Verbindung'), muted=True))
@@ -3982,7 +4075,9 @@ class MainWindow(QMainWindow):
                             current = self._kinship_index.describe_path_connection(xref, other, relative.sex, entries[0])
                             lines.append(_RelationshipInfoLine(name, current, tr('Aktuelle Verbindung')))
                     else:
-                        lines.append(_RelationshipInfoLine(name, relation))
+                        current = (self._kinship_index.describe(
+                            xref, other, relative.sex, connection=entries[0]) if entries else relation)
+                        lines.append(_RelationshipInfoLine(name, current))
                     if note := self._kinship_inbreeding_note(other):
                         lines.append(note)
                     catalog = self._kinship_view_catalog((xref, other))
@@ -4004,13 +4099,16 @@ class MainWindow(QMainWindow):
                             lines.append(self._kinship_connection_caption((xref, other), entry))
                             lines.append(self._kinship_depth_settings_text(entry))
                             lines.append(self._kinship_graph_link(entry, (first, second), tr('Grafik dieser Verbindung anzeigen')))
-                            lines.extend(self._kinship_person_label(pid) for pid in left)
+                            lines.append('')
+                            if left:
+                                lines.append(_KinshipPathSection(names[0],
+                                    tuple(self._kinship_person_label(pid) for pid in left)))
                             label = tr('Gemeinsames Elternpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
-                            lines.append(None)
-                            lines.append(label + ":")
-                            lines.extend(self._kinship_person_label(pid) for pid in ancestors)
-                            lines.append(None)
-                            lines.extend(self._kinship_person_label(pid) for pid in right)
+                            lines.append(_KinshipPathSection(label,
+                                tuple(self._kinship_person_label(pid) for pid in ancestors), common_ancestors=True))
+                            if right:
+                                lines.append(_KinshipPathSection(names[1],
+                                    tuple(self._kinship_person_label(pid) for pid in right)))
                             lines.append("")
                         if not entries:
                             lines.append(self._kinship_search_message((xref, other)) or tr('Für dieses Personenpaar gibt es an dieser Position keine weitere Verbindung.')
@@ -4021,16 +4119,17 @@ class MainWindow(QMainWindow):
                 sections.append(self._kinship_lines_html(lines))
                 sections.append(self._kinship_pair_rule())
             if show_all_common:
-                visible = self.selected_ids if comparison is None else [p for p in self.selected_ids if p in (xref, comparison)]
-                sections.append(self._all_common_connections_html(visible))
+                visible = active if comparison is None else [p for p in active if p in (xref, comparison)]
+                sections.append(self._all_common_connections_html(active, visible))
         self._show_kinship_info("".join(sections))
 
     def _kinship_overview_html(self, marked):
         self._kinship_overview_links.clear()
         comparison = self.kinship_compare_combo.currentData()
         all_common = self.kinship_all_checkbox.isChecked()
-        options = self.selected_ids if comparison is None else (comparison,)
-        groups = [(other, self._kinship_view_catalog(self.selected_ids if all_common else (marked, other)))
+        active = self._active_start_ids()
+        options = active if comparison is None else (comparison,)
+        groups = [(other, self._kinship_view_catalog(active if all_common else (marked, other)))
                   for other in options if other != marked and other in self.doc.people]
         page_size = _KINSHIP_OVERVIEW_PAGE_SIZE
         row_count = sum(len(catalog) for _, catalog in groups)
@@ -4053,6 +4152,8 @@ class MainWindow(QMainWindow):
         if all_common:
             sections.append('<p>' + html.escape(tr('MRCA aller Startpersonen')) + '</p>')
 
+        list_view = self.kinship_result_view.currentData() == 'table'
+        list_rows = []
         group_start = 0
         for other, catalog in groups:
             entries = catalog[max(0, first_row - group_start):max(0, last_row - group_start)]
@@ -4063,23 +4164,38 @@ class MainWindow(QMainWindow):
             name = person.name.replace('/', '').strip() or other
             if note := self._kinship_inbreeding_note(other):
                 name += f' · {note}'
-            sections.append('<p><b>' + html.escape(name) + '</b></p>')
-            sections.append('<table cellspacing="0" cellpadding="4">')
+            if not list_view:
+                sections.append('<p><b>' + html.escape(name) + '</b></p>')
+                sections.append('<table cellspacing="0" cellpadding="4">')
             for entry in entries:
                 token = str(len(self._kinship_overview_links))
                 self._kinship_overview_links[token] = (other, (entry.offset, entry.position))
                 degree = self._kinship_index.describe_path_connection(marked, other, person.sex, entry)
-                sections.append(f'<tr><td>{entry.number}.</td><td>'
-                                f'<a href="kinship-connection:{token}">{html.escape(degree)}</a></td></tr>')
-            sections.append('</table>')
+                link = f'<a href="kinship-connection:{token}">{html.escape(degree)}</a>'
+                if list_view:
+                    ancestors = '<br>'.join(html.escape(self._kinship_person_label(pid))
+                                            for pid in entry.ancestors)
+                    list_rows.append((html.escape(name), f'{entry.number}. {link}', ancestors))
+                else:
+                    sections.append(f'<tr><td>{entry.number}.</td><td>{link}</td></tr>')
+            if not list_view:
+                sections.append('</table>')
+        if list_rows:
+            sections.append(self._kinship_list_table(
+                (tr('Vergleichsperson:').rstrip(':'), tr('Verwandtschaft'), tr('Gemeinsame Vorfahren')),
+                list_rows))
         if not row_count:
             sections.append('<p>' + html.escape(tr('Keine Verbindung')) + '</p>')
         return ''.join(sections)
 
     def _kinship_lines_html(self, lines):
+        def relation_html(line, include_name=True):
+            caption = html.escape(line.caption) + ': ' if line.caption else ''
+            name = html.escape(line.name) + ' → ' if include_name else ''
+            result = caption + name + '<u>' + html.escape(line.relation) + '</u>'
+            return '<span style="color:#808080">' + result + '</span>' if line.muted else result
+
         def line_html(line):
-            if line is None:
-                return self.start_person_info.separator
             if line == self.start_person_info.path_separator:
                 return line
             if isinstance(line, _KinshipGraphLink):
@@ -4087,12 +4203,53 @@ class MainWindow(QMainWindow):
                         + html.escape(tr('Erzeugt nur diesen ausgewählten Verbindungsweg als Grafik.'), quote=True)
                         + '">' + html.escape(line.caption) + '</a>')
             if isinstance(line, _RelationshipInfoLine):
-                caption = html.escape(line.caption) + ': ' if line.caption else ''
-                result = caption + html.escape(line.name) + ' → <u>' + html.escape(line.relation) + '</u>'
-                return '<span style="color:#808080">' + result + '</span>' if line.muted else result
+                return relation_html(line)
             return html.escape(line)
-        return '<p>' + '<br>'.join(
-            line_html(line) for line in lines) + '</p>'
+
+        def text_lines(values):
+            return '<p>' + '<br>'.join(line_html(line) for line in values) + '</p>'
+
+        if self.kinship_result_view.currentData() == 'table':
+            def group_kind(line):
+                return type(line) if isinstance(line, (_KinshipPathSection, _RelationshipInfoLine)) else str
+
+            parts = []
+            for kind, group in groupby(lines, group_kind):
+                if kind is _KinshipPathSection:
+                    parts.append(self._kinship_list_table((tr('Abschnitt'), tr('Personen')),
+                        ((line_html(section.heading), '<br>'.join(map(html.escape, section.people)))
+                         for section in group)))
+                elif kind is _RelationshipInfoLine:
+                    parts.append(self._kinship_list_table(
+                        (tr('Vergleichsperson:').rstrip(':'), tr('Verwandtschaft')),
+                        ((html.escape(line.name), relation_html(line, include_name=False))
+                         for line in group)))
+                else:
+                    parts.append(text_lines(group))
+            return ''.join(parts)
+
+        text = []
+        for line in lines:
+            if not isinstance(line, _KinshipPathSection):
+                text.append(line)
+                continue
+            if isinstance(line.heading, _KinshipGraphLink):
+                if text and text[-1] == '':
+                    text.append(self.start_person_info.path_separator)
+                text.extend((line.heading, *line.people, ''))
+            elif line.common_ancestors:
+                text.extend(('---', line.heading + ':', *line.people, '---'))
+            else:
+                text.extend(line.people)
+        return text_lines(text)
+
+    @staticmethod
+    def _kinship_list_table(headings, rows):
+        header = ''.join(f'<th align="left">{html.escape(label)}</th>' for label in headings)
+        body = ''.join('<tr>' + ''.join(f'<td valign="top">{cell}</td>' for cell in row)
+                       + '</tr>' for row in rows)
+        return ('<table width="100%" border="1" bordercolor="#aeb9c4" cellspacing="0" cellpadding="5">'
+                f'<thead><tr>{header}</tr></thead><tbody>{body}</tbody></table>')
 
     @staticmethod
     def _kinship_pair_rule():
@@ -4100,15 +4257,15 @@ class MainWindow(QMainWindow):
                 '<td height="4" bgcolor="#000000" '
                 'style="font-size:1px; line-height:4px;">&#160;</td></tr></table>')
 
-    def _all_common_connections_html(self, visible):
+    def _all_common_connections_html(self, active, visible):
         index = self._kinship_index
         # Always calculate from the entire selection; visible only filters branches below.
-        entries = self._selected_kinship_connections(self.selected_ids)
+        entries = self._selected_kinship_connections(active)
         heading = '<p><b>' + html.escape(tr('MRCA aller Startpersonen')) + '</b></p>'
-        lines = [tr('Ermittelt für {0} Startpersonen · angezeigte Wege: {1}', len(self.selected_ids), len(visible))]
+        lines = [tr('Ermittelt für {0} Startpersonen · angezeigte Wege: {1}', len(active), len(visible))]
         if not entries:
-            lines.append(self._kinship_search_message(self.selected_ids) or tr('Keine weitere Verbindung aller Startpersonen an dieser Position.')
-                         if index.nearest_all(self.selected_ids) else
+            lines.append(self._kinship_search_message(active) or tr('Keine weitere Verbindung aller Startpersonen an dieser Position.')
+                         if index.nearest_all(active) else
                          tr('Kein gemeinsamer biologischer Vorfahr aller Startpersonen gefunden.'))
         for number, entry in enumerate(entries):
             ancestors = entry.ancestors
@@ -4124,27 +4281,23 @@ class MainWindow(QMainWindow):
                     current = index.describe_path_connection(marked, other, person.sex, entry)
                     lines.append(_RelationshipInfoLine(name, nearest, tr('Jüngste Verbindung'), muted=True))
                     lines.append(_RelationshipInfoLine(name, current, tr('Aktuelle Verbindung')))
-            lines.append(self._kinship_connection_caption(self.selected_ids, entry))
+            lines.append(self._kinship_connection_caption(active, entry))
             lines.append(self._kinship_depth_settings_text(entry))
             lines.append(self._kinship_graph_link(entry, visible, tr('Grafik dieser Verbindung anzeigen')))
-            lines.extend((None, (tr('Gemeinsames Elternpaar') if len(ancestors) == 2
-                                 else tr('Gemeinsamer Vorfahr')) + ':'))
-            lines.extend(self._kinship_person_label(pid) for pid in ancestors)
-            lines.append(None)
-            for path_number, start in enumerate(visible):
+            lines.append('')
+            label = tr('Gemeinsames Elternpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
+            lines.append(_KinshipPathSection(label,
+                tuple(self._kinship_person_label(pid) for pid in ancestors), common_ancestors=True))
+            for start in visible:
                 person = self.doc.people.get(start)
                 if person is None:
                     continue
-                if path_number:
-                    lines.append(self.start_person_info.path_separator)
-                lines.append(self._kinship_graph_link(entry, (start,),
-                    tr('Weg zur Startperson {0}:', person.name.replace('/', '').strip() or start)))
+                branch_link = self._kinship_graph_link(entry, (start,),
+                    tr('Weg zur Startperson {0}:', person.name.replace('/', '').strip() or start))
                 branch = tuple(reversed(index.path_for_connection(start, entry)[:-1]))
-                if branch:
-                    lines.extend(self._kinship_person_label(pid) for pid in branch)
-                else:
-                    lines.append(tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'))
-                lines.append('')
+                people = tuple(self._kinship_person_label(pid) for pid in branch) or (
+                    tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'),)
+                lines.append(_KinshipPathSection(branch_link, people))
         return heading + self._kinship_lines_html(lines) + self._kinship_pair_rule()
 
     def _mrca_settings_changed(self, *_):
@@ -4196,14 +4349,17 @@ class MainWindow(QMainWindow):
                 for document, entry, visible in self._kinship_graph_links.values()):
             return choice[1]
         if self.kinship_all_checkbox.isChecked():
-            entries = self._selected_kinship_connections(self.selected_ids)
+            entries = self._selected_kinship_connections(self._active_start_ids())
         else:
             row = self.selected_list.currentRow()
             if not 0 <= row < len(self.selected_ids):
                 return None
             start = self.selected_ids[row]
+            active = self._active_start_ids()
+            if start not in active:
+                return None
             comparison = self.kinship_compare_combo.currentData()
-            entries = tuple(entry for other in self.selected_ids
+            entries = tuple(entry for other in active
                             if other != start and (comparison is None or other == comparison)
                             for entry in self._selected_kinship_connections((start, other)))
         return entries[0] if len(entries) == 1 else None
@@ -4246,11 +4402,13 @@ class MainWindow(QMainWindow):
         rules = {pid: {
             'ancestors': _normalize_start_scope(state['start_rules'][pid]['ancestors'], 'none'),
             'descendants': _normalize_start_scope(state['start_rules'][pid]['descendants'], 'none'),
-            'ancestor_depth': _normalize_ancestor_depth(state['start_rules'][pid].get('ancestor_depth', 'all')),
+            'ancestor_depth': _normalize_start_depth(state['start_rules'][pid].get('ancestor_depth')),
+            'descendant_depth': _normalize_start_depth(state['start_rules'][pid].get('descendant_depth')),
         } for pid in ids}
         for pid in ids:
-            if state['start_rules'][pid].get('hide_siblings') is True:
-                rules[pid]['hide_siblings'] = True
+            for flag in ('hide_siblings', 'paused'):
+                if state['start_rules'][pid].get(flag) is True:
+                    rules[pid][flag] = True
         self.start_rules = rules
         self.sibling_settings, self.spouse_settings = siblings, spouses
         for key, value in mrca.items():
@@ -4269,7 +4427,7 @@ class MainWindow(QMainWindow):
         self.selected_list.setRowCount(0)
         for pid in ids:
             person = self.doc.people[pid]
-            self.selected_list.append_person(pid, person)
+            self.selected_list.append_person(pid, person, paused=self.start_rules.get(pid, {}).get('paused', False))
         self.selected_list.setCurrentRow(ids.index(marked) if marked in ids else 0)
         del blocker
         self._update_selected_list_height()
@@ -4318,13 +4476,14 @@ class MainWindow(QMainWindow):
             return
         # A pair chosen from a larger list must not leave the other starts as
         # isolated boxes in the normal network. Undo retains the whole selection.
-        starts = tuple(pid for pid in self.selected_ids if pid in entry.starts)
+        starts = tuple(pid for pid in self._active_start_ids() if pid in entry.starts)
         selected = MRCAPathSelection.from_connection(entry, starts)
         self._adopt_mrca_path(selected, starts, self.kinship_all_checkbox.isChecked())
 
     def _adopt_current_marriage_circle(self, *_):
         circle = self.ancestry_panel.current_circle()
-        if circle is None or self._calculation_in_progress:
+        if (circle is None or self._calculation_in_progress or any(
+                self.start_rules.get(pid, {}).get('paused') for pid in circle.pair)):
             return
         try:
             selected = MRCAPathSelection(circle.pair, circle.ancestors, circle.paths,
@@ -4339,9 +4498,14 @@ class MainWindow(QMainWindow):
         if self.mrca_selected_connection is None:
             self._mrca_before_adoption = self._capture_network_rule_state()
         self.mrca_selected_connection = None
-        self._replace_start_selection(list(starts))
-        self.start_rules = {pid: dict(self.start_rules.get(pid, _START_RULE_DEFAULTS),
-                                     ancestors='none', descendants='none') for pid in starts}
+        paused_rules = {pid: self.start_rules[pid] for pid in self.selected_ids
+                        if self.start_rules.get(pid, {}).get('paused')}
+        retained = [*starts, *paused_rules]
+        self.start_rules = {**paused_rules, **{
+            pid: dict(self.start_rules.get(pid, _START_RULE_DEFAULTS), ancestors='none', descendants='none')
+            for pid in starts
+        }}
+        self._replace_start_selection(retained)
         self.sibling_settings = replace(self.sibling_settings,
             before_mode='none', after_mode='none', include_own_siblings=False)
         self.spouse_settings = replace(self.spouse_settings, enabled=False, include_own=False)
@@ -4371,18 +4535,32 @@ class MainWindow(QMainWindow):
         self._sync_network_rule_controls()
         self._mark_project_dirty()
 
+    def _active_mrca_pin(self, active):
+        selected = self.mrca_selected_connection
+        if selected and set(selected.context_starts or selected.starts) == set(active):
+            return selected
+        return None
+
+    def _invalidate_mrca_adoption_for_selection_change(self):
+        if self.mrca_selected_connection is not None:
+            self.mrca_selected_connection = None
+            self._mrca_before_adoption = None
+            self._mrca_adoption_notice = 'Die Startpersonenauswahl wurde geändert. Die übernommene Verbindung ist aufgehoben; es gelten wieder die normalen MRCA-Einstellungen.'
+
     def _update_mrca_adoption_ui(self):
         if not hasattr(self, 'mrca_adopt_button'):
             return
         selected = self.mrca_selected_connection
-        if selected and set(selected.context_starts or selected.starts) != set(self.selected_ids):
-            self.mrca_selected_connection = selected = None
-            self._mrca_before_adoption = None
-            self._mrca_adoption_notice = 'Die Startpersonenauswahl wurde geändert. Die übernommene Verbindung ist aufgehoben; es gelten wieder die normalen MRCA-Einstellungen.'
+        if selected and not set(selected.context_starts or selected.starts) <= set(self.selected_ids):
+            self._invalidate_mrca_adoption_for_selection_change()
+            selected = None
+        pinned_here = self._active_mrca_pin(self._active_start_ids()) is not None
         available = self._current_kinship_adoption_candidate() is not None
         self.mrca_adopt_button.setEnabled(available and not self._calculation_in_progress)
+        circle = self.ancestry_panel.current_circle()
         self.mrca_adopt_circle_button.setEnabled(
-            not self._calculation_in_progress and self.ancestry_panel.current_circle() is not None)
+            not self._calculation_in_progress and circle is not None
+            and not any(self.start_rules.get(pid, {}).get('paused') for pid in circle.pair))
         self.mrca_clear_adoption_button.setVisible(selected is not None)
         self.mrca_clear_adoption_button.setEnabled(not self._calculation_in_progress)
         text = tr(self._mrca_adoption_notice)
@@ -4391,22 +4569,27 @@ class MainWindow(QMainWindow):
                                for pid in selected.ancestors)
             text = tr('Fest übernommen: {0} · {1} · {2} Startpersonen. Andere Regeln ergänzen diese Verbindung.',
                       selected.label, names, len(selected.starts))
+            if not pinned_here:
+                text = tr('Übernommene Verbindung pausiert: {0} · {1}', selected.label, names)
         self.mrca_adoption_label.setText(text)
         self.mrca_adoption_label.setVisible(bool(text))
         active = self.mrca_enabled_checkbox.isEnabled() and self.mrca_enabled
         for widget in (self.mrca_mode_combo, self.mrca_limit_combo,
                        self.mrca_independent_checkbox, self.mrca_only_common_checkbox):
-            widget.setEnabled(active and selected is None)
+            widget.setEnabled(active and not pinned_here)
 
     def _start_rule_combo_changed(self, *_):
         row = self.selected_list.currentRow()
         if not 0 <= row < len(self.selected_ids):
             return
         xref = self.selected_ids[row]
+        if self.start_rules.get(xref, {}).get('paused'):
+            return
         new_rules = {
             "ancestors": self.ancestor_rule_combo.currentData(),
             "ancestor_depth": self.ancestor_depth_combo.currentData(),
             "descendants": self.descendant_rule_combo.currentData(),
+            "descendant_depth": self.descendant_depth_combo.currentData(),
         }
         if self.hide_siblings_checkbox.isChecked():
             new_rules['hide_siblings'] = True
@@ -4420,7 +4603,7 @@ class MainWindow(QMainWindow):
         if self.doc is None or not self.selected_ids:
             return
         changed = False
-        for pid in self.selected_ids:
+        for pid in self._active_start_ids():
             values = dict(self.start_rules.get(pid, _START_RULE_DEFAULTS), **rules)
             if self.start_rules.get(pid) != values:
                 self.start_rules[pid] = values
@@ -4430,23 +4613,25 @@ class MainWindow(QMainWindow):
         self._sync_start_rule_controls()
 
     def _apply_start_rules_to_all(self, *_):
-        if self.doc is None or not 0 <= self.selected_list.currentRow() < len(self.selected_ids):
+        if (self.doc is None or not 0 <= self.selected_list.currentRow() < len(self.selected_ids)
+                or not self.start_rule_fields.isEnabled()):
             return
         self._set_start_rules_for_all({
             'ancestors': self.ancestor_rule_combo.currentData(),
             'ancestor_depth': self.ancestor_depth_combo.currentData(),
             'descendants': self.descendant_rule_combo.currentData(),
+            'descendant_depth': self.descendant_depth_combo.currentData(),
         })
-        self.statusBar().showMessage(tr('Regeln für {0} Startpersonen übernommen.', len(self.selected_ids)), 5000)
+        self.statusBar().showMessage(tr('Regeln für {0} Startpersonen übernommen.', len(self._active_start_ids())), 5000)
 
     def _reset_all_start_rules(self, *_):
-        if self.doc is None or not self.selected_ids:
+        if self.doc is None or not self.start_rule_fields.isEnabled():
             return
         self._set_start_rules_for_all(_START_RULE_DEFAULTS)
-        self.statusBar().showMessage(tr('Alle Startpersonen: Vorfahren und Nachfahren auf „Keine“ zurückgesetzt.'), 5000)
+        self.statusBar().showMessage(tr('Aktive Startpersonen: Vorfahren und Nachfahren auf „Keine“ zurückgesetzt.'), 5000)
 
     def _sync_sibling_boundary_controls(self):
-        enabled = self.sibling_boundary_combo.currentData() != "all"
+        enabled = self.sibling_boundary_combo.currentData() not in ("all", 0)
         self.sibling_before_combo.setEnabled(enabled)
         self.sibling_before_label.setEnabled(enabled)
         self.own_sibling_partners_checkbox.setEnabled(self.sibling_own_checkbox.isChecked())
@@ -4715,20 +4900,25 @@ class MainWindow(QMainWindow):
             self.start_rules[xref] = {
                 "ancestors": _normalize_start_scope(
                     raw_rules.get("ancestors"), _START_RULE_DEFAULTS["ancestors"]),
-                "ancestor_depth": _normalize_ancestor_depth(
+                "ancestor_depth": _normalize_start_depth(
                     raw_rules.get("ancestor_depth", "all")),
+                "descendant_depth": _normalize_start_depth(raw_rules.get("descendant_depth")),
                 "descendants": _normalize_start_scope(
                     raw_rules.get("descendants"), _START_RULE_DEFAULTS["descendants"]),
             }
-            if raw_rules.get("hide_siblings") is True:
-                self.start_rules[xref]["hide_siblings"] = True
+            for flag in ("hide_siblings", "paused"):
+                if raw_rules.get(flag) is True:
+                    self.start_rules[xref][flag] = True
             person = doc.people.get(xref)
-            self.selected_list.append_person(xref, person)
+            self.selected_list.append_person(xref, person, paused=self.start_rules[xref].get('paused', False))
         self._update_import_summary()
         if raw_mrca.get('selected_connection') is not None:
             try:
                 pin = MRCAPathSelection.from_dict(raw_mrca['selected_connection'])
-                calculate_selected_mrca(doc, self.selected_ids, MRCASettings(
+                pin_starts = pin.context_starts or pin.starts
+                if not set(pin_starts) <= set(self.selected_ids):
+                    raise ValueError('Saved MRCA start missing from selection')
+                calculate_selected_mrca(doc, pin_starts, MRCASettings(
                     only_common_to_all=self.mrca_only_common_to_all, selected_connection=pin))
                 self.mrca_selected_connection = pin
                 self._mrca_before_adoption = raw_mrca.get('before_adoption')
@@ -4751,19 +4941,22 @@ class MainWindow(QMainWindow):
         self.summary_label.setToolTip(text)
 
     def calculate_start_rules(self, *_):
-        if self.doc is None or not self.selected_ids or self._calculation_in_progress:
+        active = self._active_start_ids()
+        if self.doc is None or not active or self._calculation_in_progress:
             return
         rules = []
-        for xref in self.selected_ids:
+        for xref in active:
             values = self.start_rules.get(xref, _START_RULE_DEFAULTS)
+            descendant_depth = _normalize_start_depth(values.get("descendant_depth"))
             rules.append(StartPersonRules(
                 xref,
                 _engine_scope(values["ancestors"]),
                 _engine_scope(values["descendants"]),
-                None if _normalize_ancestor_depth(
+                None if _normalize_start_depth(
                     values.get("ancestor_depth", "all")) == "all"
                 else int(values["ancestor_depth"]),
                 hide_siblings=values.get("hide_siblings", False),
+                descendant_depth=None if descendant_depth == "all" else descendant_depth,
             ))
         self._calculation_token += 1
         token = self._calculation_token
@@ -4772,11 +4965,11 @@ class MainWindow(QMainWindow):
             token, self.doc, rules, self.sibling_settings,
             MRCASettings(self.mrca_mode, self.mrca_only_common_to_all,
                          self.mrca_independent_paths, self.mrca_maximum_generation,
-                         self.mrca_selected_connection)
-            if self.mrca_enabled and len(self.selected_ids) >= 2 else None,
+                         self._active_mrca_pin(active))
+            if self.mrca_enabled and len(active) >= 2 else None,
             self.always_show_spouses,
             spouse_settings=self.spouse_settings,
-            start_connections=self.start_connections_checkbox.isChecked() and len(self.selected_ids) >= 2,
+            start_connections=self.start_connections_checkbox.isChecked() and len(active) >= 2,
             partner_bridges=self.partner_bridges_checkbox.isChecked(),
             maximum_route_points=self.route_points_combo.currentData(),
         )
@@ -5376,6 +5569,7 @@ class MainWindow(QMainWindow):
                      if pid in self.doc.people and pid not in existing]
         if not additions:
             return 0
+        self._invalidate_mrca_adoption_for_selection_change()
         keep_graph = (preserve_graph
                       and self.kinship_content_stack.currentIndex() == 1
                       and self._kinship_graph_viewer is not None)

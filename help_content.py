@@ -153,10 +153,10 @@ vergrößern die Informationsbereiche in Breite und Höhe.</p>
 <p>Neue Startpersonen beginnen mit <b>Vorfahren: Keine</b> und <b>Nachfahren: Keine</b>.
 Damit werden nicht automatisch große Ahnen- oder Nachfahrenbäume ergänzt. Die MRCA-Suche
 ermittelt ihre Verbindungen trotzdem unabhängig davon.</p>
-<p><b>Für alle Startpersonen übernehmen</b> überträgt die drei angezeigten Einstellungen
-für Vorfahren, Vorfahrentiefe und Nachfahren auf alle Startpersonen.
+<p><b>Für alle Startpersonen übernehmen</b> überträgt Vorfahren, Nachfahren und beide
+Tiefengrenzen auf alle Startpersonen.
 <b>Alle auf Standard zurücksetzen</b> setzt bei allen Vorfahren und Nachfahren auf
-<b>Keine</b> und die Vorfahrentiefe auf <b>Alle</b>. Sie ist dann ausgegraut.
+<b>Keine</b> und beide Tiefengrenzen auf <b>Alle</b>. Sie sind dann ausgegraut.
 MRCA und andere Zusatzregeln bleiben unverändert. Die Berechnung startet erst auf Klick.</p>
 <p>Diese Einstellungen gelten jeweils für die angeklickte Startperson.
 <b>Alle</b> nimmt sämtliche erreichbaren biologischen Vorfahren oder Nachfahren auf,
@@ -167,6 +167,8 @@ mit den Töchtern. Anschließend wird die jeweilige Verzweigung vollständig wei
 <p><b>Vorfahrentiefe</b> begrenzt die normale Vorfahrenauswahl.
 −1 umfasst die Eltern, −2 auch die Großeltern, bis −15. <b>Alle</b> hebt diese Grenze auf.
 Bei Vorfahren = Keine ist das Feld ausgegraut.</p>
+<p><b>Nachfahrentiefe</b> begrenzt die Nachfahren analog. +1 zeigt Kinder, +2 auch Enkel,
+bis +15. Standard ist <b>Alle</b>. Bei Nachfahren = Keine ist das Feld ausgegraut.</p>
 
 <h2 id="siblings">4. Geschwister</h2>
 <p>Damit ergänzst du zum Beispiel Onkel, Tanten oder Geschwister der Großeltern.</p>
@@ -176,7 +178,9 @@ die Geschwisterregeln für diese eine Startperson.</p>
 <li><b>Eigene Geschwister einbeziehen</b> ergänzt die biologischen Geschwister der Startpersonen.</li>
 <li><b>Nur für Personen mit aktivierten Vorfahren</b> bindet die Suche an die Vorfahrenauswahl
 der jeweiligen Startperson. Bei Vorfahren = Keine liefert sie keine Geschwister von Vorfahren.</li>
-<li><b>Gen.-limit</b> (-1 bis -10 oder Alle) teilt die Ahnenreihe für die beiden Geschwisterfilter auf.</li>
+<li><b>Gen.-limit</b> (0 bis −10 oder Alle) steuert, für welche Generationen Geschwister gesucht werden.</li>
+<li>Bei <b>0</b> gilt <b>Nach Grenze</b> nur für eigene Geschwister. Wähle dort
+<b>Mit biologischen Nachfahren</b>, um auch ihre Nachfahren zu sehen. <b>Vor Grenze</b> ist ausgegraut.</li>
 <li><b>Vor Grenze</b> bedeutet zeitlich älter. Bei −3 sind das Generation −4 und weiter zurück.</li>
 <li><b>Nach Grenze</b> umfasst bei −3 die Generationen −1 bis einschließlich −3.</li>
 <li>Bei <b>Alle</b> gilt Nach Grenze für sämtliche Vorfahrengenerationen; Vor Grenze ist deaktiviert.</li>
@@ -359,13 +363,13 @@ auf ausdrücklichen Klick auf <b>Ahnen-Netzwerk Berechnen</b> neu erstellt.</p>
 
 <h2 id="start">3. Individuelle Vorfahren- und Nachfahrenregeln</h2>
 <p>Der Standard für neue Startpersonen ist Vorfahren=Keine, Nachfahren=Keine
-und Vorfahrentiefe=Alle. Explizit gespeicherte Regeln bestehender Projekte werden
+und beide Tiefengrenzen=Alle. Explizit gespeicherte Regeln bestehender Projekte werden
 unverändert geladen; die neuen Standards ersetzen diese nicht.</p>
-<p><b>Für alle Startpersonen übernehmen</b> kopiert ausschließlich Vorfahren,
-Vorfahrentiefe und Nachfahren aus den sichtbaren Feldern auf alle Startpersonen.
+<p><b>Für alle Startpersonen übernehmen</b> kopiert Vorfahren, Nachfahren und beide
+Tiefengrenzen aus den sichtbaren Feldern auf alle Startpersonen.
 Die Markierung bleibt eine Einzelauswahl; nach dem Übernehmen dürfen einzelne Personen
 wieder individuell geändert werden. <b>Alle auf Standard zurücksetzen</b> überschreibt
-diese drei Felder bei allen mit Keine/Alle/Keine. Andere Regeln und eine fest übernommene
+beide Richtungen mit Keine und beide Tiefengrenzen mit Alle. Andere Regeln und eine fest übernommene
 MRCA-Verbindung bleiben erhalten. Beide Aktionen sind explizite Sammeländerungen und
 starten weder Netzwerkberechnung noch Layout. Die geänderten Regeln werden im Projekt
 gespeichert. Die unabhängige MRCA-Berechnung und ihre Ergebnisse ändern sich dadurch nicht.</p>
@@ -386,6 +390,9 @@ auf ein Geschlecht eingeschränkte Kette.</p>
 Intern ist die Tiefe eine positive Anzahl Elternschritte. −1 lässt Eltern zu,
 −2 Eltern und Großeltern. Bei Vorfahren = Keine bleibt ein gespeicherter Tiefenwert
 erhalten, das Eingabefeld ist deaktiviert.</p>
+<p>Nachfahrentiefe bietet Alle oder +1 bis +15 und zählt biologische Eltern-Kind-Schritte
+ab der Startperson. Für nach individuellen Regeln einbezogene eigene Geschwister zählt
+dieselbe Tiefe ab dem Geschwister. Bei Nachfahren = Keine bleibt der gespeicherte Wert erhalten.</p>
 <p>Diese Grenze gilt für die normale Vorfahrenberechnung. MRCA hat eine eigenständige,
 von der Richtungsauswahl unabhängige Suche und sein eigenes maximales Gen.-Limit.</p>
 
@@ -409,6 +416,9 @@ und Vorfahrentiefe.</p>
 <tr><td>Nach Grenze</td><td>−1 bis einschließlich −3</td></tr>
 <tr><td>Vor Grenze</td><td>−4 und weiter zurück, begrenzt durch die individuelle Vorfahrentiefe</td></tr>
 </table>
+<p>Bei Gen.-limit 0 werden keine Geschwister aus Vorfahrengenerationen ergänzt.
+Nach Grenze filtert die eigenen Geschwister und kann deren biologische Nachfahren unabhängig
+von der individuellen Nachfahrenregel hinzufügen. Die gemeinsamen Eltern dienen als Verbindung.</p>
 <p>Bei Gen.-limit Alle gilt Nach Grenze für sämtliche Vorfahrengenerationen ohne zusätzliche
 Begrenzung durch die individuelle Vorfahrentiefe. Vor Grenze ist dann deaktiviert.
 Die Option Nur für Personen mit aktivierten Vorfahren begrenzt weiterhin die Vorfahrenauswahl.

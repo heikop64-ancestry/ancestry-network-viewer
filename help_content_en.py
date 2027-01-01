@@ -132,10 +132,10 @@ change the information area's width and height.</p>
 <p>New starting people default to <b>Ancestors: None</b> and <b>Descendants: None</b>,
 so large ancestral or descendant trees are not added automatically. MRCA search still
 finds its connecting paths independently.</p>
-<p><b>Apply to all starting people</b> copies the displayed ancestor, ancestor-depth
-and descendant settings to every starting person. <b>Reset all to defaults</b> sets
-ancestors and descendants to <b>None</b> and ancestor depth to <b>All</b>, then disables
-the depth field. MRCA and other additional rules remain unchanged. Calculation starts
+<p><b>Apply to all starting people</b> copies the ancestor and descendant rules and both depth
+limits to every starting person. <b>Reset all to defaults</b> sets ancestors and descendants to
+<b>None</b> and both depth limits to <b>All</b>, then disables the depth fields.
+MRCA and other additional rules remain unchanged. Calculation starts
 only when you click its button.</p>
 <p>These settings apply to the currently highlighted starting person. <b>All</b> includes all
 reachable biological ancestors or descendants; <b>None</b> excludes that direction.</p>
@@ -144,13 +144,17 @@ then follows all biological branches. <b>Father / son (Y)</b> works similarly fo
 <p><b>Ancestor depth</b> limits the normal ancestor selection: −1 includes parents, −2 also
 grandparents, up to −15. <b>All</b> removes the limit. The field is disabled when Ancestors is None.
 MRCA has its own independent search and limit.</p>
+<p><b>Descendant depth</b> limits descendants. +1 includes children, +2 also includes
+grandchildren, up to +15. <b>All</b> is the default. The field is disabled when Descendants is None.</p>
 <h2 id="siblings">4. Siblings</h2>
 <p><b>Never show siblings</b> under the highlighted starting person's rules skips sibling
 rules for that starting person.</p>
 <p>Adds biological siblings of ancestors, including half-siblings. Their shared parents may also
 be needed to draw the connection. At <b>Gen. limit −3</b>, <b>After limit</b> covers generations
 -1 to -3; <b>Before limit</b> means -4 and older, restricted by the individual ancestor depth.
-Choose -1 through -10 or All. With All, After limit covers every ancestor generation and Before limit is disabled.</p>
+Choose 0 through −10 or All. At <b>0</b>, <b>After limit</b> applies only to own siblings.
+Choose <b>With biological descendants</b> there to see their descendants too. Before limit is disabled
+at 0 and with All. All applies After limit to every ancestor generation.</p>
 <p>Each range can include no siblings, all siblings, siblings with partners, siblings with
 biological children, or siblings with biological descendants. The last option follows their
 biological descendants through further generations. Selected siblings also receive their immediate family. In With biological children mode, every generation of the sibling branch is followed, but individuals are included only if they themselves have biological children, unless the year rule includes them. <b>Partners of siblings’ descendants</b> adds recorded partners of every selected biological descendant (including own siblings’ descendants). Off by default; no additional family branches of those partners are followed.</p>
@@ -295,13 +299,13 @@ open. The network and diagram are only recalculated when explicitly clicking
 and usable person counts, ignored helper people, families, notes, media, character set and
 import-message count. The selected-person count updates when people are added or removed.</p>
 <h2 id="start">3. Individual ancestor and descendant rules</h2>
-<p>New starting people default to Ancestors=None, Descendants=None and Ancestor depth=All.
+<p>New starting people default to Ancestors=None, Descendants=None and both depth limits=All.
 Explicitly saved rules in existing projects are loaded unchanged; these defaults do not
 replace stored settings.</p>
-<p><b>Apply to all starting people</b> copies only the displayed ancestor, ancestor-depth
-and descendant settings to all starting people. Selection remains individual, and each
+<p><b>Apply to all starting people</b> copies the displayed ancestor and descendant rules
+and both depth limits to all starting people. Selection remains individual, and each
 person can be changed separately afterwards. <b>Reset all to defaults</b> overwrites
-these three settings with None/All/None for everyone. Other rules and any pinned MRCA
+both directions with None and both depth limits with All for everyone. Other rules and any pinned MRCA
 connection remain intact. These explicit bulk actions do not start network calculation
 or layout. Modified rules are saved with the project. The independent MRCA computation
 and its results are unaffected.</p>
@@ -316,6 +320,9 @@ These are first-branch choices, not chains restricted to one sex throughout.</p>
 <p>Ancestor depth offers All or −1 to −15. Internally it is a positive number of parent steps.
 −1 permits parents; −2 also grandparents. With Ancestors = None, a saved depth is retained but
 the control is disabled. MRCA has an independent search and its own maximum generation limit.</p>
+<p>Descendant depth offers All or +1 to +15 and counts biological parent-child steps from
+the starting person. For own siblings included by individual rules, the same depth is counted
+from the sibling. With Descendants = None, the saved depth is retained.</p>
 <h2 id="sibling">4. Siblings</h2>
 <p><b>Never show siblings</b> in the individual rules skips own siblings, siblings of
 ancestors, and branches added through them for that starting person. Other starting
@@ -330,6 +337,9 @@ from the normal individual calculation qualify, respecting X/Y and ancestor dept
 <table><tr><th>Generation limit −3</th><th>Range of ancestors whose siblings are sought</th></tr>
 <tr><td>After limit</td><td>−1 through −3 inclusive</td></tr>
 <tr><td>Before limit</td><td>−4 and older, bounded by individual ancestor depth</td></tr></table>
+<p>At generation limit 0, siblings of ancestors are excluded. After limit filters own
+siblings and can add their biological descendants independently of the individual descendant rule.
+Shared parents provide the connection.</p>
 <p>With All as the limit, After limit covers all ancestor generations without an additional
 individual ancestor depth cap; Before limit is disabled. Only for people with ancestors enabled
 still restricts the ancestor selection. If a person occurs on both sides through different

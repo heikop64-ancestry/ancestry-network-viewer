@@ -24,6 +24,7 @@ class StartPersonRules:
     # Maximum ancestor generations to calculate (1 = parents); None means all.
     ancestor_depth: int | None = None
     hide_siblings: bool = False
+    descendant_depth: int | None = None
 
     def __post_init__(self) -> None:
         if (self.ancestor_depth is not None
@@ -31,6 +32,10 @@ class StartPersonRules:
                      or not isinstance(self.ancestor_depth, int)
                      or not 1 <= self.ancestor_depth <= 15)):
             raise ValueError(tr("Vorfahrentiefe muss 'Alle' oder 1 bis 15 sein"))
+        if self.descendant_depth is not None and (
+            type(self.descendant_depth) is not int or not 1 <= self.descendant_depth <= 15
+        ):
+            raise ValueError(tr("Nachfahrentiefe muss 'Alle' oder 1 bis 15 sein"))
 
 @dataclass
 class StartPersonResult:
@@ -49,6 +54,7 @@ class StartPersonResult:
     # Own siblings inherit this rule; it cannot be inferred from visited edges.
     descendant_scope: Scope = False
     hide_siblings: bool = False
+    descendant_depth: int | None = None
 
     def iter_paths_to(self, direction: Direction, xref: str,
                       max_paths: int | None = None) -> Iterator[GenealogyPath]:
@@ -149,25 +155,27 @@ def _traverse_direction(document: GedcomDocument, root: str, direction: Directio
 
 
 def calculate_descendants(document: GedcomDocument, root: str, scope: Scope = False,
-                          *, parent_edges: list[ParentEdge] | None = None
+                          *, parent_edges: list[ParentEdge] | None = None,
+                          max_depth: int | None = None,
                           ) -> StartPersonResult:
     """Use the same first-step sex filter and full continuation as start rules."""
     return _traverse_direction(document, root, "descendants", scope,
-        biological_parent_edges(document) if parent_edges is None else parent_edges)
+        biological_parent_edges(document) if parent_edges is None else parent_edges,
+        max_depth=max_depth)
 
 
 def calculate_start_person(document: GedcomDocument, rules: StartPersonRules) -> StartPersonResult:
     """Evaluate one person's independent ancestor and descendant rule set."""
     all_edges = biological_parent_edges(document)
     combined = StartPersonResult(rules.person_xref, descendant_scope=rules.descendants,
-                                 hide_siblings=rules.hide_siblings)
+                                 hide_siblings=rules.hide_siblings,
+                                 descendant_depth=rules.descendant_depth)
     for direction, scope in (("ancestors", rules.ancestors),
                              ("descendants", rules.descendants)):
         # Even a "none" scope must validate the start xref. The traversal
         # returns the valid root at generation zero, or a missing/excluded
         # reference without adding it to the calculated graph.
-        max_depth = (rules.ancestor_depth
-                     if direction == "ancestors" and scope is not False else None)
+        max_depth = rules.ancestor_depth if direction == "ancestors" else rules.descendant_depth
         part = _traverse_direction(document, rules.person_xref, direction, scope,
                                    all_edges, max_depth=max_depth)
         combined.people.update(part.people)

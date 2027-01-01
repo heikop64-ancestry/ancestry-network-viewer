@@ -20,7 +20,7 @@ SiblingMode = Literal[
     "none", "all", "partnered", "biological_children", "biological_descendants"
 ]
 GenerationBoundary = int | Literal["all"]
-SIBLING_GENERATIONS = tuple(range(-1, -11, -1))
+SIBLING_GENERATIONS = tuple(range(0, -11, -1))
 SIBLING_CHILD_YEARS = tuple(range(1800, 2026, 25))
 ESTIMATED_GENERATION_YEARS = 30
 SiblingRange = Literal["before", "after", "own"]
@@ -45,8 +45,10 @@ class SiblingSettings:
             or self.always_children_from_year not in SIBLING_CHILD_YEARS
         ):
             raise ValueError(tr('Kinder-Jahresgrenze muss zwischen 1800 und 2025 in 25-Jahres-Schritten liegen oder Nie sein.'))
-        if self.generation_boundary not in (*SIBLING_GENERATIONS, "all"):
-            raise ValueError(tr("Geschwistergrenze muss zwischen -1 und -10 oder 'all' sein"))
+        if self.generation_boundary != "all" and (
+            type(self.generation_boundary) is not int or self.generation_boundary not in SIBLING_GENERATIONS
+        ):
+            raise ValueError(tr("Geschwistergrenze muss zwischen 0 und -10 oder 'all' sein"))
         allowed = {
             "none", "all", "partnered", "biological_children",
             "biological_descendants",
@@ -246,24 +248,28 @@ def calculate_siblings(document: GedcomDocument, calculation: CalculationResult,
         descendant_roots: set[str] = set()
         sibling_branch_people: set[str] = set()
         traversed_descendants: dict[str, set[str]] = defaultdict(set)
+        own_only = settings.generation_boundary == 0
+        own_mode = settings.after_mode if own_only else "none"
         traversal = (start_result.traversals.get("ancestors")
-                     if settings.only_selected_ancestors
+                     if settings.only_selected_ancestors or own_only
                      else biological_ancestors(document, [start_xref]))
         selected.source_traversal = traversal
         if traversal is None:
             per_start[start_xref] = selected
             continue
 
-        # This option is independent of the generation boundary and the
-        # before/after filters: it selects the start person's own biological
-        # siblings directly.
-        if settings.include_own_siblings:
-            own_descendants = {}
+        # The checkbox always selects own siblings. At generation zero the
+        # near-side filter can also select them and extend their branches.
+        if settings.include_own_siblings or own_mode != "none":
+            visited_own_siblings = set()
             for ancestor_edge in parents_by_child.get(start_xref, ()):
                 shared_parent = ancestor_edge.parent_xref
                 for sibling_edge in children_by_parent.get(shared_parent, ()):
                     sibling_xref = sibling_edge.child_xref
                     if sibling_xref == start_xref:
+                        continue
+                    matches = _mode_matches(own_mode, sibling_xref, partnered_people, children_by_parent)
+                    if not settings.include_own_siblings and not matches:
                         continue
                     selected.provenance[sibling_xref].add(SiblingProvenance(
                         start_xref=start_xref,
@@ -277,7 +283,7 @@ def calculate_siblings(document: GedcomDocument, calculation: CalculationResult,
                     sibling_branch_people.add(sibling_xref)
                     selected.people.update((start_xref, shared_parent, sibling_xref))
                     selected.parent_edges.update((ancestor_edge, sibling_edge))
-                    if settings.include_own_sibling_partners:
+                    if settings.include_own_siblings and settings.include_own_sibling_partners:
                         for partner_xref, family_xref, kind in partner_families.get(sibling_xref, ()):
                             if partner_xref not in document.people:
                                 continue
@@ -287,19 +293,32 @@ def calculate_siblings(document: GedcomDocument, calculation: CalculationResult,
                     # The start person's individual descendant scope applies to
                     # each own sibling. Reuse the normal traversal, including
                     # first-step X/Y filtering and all later generations.
-                    if start_result.descendant_scope is not False:
-                        if sibling_xref not in own_descendants:
-                            own_descendants[sibling_xref] = calculate_descendants(
-                                document, sibling_xref, start_result.descendant_scope,
-                                parent_edges=parent_edges)
-                        branch = own_descendants[sibling_xref]
-                        sibling_branch_people.update(branch.people)
-                        selected.people.update(branch.people)
-                        selected.parent_edges.update(branch.edges)
+                    if sibling_xref not in visited_own_siblings:
+                        visited_own_siblings.add(sibling_xref)
+                        scope = start_result.descendant_scope if settings.include_own_siblings else False
+                        depth = start_result.descendant_depth
+                        if matches and own_mode == "biological_descendants":
+                            scope, depth = True, None
+                        branch_edges = set()
+                        if scope is not False:
+                            branch_edges.update(calculate_descendants(
+                                document, sibling_xref, scope,
+                                parent_edges=parent_edges, max_depth=depth,
+                            ).edges)
+                        if matches and own_mode == "biological_children":
+                            branch_edges.update(calculate_descendants(
+                                document, sibling_xref, True,
+                                parent_edges=[edge for edge in parent_edges
+                                              if children_by_parent.get(edge.child_xref)],
+                            ).edges)
+                        branch_people = {edge.child_xref for edge in branch_edges}
+                        sibling_branch_people.update(branch_people)
+                        selected.people.update(branch_people)
+                        selected.parent_edges.update(branch_edges)
                         if settings.include_descendant_partners:
-                            descendant_roots.update(branch.people - {sibling_xref})
+                            descendant_roots.update(branch_people - {sibling_xref})
 
-        depth_bounds = traversal.path_depth_bounds()
+        depth_bounds = {} if own_only else traversal.path_depth_bounds()
         ancestor_depth = ancestor_depths.get(start_xref)
         bounded_depths = (
             depth_bounds if ancestor_depth is None or settings.generation_boundary == "all"

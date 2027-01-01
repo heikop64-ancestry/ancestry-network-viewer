@@ -174,15 +174,7 @@ class RelativeSearchPanel(QWidget):
         self.status = QLabel()
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
-        self.view_label = QLabel()
-        self.result_view = QComboBox()
-        for value, caption in _RESULT_VIEWS:
-            self.result_view.addItem(tr(caption), value)
-        result_controls = QHBoxLayout()
-        result_controls.addWidget(self.status, 1)
-        result_controls.addWidget(self.view_label)
-        result_controls.addWidget(self.result_view)
-        root.addLayout(result_controls)
+        root.addWidget(self.status)
         self.stack = QStackedWidget()
         root.addWidget(self.stack,1)
         self.results = QTextBrowser()
@@ -208,6 +200,16 @@ class RelativeSearchPanel(QWidget):
         self._graph_inbreeding = self._inbreeding.graph_list()
         self.graph_layout.addWidget(self._graph_inbreeding)
         self.stack.addWidget(self.graph_page)
+        self.view_label = QLabel()
+        self.result_view = QComboBox()
+        for value, caption in _RESULT_VIEWS:
+            self.result_view.addItem(tr(caption), value)
+        self.view_label.setBuddy(self.result_view)
+        result_controls = QHBoxLayout()
+        result_controls.addWidget(self.view_label)
+        result_controls.addWidget(self.result_view)
+        result_controls.addStretch(1)
+        root.addLayout(result_controls)
         tabs.addTab(self,tr('Verwandtensuche'))
         self.kind.currentIndexChanged.connect(self._kind_changed)
         for combo in (self.generation, self.generation_until, self.degree, self.until):
@@ -578,8 +580,9 @@ class RelativeSearchPanel(QWidget):
         for pid in self._sorted_people(grouped, order, direction):
             rows = self._person_result_lines(pid, grouped[pid][0][1].dna_relatedness, compact=table_view)
             relationships = []
-            for index,hit in sorted(grouped[pid], key=lambda item: item[1].degree):
-                term=_term(hit.up,hit.down,self.doc.people[pid].sex.upper())
+            for index, hit in sorted(grouped[pid], key=lambda item: item[1].degree):
+                term = _term(hit.up, hit.down, self.doc.people[pid].sex.upper(),
+                             half_cousin=hit.half_cousin)
                 relationships.append(self._graph_link(term, 'relative-graph', index))
             partners = (self._partners or {}).get(pid, ()) if show_partners else ()
             if table_view:
@@ -623,7 +626,8 @@ class RelativeSearchPanel(QWidget):
         name, dna, coefficient = self._person_result_lines(pid, partner.dna_relatedness, compact=compact)
         if partner.connection is not None:
             up, down = (len(path) - 1 for path in partner.connection.paths)
-            term = _term(up, down, self.doc.people[pid].sex.upper(), half_sibling=partner.half_sibling)
+            term = _term(up, down, self.doc.people[pid].sex.upper(),
+                         half_sibling=partner.half_sibling, half_cousin=partner.half_cousin)
             relation = self._graph_link(term, 'relative-partner-graph', links[pid])
         elif pid == self.start:
             relation = html.escape(tr('Bezugsperson selbst'))

@@ -63,7 +63,7 @@ def test_ui_limit_only_enabled_for_global_view_and_changes_navigation_and_counts
     assert not w.kinship_older_button.isEnabled()
     assert len(w._kinship_catalog_cache[('a', 'b', 'c')]) == 2
     w.kinship_equivalent_checkbox.setChecked(True)
-    assert w.start_person_info.toPlainText().count('Gemeinsames Elternpaar:') == 1
+    assert w.start_person_info.toPlainText().count('Gemeinsames Vorfahrenpaar\nVerwandtschaft') == 1
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
     entries = w._selected_kinship_connections(('a', 'b', 'c'))
     assert len(entries) == 1 and entries[0].starts == ('a', 'b', 'c')

@@ -78,17 +78,21 @@ def test_show_comparison_partners_in_relationships(window, view):
     assert 'Partnerin E' not in window.start_person_info.toPlainText()
     window.kinship_show_partners.setChecked(True)
     text = window.start_person_info.toPlainText()
-    assert 'Ehepartner' in text and 'DNA-Gleichheit der Ehe / %' in text
+    assert 'Ehepartner' in text and 'DNA-Gleichheit' not in text
     assert 'Partnerin E' in text and 'Schwester' in text
     assert 'Partner C' in text
     assert text.index('Vergleich B') < text.index('Partnerin E') < text.index('Partner C')
     assert 'href="kinship-graph:' in window.start_person_info.toHtml()
+    window.kinship_show_dna.setChecked(True)
+    text = window.start_person_info.toPlainText()
+    assert 'DNA-Gleichheit der Ehe / %' in text and 'DNA-Gleichheit (Partner)' in text
     window.show_kinship_path.setChecked(True)
     window.kinship_compare_combo.setCurrentIndex(window.kinship_compare_combo.findData('b'))
     text = window.start_person_info.toPlainText()
     assert 'Partnerin E' in text and 'Partner C' not in text
     window.kinship_show_partners.setChecked(False)
-    assert 'Partnerin E' not in window.start_person_info.toPlainText()
+    text = window.start_person_info.toPlainText()
+    assert 'Partnerin E' not in text and 'DNA-Gleichheit (Partner)' not in text and 'DNA-Gleichheit' in text
 
 
 def test_independent_groups_do_not_count_every_older_ancestor():
@@ -101,6 +105,7 @@ def test_independent_groups_do_not_count_every_older_ancestor():
 
 def test_comparison_only_filters_the_list_and_survives_language_switch(window):
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(global_document(), None, ['a', 'b', 'c', 'e'])
     assert w.kinship_compare_combo.count() == 4  # All plus the three unmarked people
     assert not w.kinship_compare_combo.isEnabled()
@@ -119,11 +124,11 @@ def test_comparison_only_filters_the_list_and_survives_language_switch(window):
     w.kinship_older_button.click()
     assert w.kinship_compare_combo.isEnabled()
     text = w.start_person_info.toPlainText()
-    assert 'Gemeinsames Elternpaar:\nX\nY' in text
+    assert 'Gemeinsames Vorfahrenpaar:\nX\nY' in text
     assert 'Weg zur Startperson a:' in text and 'Weg zur Startperson b:' in text
     assert 'Weg zur Startperson c:' not in text and 'Weg zur Startperson e:' not in text
     assert 'Ermittelt für 4 Startpersonen · angezeigte Wege: 2' in text
-    assert text.count('Gemeinsames Elternpaar:') == 1
+    assert text.count('Gemeinsames Vorfahrenpaar:') == 1
     w._set_language('en', persist=False)
     assert w.kinship_compare_combo.currentData() == 'b'
     assert w.kinship_compare_combo.itemText(0) == 'All'
@@ -134,7 +139,7 @@ def test_comparison_only_filters_the_list_and_survives_language_switch(window):
     text = w.start_person_info.toPlainText()
     for pid in ids:
         assert text.count(f'Path to starting person {pid}:') == 1
-    assert text.count('Common parent couple:') == 1
+    assert text.count('Common ancestor couple:') == 1
     w.kinship_older_button.click()
     assert 'Current connection: b → 2nd cousin' in w.start_person_info.toPlainText()
     assert 'Nearest connection: b → 1st cousin' in w.start_person_info.toPlainText()
@@ -181,13 +186,13 @@ def test_equivalent_groups_and_duplicate_names_are_distinct(window):
     w.show_kinship_path.setChecked(True)
     w.kinship_all_checkbox.setChecked(True)
     w.kinship_older_button.click()
-    assert w.start_person_info.toPlainText().count('Gemeinsames Elternpaar:') == 1
+    assert w.start_person_info.toPlainText().count('Gemeinsames Vorfahrenpaar\nVerwandtschaft') == 1
     w.kinship_equivalent_checkbox.setChecked(True)
-    assert w.start_person_info.toPlainText().count('Gemeinsames Elternpaar:') == 2
+    assert w.start_person_info.toPlainText().count('Gemeinsames Vorfahrenpaar\nVerwandtschaft') == 2
     assert w.start_person_info.toPlainText().count('Weg zur Startperson a:') == 2
     w.kinship_compare_combo.setCurrentIndex(w.kinship_compare_combo.findData('b'))
     assert w.start_person_info.toPlainText().count('Weg zur Startperson Müller:') == 2
-    assert w.start_person_info.toPlainText().count('Gemeinsames Elternpaar:') == 2
+    assert w.start_person_info.toPlainText().count('Gemeinsames Vorfahrenpaar\nVerwandtschaft') == 2
 
 
 def test_controls_use_two_columns_and_search_width_can_be_dragged(window):

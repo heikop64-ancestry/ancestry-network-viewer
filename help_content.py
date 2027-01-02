@@ -129,9 +129,10 @@ Ein gemeinsames Elternpaar bleibt zusammen; identische Verbindungen erscheinen n
 <p>Auf älteren Ebenen erscheinen nur Verbindungen, die nicht schon auf einer jüngeren
 Ebene vorkamen. Das gilt auch bei gemeinsamer Ebenenansicht. Die Navigation führt
 direkt zur nächsten neuen Verbindung und endet, sobald keine weitere vorhanden ist.</p>
-<p><b>Ehepartner anzeigen</b> zeigt rechts neben jeder Vergleichsperson ihre eingetragenen
-Partner, deren biologische Verwandtschaft zur markierten Startperson und die
-DNA-Gleichheit des Paares. Das gilt für die Text- und die Listenansicht.</p>
+<p><b>Ehepartner anzeigen</b> zeigt die eingetragenen Partner der Vergleichspersonen und der
+Personen auf den Verbindungswegen. <b>DNA-Gleichheit anzeigen</b> ergänzt die geschätzte
+DNA-Verwandtschaft zur markierten Startperson. Sind beide Optionen aktiv, erscheint auch
+die DNA-Gleichheit des Paares. Das gilt für die Text- und die Listenansicht.</p>
 <p>Die Bedienelemente stehen platzsparend in zwei Spalten. <b>Vergleichsperson</b>
 zeigt entweder alle anderen Startpersonen oder nur die gewählte Verbindung.
 Ohne Verbindung anzeigen bleibt die kompakte Übersicht aller Verwandtschaftsgrade erhalten.</p>
@@ -568,10 +569,15 @@ Vergleichsperson steht standardmäßig auf Alle und enthält nur die anderen Sta
 Bei aktivierter Verbindungsanzeige filtert ein Name die angezeigte Paarbeziehung.
 Ohne Verbindungsanzeige erscheinen weiterhin die kurzen Beziehungen zu allen anderen
 Startpersonen; der gespeicherte Vergleichsfilter wird dann nicht angewendet.</p>
-<p><b>Ehepartner anzeigen</b> ergänzt in Text- und Listenansicht zu jeder Vergleichsperson
-die eingetragenen Partner. Der angezeigte Verwandtschaftsgrad bezieht sich auf die
-markierte Startperson. Die DNA-Gleichheit der Ehe bezieht sich auf das jeweilige Paar
-und wird aus dem dokumentierten Stammbaum geschätzt.</p>
+<p><b>Ehepartner anzeigen</b> ergänzt in Text- und Listenansicht die eingetragenen Partner
+der Vergleichspersonen und der Personen auf den Zweigen zum gemeinsamen Vorfahren.
+Der angezeigte Verwandtschaftsgrad der Partner bezieht sich auf die markierte Startperson.
+Mit <b>DNA-Gleichheit anzeigen</b> wird die DNA-Verwandtschaft zur markierten Startperson
+aus dem dokumentierten Stammbaum geschätzt. Bei gleichzeitig eingeblendeten Partnern
+erscheint auch die DNA-Gleichheit innerhalb des jeweiligen Paares.</p>
+<p>Die voreingestellte <b>Listenansicht</b> zeigt die gemeinsamen Vorfahren in einer eigenen Tabelle.
+Sie enthält denselben Verwandtschaftsgrad und dieselben optionalen Partner- und DNA-Angaben
+wie die Personen auf den Verbindungswegen.</p>
 <p>MRCA aller Startpersonen verwendet den Schnitt der vollständigen biologischen
 Vorfahrenmengen aller Startpersonen. Erst danach wird der jüngste gemeinsame Kandidat
 nach Summe und größtem Abstand gewählt. Jüngere paarweise MRCA dürfen daher vom
@@ -1005,9 +1011,9 @@ funktionieren auch dort.
 Beide Ansichten teilen die Sortierreihenfolge. Die Spaltenbreiten lassen sich je Fenster einstellen.</p>
 <p>Mit <b>Ehepartner anzeigen</b> stehen die im GEDCOM eingetragenen Partner rechts
 neben dem jeweiligen Treffer, auch wenn kein Heiratseintrag vorliegt.
-<b>DNA-Gleichheit der Ehe / %</b> vergleicht den Treffer mit
-jedem seiner Partner und ist auch ohne die separate DNA-Option verfügbar. Ohne Partner
-steht dort ein Strich.</p>
+<b>DNA-Gleichheit berechnen</b> blendet die DNA-Werte der Treffer und ihrer
+eingeblendeten Partner zur Bezugsperson ein. <b>DNA-Gleichheit der Ehe / %</b> vergleicht
+den Treffer mit jedem seiner Partner. Ohne Partner steht dort ein Strich.</p>
 <p>Die Partnerspalte zeigt ihre nächste biologische Verwandtschaft zur markierten Bezugsperson, auch wenn sie
 außerhalb der gesuchten Grade liegt. Wenn ein Weg ermittelt wird, lässt er sich als Grafik
 öffnen. Die Optionen für DNA-Gleichheit und Inzuchtkoeffizient gelten auch für die Partner.
@@ -1199,8 +1205,11 @@ auf ein Mitglied öffnet die bestehenden Personendetails.</p>
 
 _INBREEDING_EASY = """
 <h3 id="coefficient">Inzuchtkoeffizient</h3>
-<p>Die Anzeige rundet F und DNA-Gleichheit auf höchstens drei Nachkommastellen.
-Null erscheint als 0,0 %. Bei fehlendem oder nicht berechenbarem F steht n/a.</p>
+<p>Unter <b>Layout → F/DNA runden</b> stellst du für alle Desktop-Ansichten und
+kopierten Ergebnisse maximal 0 bis 4 Nachkommastellen ein. Die Voreinstellung ist 3.
+Bei 0 Nachkommastellen erscheint Null als 0 %, sonst als 0,0 %.
+Bei fehlendem oder nicht berechenbarem F steht n/a.</p>
+<p>Berechnung und Sortierung verwenden die ursprünglichen Werte.</p>
 <p>Unter Heiratskreise stehen in der Spalte <b>F / %</b> die Inzuchtkoeffizienten in der
 Reihenfolge der Namen. In der Paarzeile gelten sie für die beiden Partner, in der
 Kreiszeile für die gemeinsamen Vorfahren. Wähle einen Kreis, um darunter die Spalte

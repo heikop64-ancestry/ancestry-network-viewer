@@ -16,6 +16,7 @@ def assert_relation_style(window, text, grey=False):
 
 def test_parent_only_extensions_keep_degree_and_trim_repeated_upper_people(window):
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     doc = relatives_document()
     doc.people['b'].sex = 'M'
     w._apply_document(doc, None, ['a', 'b'])
@@ -29,7 +30,7 @@ def test_parent_only_extensions_keep_degree_and_trim_repeated_upper_people(windo
     assert text.index(reference) < text.index(current)
     assert_relation_style(w, reference, grey=True)
     assert_relation_style(w, current)
-    assert 'Gemeinsames Elternpaar:\nQ1\nQ2' in text
+    assert 'Gemeinsames Vorfahrenpaar:\nQ1\nQ2' in text
     assert 'Grand' not in text
     w.kinship_older_button.click()
     assert w.start_person_info.toPlainText() == text
@@ -55,6 +56,7 @@ def test_equivalent_ancestors_receive_their_own_degrees(window):
     assert index.describe_connection('a', 'b', 'M', 'Grand') == 'Cousin 1. Grades'
     assert index.describe_connection('a', 'b', 'M', 'Unequal') == 'Neffe 2. Grades'
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_older_button.click()
@@ -63,7 +65,7 @@ def test_equivalent_ancestors_receive_their_own_degrees(window):
     w.kinship_equivalent_checkbox.setChecked(True)
     second = 'Aktuelle Verbindung: b → Neffe 2. Grades'
     text = w.start_person_info.toPlainText()
-    assert 'Gemeinsames Elternpaar:\nP1\nP2' not in text
+    assert 'Gemeinsames Vorfahrenpaar:\nP1\nP2' not in text
     assert 'Grand' not in text
     assert text.index(second) < text.index('Gemeinsamer Vorfahr:\nUnequal')
     assert_relation_style(w, second)
@@ -72,6 +74,7 @@ def test_equivalent_ancestors_receive_their_own_degrees(window):
 
 def test_all_start_view_keeps_global_group_but_uses_first_pairwise_meeting_for_degree(window):
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     doc = global_document()
     doc.people['b'].sex = 'M'
     w._apply_document(doc, None, ['a', 'b', 'c'])
@@ -83,7 +86,7 @@ def test_all_start_view_keeps_global_group_but_uses_first_pairwise_meeting_for_d
     assert_relation_style(w, 'Jüngste Verbindung: b → Cousin 1. Grades', grey=True)
     assert_relation_style(w, 'Aktuelle Verbindung: b → Cousin 1. Grades')
     before = w.start_person_info.toPlainText()
-    assert 'Gemeinsames Elternpaar:\nX\nY' in before
+    assert 'Gemeinsames Vorfahrenpaar:\nX\nY' in before
     w.kinship_older_button.click()
     # B's other branch reaches X/Y through Z rather than G. This is a genuine
     # alternative, with a different pairwise degree inside the global group.
@@ -99,6 +102,7 @@ def test_all_start_view_keeps_global_group_but_uses_first_pairwise_meeting_for_d
 
 def test_comparison_person_limits_navigation_to_its_actual_connections(window):
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     doc = global_document()
     doc.people['c'].sex = 'F'
     w._apply_document(doc, None, ['a', 'b', 'c'])
@@ -127,6 +131,7 @@ def test_parent_only_extensions_through_minus_11_create_no_extra_navigation_entr
         doc.families[parent] = Family(parent, husband_xref=parent, child_xrefs=[previous])
         previous = parent
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
@@ -141,7 +146,7 @@ def test_parent_only_extensions_through_minus_11_create_no_extra_navigation_entr
         assert w.start_person_info.toPlainText() == saved
         assert_relation_style(w, 'b → Cousin 1. Grades')
         assert 'Grand' not in saved and 'Upper' not in saved and 'Oldest' not in saved
-    assert saved.count('Gemeinsames Elternpaar:') == 2
+    assert saved.count('Gemeinsames Vorfahrenpaar:') == 2
 
 
 def test_separate_older_branch_keeps_its_own_degree_and_equivalent_paths_are_deduplicated(window):
@@ -168,14 +173,15 @@ def test_separate_older_branch_keeps_its_own_degree_and_equivalent_paths_are_ded
         assert not set(left).intersection(right)
         assert not set(ancestors).intersection((*left, *right))
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(doc, None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_equivalent_checkbox.setChecked(True)
     w.kinship_older_button.click()
     w.kinship_older_button.click()
     text = w.start_person_info.toPlainText()
-    assert 'Gemeinsames Elternpaar:\nIndependent\nIndependentPartner' in text
-    assert 'Gemeinsames Elternpaar:\nP1\nP2' not in text
+    assert 'Gemeinsames Vorfahrenpaar:\nIndependent\nIndependentPartner' in text
+    assert 'Gemeinsames Vorfahrenpaar:\nP1\nP2' not in text
     assert_relation_style(w, 'Aktuelle Verbindung: b → Cousin 2. Grades')
     assert 'Aktuelle Verbindung: b → Cousin 1. Grades' not in text
     assert 'Grand' not in text and 'Ancient' not in text

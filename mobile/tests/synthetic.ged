@@ -36,6 +36,9 @@
 0 @D@ INDI
 1 NAME Jan /Feld/
 1 SEX M
+0 @E@ INDI
+1 NAME Selma /Weg/
+1 SEX F
 0 @F1@ FAM
 1 HUSB @G1@
 1 WIFE @G2@
@@ -60,4 +63,7 @@
 0 @F7@ FAM
 1 HUSB @B@
 1 WIFE @D@
+0 @F8@ FAM
+1 HUSB @P1@
+1 WIFE @E@
 0 TRLR

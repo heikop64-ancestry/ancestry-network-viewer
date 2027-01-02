@@ -8,5 +8,7 @@
   ["relationships", {"first": "@A@", "second": "@B@", "show_partners": true}],
   ["relationships", {"first": "@A@", "second": "@C@", "language": "en"}],
   ["relatives", {"start": "@A@", "options": {"kind": "cousin_m", "both": true, "calculate_dna": true}, "show_partners": true, "show_inbreeding": true, "language": "de"}],
-  ["relatives", {"start": "@A@", "options": {"kind": "father", "both": true, "generation": 0, "last_generation": 1}, "show_inbreeding": true}]
+  ["relatives", {"start": "@A@", "options": {"kind": "father", "both": true, "generation": 0, "last_generation": 1}, "show_inbreeding": true}],
+  ["relationships", {"first": "@A@", "second": "@B@", "show_partners": true, "calculate_dna": true}],
+  ["relatives", {"start": "@A@", "options": {"kind": "cousin_m", "both": true}, "show_partners": true}]
 ]

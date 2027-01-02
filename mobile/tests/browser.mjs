@@ -51,7 +51,7 @@ try {
     await context.setOffline(true);
     await page.reload();
     await page.locator("#gedcom").setInputFiles(fileURLToPath(new URL("./synthetic.ged", import.meta.url)));
-    await page.getByText("10 Personen · 7 Familien · GEDCOM 5.5.1").waitFor();
+    await page.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
     await page.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
 
     async function select(picker, search, person) {
@@ -67,10 +67,22 @@ try {
     await select("second", "Hanno", /Hanno Berg/);
     await page.getByRole("checkbox", { name: "Ehepartner anzeigen" }).check();
     await page.getByRole("button", { name: "Verbindung suchen" }).click();
-    const partners = page.getByRole("region", { name: "Ehepartner" });
+    const partners = page.locator("#results > .result-pair").getByRole("region", { name: "Ehepartner" });
     await partners.locator("summary").filter({ hasText: /Irma Wald.*Halb-Cousine 1\. Grades/ }).click();
     await partners.locator("li.ancestor").getByText("Anton Muster").waitFor();
     await page.locator(".result-pair").getByRole("heading", { name: "Hanno Berg" }).waitFor();
+    assert.equal(await partners.getByText("DNA-Gleichheit der Ehe").count(), 0);
+    await page.getByRole("checkbox", { name: "DNA-Gleichheit anzeigen" }).check();
+    await partners.getByText("DNA-Gleichheit der Ehe").first().waitFor();
+    const paths = page.locator("#results > details");
+    await paths.first().locator("summary").first().click();
+    const daniel = paths.locator("li").filter({ has: page.getByText("Daniel Muster", { exact: true }) });
+    await daniel.getByText(/Selma Weg/).waitFor();
+    await daniel.getByText("50 %", { exact: true }).waitFor();
+    await page.getByRole("checkbox", { name: "DNA-Gleichheit anzeigen" }).uncheck();
+    await paths.first().locator("summary").first().click();
+    await daniel.getByText(/Selma Weg/).waitFor();
+    assert.equal(await daniel.getByText("DNA-Gleichheit der Ehe").count(), 0);
     await page.getByRole("checkbox", { name: "Ehepartner anzeigen" }).uncheck();
     await page.getByRole("heading", { name: "Ehepartner" }).waitFor({ state: "hidden" });
 
@@ -101,6 +113,10 @@ try {
     await hannoPartners.getByText("DNA-Gleichheit der Ehe").first().waitFor();
     await hannoPartners.getByText(/Irma Wald.*Halb-Cousine 1\. Grades/).waitFor();
     assert.equal(await sort.inputValue(), "dna");
+    await page.getByRole("checkbox", { name: "DNA-Gleichheit berechnen" }).uncheck();
+    await hannoPartners.getByText(/Irma Wald.*Halb-Cousine 1\. Grades/).waitFor();
+    assert.equal(await hannoPartners.getByText("DNA-Gleichheit der Ehe").count(), 0);
+    assert.ok(await sort.locator("option[value=dna]").evaluate(option => option.disabled));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));
     await page.getByRole("button", { name: "Datei schließen" }).click();
@@ -108,14 +124,14 @@ try {
     await page.close();
     const reopened = await context.newPage();
     await reopened.goto(url);
-    await reopened.getByText("10 Personen · 7 Familien · GEDCOM 5.5.1").waitFor();
+    await reopened.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
     const original = await readFile(new URL("./synthetic.ged", import.meta.url), "utf8");
     await reopened.locator("#gedcom").setInputFiles({
         name: "replacement.ged", mimeType: "text/plain", buffer: Buffer.from(original.replace("Gesa", "Gerda")),
     });
     await reopened.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
     await reopened.reload();
-    await reopened.getByText("10 Personen · 7 Familien · GEDCOM 5.5.1").waitFor();
+    await reopened.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
     await reopened.locator("#first").getByRole("searchbox").fill("Gerda");
     await reopened.getByRole("button", { name: /Gerda Muster/ }).waitFor();
     assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));

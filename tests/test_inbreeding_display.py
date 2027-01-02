@@ -3,6 +3,7 @@ from PySide6.QtTest import QTest
 
 import main
 from gedcom.model import Person
+from genealogy.pedigree_format import pedigree_percentage
 from genealogy.pedigree_relatedness import PedigreeRelatedness, pedigree_inbreeding
 from test_ancestry_analysis import collapsed_document
 from test_ancestry_tabs import activate, wait_until
@@ -37,12 +38,41 @@ def test_relationship_checkbox_includes_people_along_the_visible_path(window):
     window.kinship_older_button.click()
     wait_until(lambda: 'Inzuchtkoeffizient: 12,5 %' in window.start_person_info.toPlainText())
     text = window.start_person_info.toPlainText()
-    assert 'a →' in text and 'Inzuchtkoeffizient: 0,0 %' in text
+    assert 'a · Inzuchtkoeffizient: 0,0 %' in text
     window._set_language('en', persist=False)
     assert window.kinship_show_inbreeding.text() == 'Show inbreeding coefficient'
     assert 'Inbreeding coefficient: 12.5%' in window.start_person_info.toPlainText()
     window.kinship_show_inbreeding.setChecked(False)
     assert 'Inbreeding coefficient' not in window.start_person_info.toPlainText()
+
+
+def test_layout_precision_reformats_existing_f_and_dna_without_changing_values(window):
+    from test_relationship_view import global_document
+
+    w = window
+    doc = global_document()
+    doc.families['Z'].child_xrefs.remove('M')
+    w._apply_document(doc, None, ['a', 'b'])
+    w.kinship_show_dna.setChecked(True)
+    coefficient = PedigreeRelatedness(0.123456)
+    w.model.set_inbreeding({'a': coefficient})
+    row = next(i for i, person in enumerate(w.model.people) if person.xref == 'a')
+    cell = w.model.index(row, w.model.INBREEDING_COLUMN)
+    actions = {action.data(): action for action in w.pedigree_precision_group.actions()}
+    assert set(actions) == {0, 1, 2, 3, 4} and actions[3].isChecked()
+    assert cell.data() == '12,346 %'
+    assert '6,25 %' in w.start_person_info.toPlainText()
+    expected = ('12 %', '12,3 %', '12,35 %', '12,346 %', '12,3456 %')
+    for places, caption in enumerate(expected):
+        actions[places].trigger()
+        assert actions[places].isChecked()
+        assert cell.data() == caption and cell.data(Qt.UserRole) == coefficient.coefficient
+        assert w._last_project_settings().value('pedigree_decimal_places') == places
+        assert pedigree_percentage(PedigreeRelatedness(0)) == ('0,0 %' if places else '0 %')
+        assert pedigree_percentage(None) == 'n/a'
+        if places == 0:
+            assert '6 %' in w.start_person_info.toPlainText()
+    actions[3].trigger()
 
 
 def test_relative_search_displays_result_coefficients_independently_of_dna_sort(window):

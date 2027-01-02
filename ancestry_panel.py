@@ -11,7 +11,7 @@ from ancestry_task import AncestryTask
 from genealogy.ancestry_analysis import AncestryCircle, RelatedPartnership
 from genealogy.analysis_graph import analysis_person_label, build_analysis_layout
 from genealogy.kinship import _term
-from genealogy.pedigree_format import pedigree_percentage
+from genealogy.pedigree_format import pedigree_decimal_places, pedigree_percentage
 from genealogy.relationships import biological_parent_edges
 from i18n import tr, language, source_text
 from inbreeding_display import InbreedingDisplay
@@ -347,7 +347,27 @@ class AncestryAnalysisPanel(QObject):
         def received(text):
             QApplication.clipboard().setText(text)
             self._message(ctx,'Inhalte in die Zwischenablage kopiert.')
-        self._request(ctx,'analysis_text',(self.doc,*ctx['key'],kind,ctx['summary']),received)
+        self._request(ctx, 'analysis_text',
+                      (self.doc, *ctx['key'], kind, ctx['summary'], pedigree_decimal_places()), received)
+
+    def refresh_coefficient_display(self):
+        for kind, column in (('partners', 3), ('circles', 4)):
+            for ctx in self.pages[kind]['contexts'].values():
+                tree = ctx['tree']
+                for index in range(tree.topLevelItemCount()):
+                    item = tree.topLevelItem(index)
+                    pair = item.data(0, Qt.UserRole)
+                    item.setText(column, pedigree_percentage(pair.relatedness, include_unit=False))
+                    details = self.circle_cache.get((ctx['key'], pair.first, pair.second))
+                    if details is None:
+                        continue
+                    for child_index in range(item.childCount()):
+                        child = item.child(child_index)
+                        circle = child.data(0, Qt.UserRole)
+                        if isinstance(circle, AncestryCircle) and len(circle.ancestors) == 2:
+                            value = details.relatedness[circle.ancestors]
+                            child.setText(column, pedigree_percentage(value, include_unit=False))
+        self._refresh_circle_inbreeding()
 
     def cancel(self, _checked=False, silent=False):
         self._token += 1

@@ -67,6 +67,7 @@ def test_same_generation_cousins_and_their_children_in_both_ui_directions(window
     assert index.describe('b', 'son', 'M') == 'Neffe 2. Grades'
     assert index.describe('son', 'b', 'M') == 'Onkel 2. Grades'
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(doc, None, ['son', 'b'])
     assert_relation_style(w, 'b → Onkel 2. Grades')
     w.show_kinship_path.setChecked(True)

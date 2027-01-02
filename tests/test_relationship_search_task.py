@@ -25,6 +25,7 @@ def slow_worker(monkeypatch):
 def test_background_result_exact_paths_language_switch_and_cache(window, monkeypatch):
     force_background(monkeypatch)
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     doc = alternate_document()
     w._apply_document(doc, None, ['a', 'b'])
     before = deepcopy(w.start_rules), w.layout_options, list(w.selected_ids), deepcopy(doc)

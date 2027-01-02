@@ -48,6 +48,7 @@ def app():
 
 def test_controls_layers_ties_and_pair_dividers(app):
     w = MainWindow()
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(relatives_document(), None, ["a", "b", "c"])
     assert not w.kinship_younger_button.isEnabled()
     assert not w.kinship_older_button.isEnabled()
@@ -60,7 +61,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert w.kinship_younger_button.isEnabled()
     assert w.kinship_older_button.isEnabled()
     text = w.start_person_info.toPlainText()
-    assert text.count("Gemeinsames Elternpaar:") == 2
+    assert text.count("Gemeinsames Vorfahrenpaar:") == 2
     assert "Q1" not in text and "Q2" not in text
     html = w.start_person_info._rendered_html
     assert html.count('height="4"') == 2
@@ -74,7 +75,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert 'Q1' in w.start_person_info.toPlainText()
     w.kinship_equivalent_checkbox.setChecked(True)
     text = w.start_person_info.toPlainText()
-    assert text.count("Gemeinsames Elternpaar:") == 4
+    assert text.count("Gemeinsames Vorfahrenpaar:") == 4
     assert "Q1" in text and "Q2" in text
     html = w.start_person_info._rendered_html
     assert html.count('height="4"') == 2
@@ -82,7 +83,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     w.kinship_older_button.click()
     assert w.kinship_generation_label.text() == "MRCA"
     assert w.kinship_connection_counter.text() == 'Ebene 1 von 1'
-    assert w.start_person_info.toPlainText().count("Gemeinsames Elternpaar:") == 4
+    assert w.start_person_info.toPlainText().count("Gemeinsames Vorfahrenpaar:") == 4
     assert 'Grand' not in w.start_person_info.toPlainText()
     assert w.kinship_younger_button.isEnabled()
     w.show_kinship_path.setChecked(False)
@@ -102,7 +103,7 @@ def test_controls_layers_ties_and_pair_dividers(app):
     assert w.kinship_generation_label.text() == "MRCA-B"
     assert not w.kinship_older_button.isEnabled()
     assert "Oldest" not in w.start_person_info.toPlainText()
-    assert 'Gemeinsames Elternpaar:\nQ1\nQ2' in w.start_person_info.toPlainText()
+    assert 'Gemeinsames Vorfahrenpaar:\nQ1\nQ2' in w.start_person_info.toPlainText()
     w._apply_document(relatives_document(), None, ["a", "b"])
     assert w.kinship_generation_label.text() == "Übersicht"
     w.deleteLater()

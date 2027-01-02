@@ -32,7 +32,7 @@ from genealogy.start_connections import calculate_start_connections
 from genealogy.mrca import (MRCASettings, MRCAPathSelection, MRCA_GENERATIONS,
                             calculate_mrca_for_starts, calculate_selected_mrca)
 from genealogy.kinship import KinshipIndex, select_connection_catalog
-from genealogy.relative_search import describe_relative_partner, search_relative_partners
+from genealogy.relative_search import describe_relative_partner, reference_relatedness, search_relative_partners
 from genealogy.analysis_graph import build_connection_layout
 from genealogy.layout_adapter import build_layout_input, _birth_year_for_layout, _year
 from layout_process import LayoutCalculationDialog
@@ -41,7 +41,10 @@ from relative_search_panel import RelativeSearchPanel
 from person_group_panel import PersonGroupPanel
 from ancestry_task import AncestryTask
 from clipboard_export import copy_browser
-from genealogy.pedigree_format import pedigree_percentage, pedigree_percentage_digits
+from genealogy.pedigree_format import (
+    DEFAULT_PEDIGREE_DECIMAL_PLACES, PEDIGREE_DECIMAL_PLACES, pedigree_decimal_places,
+    pedigree_percentage, pedigree_percentage_digits, set_pedigree_decimal_places,
+)
 from relative_results_table import COUPLE_DNA_HEADER
 from inbreeding_display import CHECKBOX, TOOLTIP, UNAVAILABLE, InbreedingDisplay, inbreeding_number
 from genealogy.route_rendering import (mrca_route_edge_ids,
@@ -2409,6 +2412,10 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         set_language('de')
+        places = self._last_project_settings().value(
+            'pedigree_decimal_places', DEFAULT_PEDIGREE_DECIMAL_PLACES, int)
+        set_pedigree_decimal_places(
+            places if places in PEDIGREE_DECIMAL_PLACES else DEFAULT_PEDIGREE_DECIMAL_PLACES)
         self.setWindowTitle(tr('Ahnen-Netz-Betrachter'))
         self.resize(1400, 820)
         self.doc = None
@@ -2436,7 +2443,7 @@ class MainWindow(QMainWindow):
         self._kinship_active_key = (0, 0)
         self._kinship_scope = None
         self._kinship_index = None
-        self._kinship_partner_cache = None
+        self._kinship_coefficients_cache = None
         self._kinship_catalog_cache = {}
         self._kinship_catalog_modes = {}
         self._kinship_display_cache = {}
@@ -2544,6 +2551,19 @@ class MainWindow(QMainWindow):
         )
         self.debug_info_action.toggled.connect(self._debug_info_changed)
         layout_menu.addAction(self.debug_info_action)
+        precision_menu = layout_menu.addMenu(tr('F/DNA runden'))
+        precision_menu.setToolTipsVisible(True)
+        self.pedigree_precision_group = QActionGroup(self)
+        for places in PEDIGREE_DECIMAL_PLACES:
+            action = QAction(str(places), self)
+            action.setCheckable(True)
+            action.setChecked(places == pedigree_decimal_places())
+            action.setData(places)
+            action.setToolTip(tr('Maximale Nachkommastellen für F und DNA-Gleichheit in allen Ansichten.'))
+            self.pedigree_precision_group.addAction(action)
+            precision_menu.addAction(action)
+        self.pedigree_precision_group.triggered.connect(
+            lambda action: self._change_pedigree_precision(action.data()))
         spacing_action = QAction(tr('Abstände…'), self)
         spacing_action.triggered.connect(self.edit_layout_spacing)
         graphic_menu.addAction(spacing_action)
@@ -2698,6 +2718,20 @@ class MainWindow(QMainWindow):
             settings = self._last_project_settings()
             settings.setValue('language', code)
             settings.sync()
+
+    def _change_pedigree_precision(self, places):
+        if places == pedigree_decimal_places():
+            return
+        set_pedigree_decimal_places(places)
+        settings = self._last_project_settings()
+        settings.setValue('pedigree_decimal_places', places)
+        settings.sync()
+        self.model.refresh_inbreeding_text()
+        self._refresh_kinship_inbreeding()
+        if self.kinship_content_stack.currentIndex() != 0:
+            self._render_start_person_info()
+        self.relative_search_panel.refresh_coefficient_display()
+        self.ancestry_panel.refresh_coefficient_display()
 
     def _refresh_help_documents(self):
         documents = (EASY_EN, COMPLEX_EN) if language() == 'en' else (EASY, COMPLEX)
@@ -2878,6 +2912,10 @@ class MainWindow(QMainWindow):
             tr('Öffnet zuerst die Verbindungsübersicht auf Position 0. Die Verwandtschaftsgrade verlinken auf die einzelnen Wege über gemeinsame Vorfahren.')
         )
         self.show_kinship_path.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.show_kinship_path.setStyleSheet(
+            'QCheckBox { border: 1px solid palette(highlight); border-radius: 4px; '
+            'padding: 4px 7px; spacing: 6px; }'
+        )
         self.kinship_controls.addWidget(self.show_kinship_path, 0, 0)
         self.show_kinship_path.toggled.connect(self._kinship_path_visibility_changed)
         generation_row = QHBoxLayout()
@@ -2992,6 +3030,11 @@ class MainWindow(QMainWindow):
         self.kinship_show_inbreeding.setToolTip(tr(TOOLTIP))
         self.kinship_controls.addWidget(self.kinship_show_inbreeding, 4, 0)
         self.kinship_show_inbreeding.toggled.connect(self._refresh_kinship_inbreeding)
+        self.kinship_show_dna = QCheckBox(tr('DNA-Gleichheit anzeigen'))
+        self.kinship_show_dna.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.kinship_show_dna.setToolTip(tr('Zeigt die aus dem Stammbaum berechnete DNA-Verwandtschaft zur markierten Startperson. Bei eingeblendeten Partnern erscheint zusätzlich die DNA-Gleichheit des Paares.'))
+        self.kinship_show_dna.toggled.connect(self._render_start_person_info)
+        self.kinship_controls.addWidget(self.kinship_show_dna, 6, 0)
         self._kinship_inbreeding.changed.connect(self._refresh_kinship_inbreeding)
         self.kinship_matrix_checkbox.toggled.connect(self._refresh_start_person_info)
         self.kinship_degree_combo.currentIndexChanged.connect(self._refresh_start_person_info)
@@ -3035,15 +3078,15 @@ class MainWindow(QMainWindow):
         self.copy_relationships_button.setToolTip(tr('Kopiert den vollständigen Text der aktuellen Beziehungsansicht ohne Grafiklinks. Die Auswahl der Vergleichspersonen und Ansichtsgrenzen bleibt berücksichtigt.'))
         self.copy_relationships_button.clicked.connect(lambda:copy_browser(self.start_person_info))
         self.kinship_result_view = QComboBox()
-        self.kinship_result_view.addItem(tr('Textansicht'), 'text')
         self.kinship_result_view.addItem(tr('Listenansicht'), 'table')
+        self.kinship_result_view.addItem(tr('Textansicht'), 'text')
         self.kinship_result_view.setToolTip(tr('Wechselt die Darstellung der Beziehungen.'))
         self.kinship_result_view.currentIndexChanged.connect(self._render_start_person_info)
         result_controls = QHBoxLayout()
         result_controls.addWidget(self.kinship_result_view)
         self.kinship_show_partners = QCheckBox(tr('Ehepartner anzeigen'))
         self.kinship_show_partners.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.kinship_show_partners.setToolTip(tr('Zeigt neben jeder Vergleichsperson ihre eingetragenen Partner, deren biologische Verwandtschaft zur markierten Startperson und die DNA-Gleichheit des Paares.'))
+        self.kinship_show_partners.setToolTip(tr('Zeigt die eingetragenen Partner der Vergleichspersonen und der Personen auf den Verbindungswegen.'))
         self.kinship_show_partners.toggled.connect(self._render_start_person_info)
         self.kinship_controls.addWidget(self.kinship_show_partners, 5, 0)
         result_controls.addStretch(1)
@@ -3972,6 +4015,7 @@ class MainWindow(QMainWindow):
         self.kinship_generation_label.setEnabled(enabled)
         self.kinship_connection_counter.setEnabled(enabled)
         self.kinship_show_inbreeding.setEnabled(valid)
+        self.kinship_show_dna.setEnabled(valid)
         self.kinship_search_button.setVisible(enabled and (pending or errors))
         self.kinship_search_button.setText(tr('Abbrechen') if pending else tr('Erneut suchen'))
         if pending or errors:
@@ -4037,26 +4081,47 @@ class MainWindow(QMainWindow):
         self.start_person_info.show_info(content)
         self._kinship_inbreeding.request(self.doc, self._kinship_inbreeding_people)
 
-    def _kinship_partner_rows(self, marked, compared):
-        if not self.kinship_show_partners.isChecked() or not compared:
-            self._kinship_partner_cache = None
-            return {}
-        key = self._kinship_index, marked, tuple(compared)
-        if self._kinship_partner_cache is None or self._kinship_partner_cache[0] != key:
-            partners = search_relative_partners(self.doc, marked, compared, index=self._kinship_index)
-            self._kinship_partner_cache = key, partners
-        partners = self._kinship_partner_cache[1]
-        return {
+    def _kinship_display_values(self, marked, displayed):
+        show_dna = self.kinship_show_dna.isChecked()
+        show_partners = self.kinship_show_partners.isChecked()
+        if not (show_dna or show_partners):
+            self._kinship_coefficients_cache = None
+            return {}, {}
+        key = self._kinship_index, marked, show_dna, show_partners
+        if self._kinship_coefficients_cache is None or self._kinship_coefficients_cache[0] != key:
+            self._kinship_coefficients_cache = key, {}, {}
+        _, dna, partners = self._kinship_coefficients_cache
+        people = dict.fromkeys(pid for pid in displayed if pid in self.doc.people)
+        if show_dna and (missing := people.keys() - dna.keys()):
+            coefficients = reference_relatedness(self.doc, marked, missing)
+            dna.update({pid: coefficients.get(pid) for pid in missing})
+        if show_partners and (missing := [pid for pid in people if pid not in partners]):
+            partners.update(search_relative_partners(
+                self.doc, marked, missing, calculate_dna=show_dna, index=self._kinship_index,
+            ))
+        partner_rows = {
             other: [
                 (
                     html.escape(self._kinship_person_label(partner.person_xref)),
                     self._kinship_partner_relation(marked, partner),
-                    html.escape(pedigree_percentage(partner.couple_relatedness, include_unit=False)),
+                    *((self._kinship_dna_number(partner.person_xref, marked, partner.dna_relatedness),
+                        html.escape(pedigree_percentage(partner.couple_relatedness, include_unit=False)))
+                      if show_dna else ()),
                 )
-                for partner in people
+                for partner in partners[other]
             ]
-            for other, people in partners.items()
+            for other in people if show_partners
         }
+        numbers = {pid: self._kinship_dna_number(pid, marked, dna[pid]) for pid in people} if show_dna else {}
+        return numbers, partner_rows
+
+    @staticmethod
+    def _kinship_dna_number(pid, marked, coefficient):
+        return '–' if pid == marked else html.escape(pedigree_percentage(coefficient))
+
+    @staticmethod
+    def _kinship_dna_text(number):
+        return '' if number is None else f"<p>{html.escape(tr('DNA-Gleichheit'))}: {number}</p>"
 
     def _kinship_partner_relation(self, marked, partner):
         pid = partner.person_xref
@@ -4068,22 +4133,29 @@ class MainWindow(QMainWindow):
         link = self._kinship_graph_link(partner.connection, (marked, pid), tr('Grafik anzeigen'))
         return f'<u>{relation}</u> · {self._kinship_graph_link_html(link)}'
 
-    @staticmethod
-    def _kinship_partner_headings():
-        return (tr('Ehepartner'), tr('Verwandtschaft'), tr(COUPLE_DNA_HEADER))
+    def _kinship_partner_headings(self):
+        headings = (tr('Ehepartner'), tr('Verwandtschaft (Partner)'))
+        if self.kinship_show_dna.isChecked():
+            headings += (tr('DNA-Gleichheit (Partner)'), tr(COUPLE_DNA_HEADER))
+        return headings
 
-    @staticmethod
-    def _kinship_partner_columns(rows):
-        return tuple('<br>'.join(column) for column in zip(*rows)) if rows else ('-', '-', '-')
+    def _kinship_partner_columns(self, rows):
+        return (tuple('<br>'.join(column) for column in zip(*rows))
+                if rows else ('–',) * len(self._kinship_partner_headings()))
+
+    def _kinship_partner_text(self, rows):
+        headings = self._kinship_partner_headings()
+        return ''.join(
+            '<p><b>' + name + '</b><br>' + relation + ''.join(
+                f'<br>{html.escape(label)}: {value}' for label, value in zip(headings[2:], metrics)
+            ) + '</p>'
+            for name, relation, *metrics in rows
+        ) or '–'
 
     def _kinship_with_partner_text(self, person, content, rows):
         if rows is None:
             return content
-        partners = ''.join(
-            f'<p><b>{name}</b><br>{relation}<br>{html.escape(tr(COUPLE_DNA_HEADER))}: {dna}</p>'
-            for name, relation, dna in rows
-        ) or '-'
-        return self._kinship_list_table((person, tr('Ehepartner')), [(content, partners)],
+        return self._kinship_list_table((person, tr('Ehepartner')), [(content, self._kinship_partner_text(rows))],
                                         equal_columns=True)
 
     def _render_start_person_info(self):
@@ -4122,7 +4194,7 @@ class MainWindow(QMainWindow):
             show_all_common = self.show_kinship_path.isChecked() and self.kinship_all_checkbox.isChecked()
             compared = [other for other in active
                         if other != xref and (comparison is None or other == comparison)]
-            partner_rows = self._kinship_partner_rows(xref, compared)
+            dna, partner_rows = self._kinship_display_values(xref, compared)
             for other_row, other in enumerate(self.selected_ids):
                 if other not in active or other == xref or comparison is not None and other != comparison:
                     continue
@@ -4170,14 +4242,11 @@ class MainWindow(QMainWindow):
                             lines.append(self._kinship_graph_link(entry, (first, second), tr('Grafik dieser Verbindung anzeigen')))
                             lines.append('')
                             if left:
-                                lines.append(_KinshipPathSection(names[0],
-                                    tuple(self._kinship_person_label(pid) for pid in left)))
-                            label = tr('Gemeinsames Elternpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
-                            lines.append(_KinshipPathSection(label,
-                                tuple(self._kinship_person_label(pid) for pid in ancestors), common_ancestors=True))
+                                lines.append(_KinshipPathSection(names[0], tuple(left)))
+                            label = tr('Gemeinsames Vorfahrenpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
+                            lines.append(_KinshipPathSection(label, tuple(ancestors), common_ancestors=True))
                             if right:
-                                lines.append(_KinshipPathSection(names[1],
-                                    tuple(self._kinship_person_label(pid) for pid in right)))
+                                lines.append(_KinshipPathSection(names[1], tuple(right)))
                             lines.append("")
                         if not entries:
                             lines.append(self._kinship_search_message((xref, other)) or tr('Für dieses Personenpaar gibt es an dieser Position keine weitere Verbindung.')
@@ -4187,17 +4256,20 @@ class MainWindow(QMainWindow):
                     lines.append(tr('{0} → Person fehlt in dieser GEDCOM-Datei', f'{other}'))
                 partners = partner_rows.get(other)
                 if self.kinship_result_view.currentData() == 'table':
-                    sections.append(self._kinship_lines_html(lines, partners=partners))
+                    sections.append(self._kinship_lines_html(
+                        lines, marked=xref, partners=partners, comparison_dna=dna.get(other)))
                 else:
-                    summary_lines = lines if partners is None else lines[:path_start]
+                    summary_lines = lines[:path_start]
+                    content = self._kinship_lines_html(summary_lines, marked=xref)
+                    content += self._kinship_dna_text(dna.get(other))
                     sections.append(self._kinship_with_partner_text(
-                        tr('Vergleichsperson:').rstrip(':'), self._kinship_lines_html(summary_lines), partners))
-                    if partners is not None and path_start is not None:
-                        sections.append(self._kinship_lines_html(lines[path_start:]))
+                        tr('Vergleichsperson:').rstrip(':'), content, partners))
+                    if path_start is not None:
+                        sections.append(self._kinship_lines_html(lines[path_start:], marked=xref))
                 sections.append(self._kinship_pair_rule())
             if show_all_common:
                 visible = active if comparison is None else [p for p in active if p in (xref, comparison)]
-                sections.append(self._all_common_connections_html(active, visible))
+                sections.append(self._all_common_connections_html(active, visible, xref))
         self._show_kinship_info("".join(sections))
 
     def _kinship_overview_html(self, marked):
@@ -4231,23 +4303,26 @@ class MainWindow(QMainWindow):
 
         list_view = self.kinship_result_view.currentData() == 'table'
         list_rows = []
-        partner_rows = self._kinship_partner_rows(marked, [other for other, _ in groups])
+        dna, partner_rows = self._kinship_display_values(marked, (other for other, _ in groups))
         group_start = 0
         for other, catalog in groups:
             entries = catalog[max(0, first_row - group_start):max(0, last_row - group_start)]
             group_start += len(catalog)
+            dna_cells = (dna[other],) if other in dna else ()
+            partner_cells = self._kinship_partner_columns(partner_rows[other]) if other in partner_rows else ()
             if not entries:
                 # The comparison person can have a partner even if this pair
                 # has no biological connection in the current overview.
-                if other in partner_rows and not catalog and page == 0:
+                if (other in partner_rows or other in dna) and not catalog and page == 0:
                     name = self._kinship_person_label(other)
                     no_connection = html.escape(tr('Keine Verbindung'))
                     if list_view:
-                        list_rows.append((html.escape(name), no_connection, '',
-                                          *self._kinship_partner_columns(partner_rows[other])))
+                        list_rows.append((html.escape(name), no_connection, '', *dna_cells, *partner_cells))
                     else:
+                        if other not in partner_rows:
+                            no_connection = f'<p><b>{html.escape(name)}</b></p>' + no_connection
                         sections.append(self._kinship_with_partner_text(
-                            name, no_connection, partner_rows[other]))
+                            name, no_connection + self._kinship_dna_text(dna.get(other)), partner_rows.get(other)))
                 continue
             person = self.doc.people[other]
             name = person.name.replace('/', '').strip() or other
@@ -4266,23 +4341,25 @@ class MainWindow(QMainWindow):
                                        for pid in entry.ancestors)
                     pair_ancestors.append(f'{entry.number}. {names}')
             if list_view:
-                partners = self._kinship_partner_columns(partner_rows[other]) if other in partner_rows else ()
-                list_rows.append((html.escape(name), '<br>'.join(pair_lines), '<br>'.join(pair_ancestors), *partners))
+                list_rows.append((html.escape(name), '<br>'.join(pair_lines), '<br>'.join(pair_ancestors),
+                                  *dna_cells, *partner_cells))
             else:
                 content = '<p>' + '<br>'.join(pair_lines) + '</p>'
                 if other not in partner_rows:
                     content = '<p><b>' + html.escape(name) + '</b></p>' + content
-                sections.append(self._kinship_with_partner_text(name, content, partner_rows.get(other)))
+                sections.append(self._kinship_with_partner_text(
+                    name, content + self._kinship_dna_text(dna.get(other)), partner_rows.get(other)))
         if list_rows:
             sections.append(self._kinship_list_table(
                 (tr('Vergleichsperson:').rstrip(':'), tr('Verwandtschaft'), tr('Gemeinsame Vorfahren'),
+                 *((tr('DNA-Gleichheit'),) if dna else ()),
                  *(self._kinship_partner_headings() if partner_rows else ())),
-                list_rows))
+                list_rows, framed=True))
         if not row_count:
             sections.append('<p>' + html.escape(tr('Keine Verbindung')) + '</p>')
         return ''.join(sections)
 
-    def _kinship_lines_html(self, lines, *, partners=None):
+    def _kinship_lines_html(self, lines, *, marked, partners=None, comparison_dna=None):
         def relation_html(line, include_name=True):
             caption = html.escape(line.caption) + ': ' if line.caption else ''
             name = html.escape(line.name) + ' → ' if include_name else ''
@@ -4303,55 +4380,145 @@ class MainWindow(QMainWindow):
             return ''.join(separator if is_rule else '<p>' + '<br>'.join(map(line_html, group)) + '</p>'
                            for is_rule, group in groupby(values, lambda line: line == separator))
 
-        if self.kinship_result_view.currentData() == 'table':
+        list_view = self.kinship_result_view.currentData() == 'table'
+        show_dna = self.kinship_show_dna.isChecked()
+        show_partners = self.kinship_show_partners.isChecked()
+        detailed_paths = show_partners or show_dna
+        section_people = dict.fromkeys(
+            pid for section in lines if isinstance(section, _KinshipPathSection)
+            and (list_view or not section.common_ancestors)
+            for pid in section.people
+        )
+        dna, path_partners = (self._kinship_display_values(marked, section_people)
+                              if detailed_paths else ({}, {}))
+        relations = {
+            pid: (tr('Bezugsperson selbst') if pid == marked else
+                  self._kinship_index.describe(marked, pid, self.doc.people[pid].sex))
+            for pid in section_people if list_view
+        }
+
+        def people_labels(section):
+            return tuple(self._kinship_person_label(pid) for pid in section.people) or (
+                tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'),)
+
+        def table_section(section):
+            caption = '' if section.common_ancestors else line_html(section.heading)
+            if not section.people:
+                return '<p>' + caption + '</p><p>' + html.escape(people_labels(section)[0]) + '</p>'
+            columns = [(section.heading if section.common_ancestors else tr('Personen'), 2)]
+            if show_partners:
+                columns.append((tr('Verwandtschaft (Partner)'), 2))
+            columns.append((tr('Verwandtschaft'), 2))
+            if show_dna:
+                columns.append((tr('DNA-Gleichheit'), 1.25))
+            if show_partners:
+                columns.append((tr('Ehepartner'), 2))
+                if show_dna:
+                    columns.extend(zip(self._kinship_partner_headings()[2:], (1.25, 1.25)))
+            rows = []
+            for pid, name in zip(section.people, people_labels(section)):
+                row = [html.escape(name)]
+                if show_partners:
+                    spouse_name, spouse_relation, *spouse_metrics = self._kinship_partner_columns(path_partners[pid])
+                    row.append(spouse_relation)
+                row.append(html.escape(relations[pid]))
+                if show_dna:
+                    row.append(dna[pid])
+                if show_partners:
+                    row.extend((spouse_name, *spouse_metrics))
+                rows.append(row)
+            headings, weights = zip(*columns)
+            return self._kinship_list_table(headings, rows, framed=True, column_weights=weights, caption=caption)
+
+        def text_section(section):
+            rows = []
+            for pid, name in zip(section.people, people_labels(section)):
+                result = f'<p><b>{html.escape(name)}</b></p>' + self._kinship_dna_text(dna.get(pid))
+                rows.append((result, self._kinship_partner_text(path_partners[pid])) if show_partners else (result,))
+            headings = (tr('Personen'), tr('Ehepartner')) if show_partners else (tr('Personen'),)
+            return ('<p>' + line_html(section.heading) + '</p>'
+                    + self._kinship_list_table(headings, rows, equal_columns=show_partners))
+
+        if list_view:
             def group_kind(line):
                 return type(line) if isinstance(line, (_KinshipPathSection, _RelationshipInfoLine)) else str
 
             parts = []
             for kind, group in groupby(lines, group_kind):
                 if kind is _KinshipPathSection:
-                    parts.append(self._kinship_list_table((tr('Abschnitt'), tr('Personen')),
-                        ((line_html(section.heading), '<br>'.join(map(html.escape, section.people)))
-                         for section in group)))
+                    parts.extend(table_section(section) for section in group)
                 elif kind is _RelationshipInfoLine:
                     extra_columns = self._kinship_partner_columns(partners) if partners is not None else ()
+                    dna_cells = (comparison_dna,) if comparison_dna is not None else ()
                     group = tuple(group)
                     parts.append(self._kinship_list_table(
                         (tr('Vergleichsperson:').rstrip(':'), tr('Verwandtschaft'),
+                         *((tr('DNA-Gleichheit'),) if dna_cells else ()),
                          *(self._kinship_partner_headings() if extra_columns else ())),
                         [(html.escape(group[0].name),
                           '<br>'.join(relation_html(line, include_name=False) for line in group),
-                          *extra_columns)] if extra_columns else
-                        ((html.escape(line.name), relation_html(line, include_name=False)) for line in group)))
+                         *dna_cells, *extra_columns)] if dna_cells or extra_columns else
+                        ((html.escape(line.name), relation_html(line, include_name=False)) for line in group),
+                        framed=True))
                     partners = None
+                    comparison_dna = None
                 else:
                     parts.append(text_lines(group))
             return ''.join(parts)
 
-        text = []
+        text, parts = [], []
         for line in lines:
             if not isinstance(line, _KinshipPathSection):
                 text.append(line)
                 continue
-            if isinstance(line.heading, _KinshipGraphLink):
+            if detailed_paths and not line.common_ancestors and line.people:
+                parts.append(text_lines(text))
+                text.clear()
+                parts.append(text_section(line))
+            elif isinstance(line.heading, _KinshipGraphLink):
                 if text and text[-1] == '':
                     text.append(self.start_person_info.path_separator)
-                text.extend((line.heading, *line.people, ''))
+                text.extend((line.heading, *people_labels(line), ''))
             elif line.common_ancestors:
                 rule = self.start_person_info.ancestor_separator
-                text.extend((rule, line.heading + ':', *line.people, rule))
+                text.extend((rule, line.heading + ':', *people_labels(line), rule))
             else:
-                text.extend(line.people)
-        return text_lines(text)
+                text.extend(people_labels(line))
+        parts.append(text_lines(text))
+        return ''.join(parts)
 
     @staticmethod
-    def _kinship_list_table(headings, rows, *, equal_columns=False):
-        width = ' width="50%"' if equal_columns else ''
-        header = ''.join(f'<th align="left"{width}>{html.escape(label)}</th>' for label in headings)
-        body = ''.join('<tr>' + ''.join(f'<td valign="top">{cell}</td>' for cell in row)
-                       + '</tr>' for row in rows)
-        return ('<table width="100%" border="1" bordercolor="#aeb9c4" cellspacing="0" cellpadding="5">'
-                f'<thead><tr>{header}</tr></thead><tbody>{body}</tbody></table>')
+    def _kinship_list_table(headings, rows, *, equal_columns=False, framed=False,
+                            column_weights=(), caption=''):
+        border = 2 if framed else 1
+        layout = ' style="border:2px solid #aeb9c4; border-collapse:collapse; margin-top:4px"' if framed else ''
+        rows = tuple(rows)
+        column_count = len(headings)
+        header_row = int(bool(caption))
+        last_row = header_row + len(rows)
+
+        def grid(row, column, span=1):
+            if not framed:
+                return ''
+            # Qt paints collapsed table borders from the cells at the perimeter.
+            edges = (row == 0, column + span == column_count, row == last_row, column == 0)
+            widths = ' '.join('2px' if edge else '1px' for edge in edges)
+            return f' style="border:1px solid #aeb9c4; border-width:{widths}"'
+
+        if column_weights:
+            total = sum(column_weights)
+            widths = [f' width="{weight * 100 / total:.4f}%"' for weight in column_weights]
+        else:
+            widths = [' width="50%"' if equal_columns else ''] * column_count
+        title = (f'<tr><th align="left" colspan="{column_count}"{grid(0, 0, column_count)}>{caption}</th></tr>'
+                 if caption else '')
+        header = ''.join(f'<th align="left"{width}{grid(header_row, column)}>{html.escape(label)}</th>'
+                         for column, (label, width) in enumerate(zip(headings, widths)))
+        body = ''.join('<tr>' + ''.join(f'<td valign="top"{grid(row_number, column)}>{cell}</td>'
+                                        for column, cell in enumerate(row)) + '</tr>'
+                       for row_number, row in enumerate(rows, header_row + 1))
+        return (f'<table width="100%" border="{border}" bordercolor="#aeb9c4" cellspacing="0" cellpadding="5"{layout}>'
+                f'<thead>{title}<tr>{header}</tr></thead><tbody>{body}</tbody></table>')
 
     @staticmethod
     def _kinship_pair_rule():
@@ -4359,7 +4526,7 @@ class MainWindow(QMainWindow):
                 '<td height="4" bgcolor="#000000" '
                 'style="font-size:1px; line-height:4px;">&#160;</td></tr></table>')
 
-    def _all_common_connections_html(self, active, visible):
+    def _all_common_connections_html(self, active, visible, marked):
         index = self._kinship_index
         # Always calculate from the entire selection; visible only filters branches below.
         entries = self._selected_kinship_connections(active)
@@ -4373,7 +4540,6 @@ class MainWindow(QMainWindow):
             ancestors = entry.ancestors
             if number:
                 lines.append(self.start_person_info.path_separator)
-                marked = self.selected_ids[self.selected_list.currentRow()]
                 for other in visible:
                     if other == marked or other not in self.doc.people:
                         continue
@@ -4387,9 +4553,8 @@ class MainWindow(QMainWindow):
             lines.append(self._kinship_depth_settings_text(entry))
             lines.append(self._kinship_graph_link(entry, visible, tr('Grafik dieser Verbindung anzeigen')))
             lines.append('')
-            label = tr('Gemeinsames Elternpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
-            lines.append(_KinshipPathSection(label,
-                tuple(self._kinship_person_label(pid) for pid in ancestors), common_ancestors=True))
+            label = tr('Gemeinsames Vorfahrenpaar') if len(ancestors) == 2 else tr('Gemeinsamer Vorfahr')
+            lines.append(_KinshipPathSection(label, tuple(ancestors), common_ancestors=True))
             for start in visible:
                 person = self.doc.people.get(start)
                 if person is None:
@@ -4397,10 +4562,8 @@ class MainWindow(QMainWindow):
                 branch_link = self._kinship_graph_link(entry, (start,),
                     tr('Weg zur Startperson {0}:', person.name.replace('/', '').strip() or start))
                 branch = tuple(reversed(index.path_for_connection(start, entry)[:-1]))
-                people = tuple(self._kinship_person_label(pid) for pid in branch) or (
-                    tr('Diese Startperson gehört zur gemeinsamen Vorfahrengruppe.'),)
-                lines.append(_KinshipPathSection(branch_link, people))
-        return heading + self._kinship_lines_html(lines) + self._kinship_pair_rule()
+                lines.append(_KinshipPathSection(branch_link, branch))
+        return heading + self._kinship_lines_html(lines, marked=marked) + self._kinship_pair_rule()
 
     def _mrca_settings_changed(self, *_):
         self.mrca_enabled = self.mrca_enabled_checkbox.isChecked()

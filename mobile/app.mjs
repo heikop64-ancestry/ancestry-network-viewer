@@ -17,6 +17,7 @@ const english = {
     installHelp: "iPhone: In Safari, tap Share → Add to Home Screen. Android or desktop: Open the browser menu and look for Install app or Add to Home screen.",
     showPartners: "Show spouses or partners", partners: "Spouses or partners",
     sortBy: "Sort by", calculateDna: "Calculate DNA relatedness", showInbreeding: "Show inbreeding coefficient",
+    showDna: "Show DNA relatedness",
     dna: "DNA relatedness (pedigree)", inbreeding: "Inbreeding coefficient", coupleDna: "DNA relatedness of the couple",
 };
 const german = {
@@ -35,6 +36,7 @@ const german = {
     installHelp: "iPhone: In Safari auf Teilen → Zu Home-Bildschirm hinzufügen tippen. Android oder PC: Im Browser-Menü App installieren oder Zum Startbildschirm hinzufügen wählen.",
     showPartners: "Ehepartner anzeigen", partners: "Ehepartner",
     sortBy: "Sortierung nach", calculateDna: "DNA-Gleichheit berechnen", showInbreeding: "Inzest-Coeff. anzeigen",
+    showDna: "DNA-Gleichheit anzeigen",
     dna: "DNA-Verwandtschaft (Stammbaum)", inbreeding: "Inzuchtkoeffizient", coupleDna: "DNA-Gleichheit der Ehe",
 };
 
@@ -52,6 +54,7 @@ let offline = false;
 let initialized = false;
 let storageNotice = "";
 let relativeResults = null;
+const relationshipFields = ["show-partners", "relationship-dna"];
 const relativeFields = ["calculate-dna", "show-inbreeding", "search-partners"];
 
 function node(tag, text, className) {
@@ -165,9 +168,8 @@ function updateButtons() {
     const { first, second, reference } = pickers;
     $("compare").disabled = busy || !first.person || !second.person || first.person.id === second.person.id;
     $("find").disabled = busy || !reference.person || !$("kind").value;
-    $("show-partners").disabled = busy;
     $("sort-order").disabled = busy;
-    for (const id of relativeFields) $(id).disabled = busy;
+    for (const id of [...relationshipFields, ...relativeFields]) $(id).disabled = busy;
 }
 
 function updateSortOptions() {
@@ -263,17 +265,31 @@ async function loadOptions() {
     updateRanges();
 }
 
-function connectionDetails(path) {
+function connectionDetails(path, people = {}) {
     const details = node("details");
     details.append(node("summary", path.label ? `${path.term} · ${path.label}` : path.term));
     const list = node("ol", "", "path");
-    for (const person of path.left) list.append(node("li", personText(person)));
+    for (const person of path.left) list.append(pathPerson(person, people));
     for (const person of path.ancestors) {
         list.append(node("li", personText(person), "ancestor"));
     }
-    for (const person of path.right) list.append(node("li", personText(person)));
+    for (const person of path.right) list.append(pathPerson(person, people));
     details.append(list);
     return details;
+}
+
+function pathPerson(person, people) {
+    const row = node("li");
+    const data = people[person.id];
+    if (!data) {
+        row.textContent = personText(person);
+        return row;
+    }
+    const content = node("div");
+    content.append(node("strong", personText(person)));
+    addMetrics(content, data);
+    row.append(pairResult(content, data.partners));
+    return row;
 }
 
 function renderPages(items, render, container = $("results")) {
@@ -409,18 +425,24 @@ function comparePeople() {
         first: pickers.first.person.id,
         second: pickers.second.person.id,
         show_partners: $("show-partners").checked,
-    }, ({ summary, paths, partners }) => {
-            $("result-status").textContent = paths.length ? `${summary} · ${paths.length} ${label("graph")}` : summary;
-            const connections = node("div");
-            if (partners) connections.append(node("h2", personText(pickers.second.person)));
-            renderPages(paths, connectionDetails, connections);
-            $("results").append(pairResult(connections, partners));
-        });
+        calculate_dna: $("relationship-dna").checked,
+    }, ({ summary, paths, comparison, details }) => {
+        $("result-status").textContent = paths.length ? `${summary} · ${paths.length} ${label("graph")}` : summary;
+        if (comparison) {
+            const overview = node("div");
+            overview.append(node("h2", personText(pickers.second.person)));
+            addMetrics(overview, comparison);
+            $("results").append(pairResult(overview, comparison.partners));
+        }
+        renderPages(paths, path => connectionDetails(path, details));
+    });
 }
 $("compare").addEventListener("click", comparePeople);
-$("show-partners").addEventListener("change", () => {
-    if (!$("compare").disabled && $("result-status").textContent) comparePeople();
-});
+for (const id of relationshipFields) {
+    $(id).addEventListener("change", () => {
+        if (!$("compare").disabled && $("result-status").textContent) comparePeople();
+    });
+}
 
 function renderRelatives() {
     const { people, orders } = relativeResults;
@@ -431,7 +453,8 @@ function renderRelatives() {
         const group = people[pid];
         const details = node("details");
         const terms = [...new Set(group.paths.map(path => path.term))].join(", ");
-        details.append(node("summary", `${personText(group.person)} · ${terms}`), ...group.paths.map(connectionDetails));
+        details.append(node("summary", `${personText(group.person)} · ${terms}`),
+            ...group.paths.map(path => connectionDetails(path)));
         const content = node("div");
         content.append(details);
         addMetrics(content, group);

@@ -51,11 +51,13 @@ def test_real_copy_buttons_and_background_export(window):
     assert QApplication.clipboard().text()=='First line\nLast line'
     panel,ctx=activate(w,'circles')
     assert not panel.circle_cache
+    next(action for action in w.pedigree_precision_group.actions() if action.data() == 0).trigger()
     expected=analysis_text(panel.doc,panel.start,panel.limit,'circles',ctx['summary'])
     panel.pages['circles']['copy'].click()
     wait_until(lambda: panel._task is None)
     assert QApplication.clipboard().text()==expected
     assert not panel.graph_cache and not panel.circle_cache
+    next(action for action in w.pedigree_precision_group.actions() if action.data() == 3).trigger()
     w._set_language('en',persist=False)
     assert w.copy_relationships_button.text()=='Copy contents'
     assert panel.pages['circles']['copy'].text()=='Copy contents'

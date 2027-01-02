@@ -7,19 +7,21 @@ angezeigt wird, lassen sich beide Ansichten auch ohne Internet öffnen und benut
 
 1. Öffne **GEDCOM öffnen** und wähle eine lokale GEDCOM-Datei.
 2. Wähle im Reiter **Beziehungen** zwei Personen. Tippe auf einen Verbindungsweg, um die beteiligten Personen zu sehen.
-   **Ehepartner anzeigen** stellt die eingetragenen Partner neben die zweite Person und zeigt ihre Verwandtschaft zur ersten Person.
+   **Ehepartner anzeigen** ergänzt die Partner der zweiten Person und der Personen auf dem Pfad.
+   **DNA-Gleichheit anzeigen** ergänzt ihre DNA-Verwandtschaft zur ersten Person und bei eingeblendeten Partnern auch die DNA-Gleichheit der Ehe.
 3. Für **Verwandtensuche** wähle eine Bezugsperson, die Verwandtschaftsart und den passenden Bereich.
    Mit **Sortierung nach** lassen sich die Treffer nach jüngstem Grad, Vorname, Nachname oder Geburtsjahr ordnen.
    **DNA-Gleichheit berechnen** und **Inzest-Coeff. anzeigen** ergänzen die Werte und erlauben bei vorhandenen
    Zahlen auch danach zu sortieren. Mit **Ehepartner anzeigen** stehen eingetragene Partner neben dem Treffer.
-   Die DNA-Verwandtschaft der gefundenen Person und ihrer Partner bezieht sich auf die Bezugsperson.
-   Die **DNA-Gleichheit der Ehe** ist ein eigener, aus dem Stammbaum berechneter Wert für das Paar.
+   Bei aktivierter DNA-Option bezieht sich die DNA-Verwandtschaft der Treffer und ihrer Partner auf die Bezugsperson.
+   Die **DNA-Gleichheit der Ehe** vergleicht die Partner miteinander.
 
 ## English quick start
 
 Open a local GEDCOM file. In **Relationships**, select two people and tap a connection
-to see its path. **Show spouses or partners** places the second person's recorded partners
-alongside them and shows each partner's relationship to the first person.
+to see its path. **Show spouses or partners** adds the recorded partners of the second person
+and people along the path. **Show DNA relatedness** adds their relatedness to the first
+person and, when partners are shown, the relatedness within each couple.
 In **Find relatives**, choose a starting person and the relationship to look for.
 Sort by nearest degree, surname, given name or birth year. Calculate DNA relatedness or
 show inbreeding coefficients to sort by available estimates. Recorded partners appear

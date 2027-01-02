@@ -11,7 +11,7 @@ from genealogy.pedigree_format import pedigree_coefficient, pedigree_percentage
 from genealogy.pedigree_relatedness import pedigree_inbreeding
 from genealogy.relative_search import (
     MAX_DEGREE, MAX_GENERATION, RELATIONS, RELATIVE_SORT_ORDERS, RelativeSearchSettings,
-    describe_relative_partner, relative_name_key, search_relative_partners, search_relatives,
+    describe_relative_partner, reference_relatedness, relative_name_key, search_relative_partners, search_relatives,
     sort_relative_people,
 )
 from i18n import set_language, tr
@@ -74,15 +74,15 @@ class Session:
             "person": self.directory[pid],
             "term": describe_relative_partner(self.index, start, partner, self.document.people[pid].sex),
             "path": self._connection(start, pid, partner.connection) if partner.connection else None,
-            "coupleDna": pedigree_percentage(partner.couple_relatedness),
         }
         if dna:
-            result["dna"] = pedigree_percentage(partner.dna_relatedness)
+            result["dna"] = "–" if pid == start else pedigree_percentage(partner.dna_relatedness)
+            result["coupleDna"] = pedigree_percentage(partner.couple_relatedness)
         if inbreeding is not None:
             result["inbreeding"] = pedigree_percentage(inbreeding[pid])
         return result
 
-    def relationships(self, first, second, show_partners=False):
+    def relationships(self, first, second, show_partners=False, calculate_dna=False):
         if first not in self.directory or second not in self.directory or first == second:
             raise ValueError(tr("Bitte zwei verschiedene Personen auswählen."))
         entries = select_connection_catalog(
@@ -92,11 +92,23 @@ class Session:
             "summary": self.index.describe(first, second, sex, connection=entries[0] if entries else None),
             "paths": [self._connection(first, second, entry) for entry in entries],
         }
+        if show_partners or calculate_dna:
+            people = dict.fromkeys([second, *(person["id"] for path in answer["paths"]
+                                             for side in ("left", "right") for person in path[side])])
+            details = {pid: {} for pid in people}
         if show_partners:
             partners = search_relative_partners(
-                self.document, first, (second,), index=self.index,
-            )[second]
-            answer["partners"] = [self._partner(first, partner) for partner in partners]
+                self.document, first, people, calculate_dna=calculate_dna, index=self.index,
+            )
+            for pid, group in partners.items():
+                details[pid]["partners"] = [self._partner(first, p, dna=calculate_dna) for p in group]
+        if calculate_dna:
+            dna = reference_relatedness(self.document, first, people)
+            for pid in people:
+                details[pid]["dna"] = "–" if pid == first else pedigree_percentage(dna.get(pid))
+        if show_partners or calculate_dna:
+            answer["comparison"] = details[second]
+            answer["details"] = details
         return answer
 
     def relatives(self, start, options, show_partners=False, show_inbreeding=False):

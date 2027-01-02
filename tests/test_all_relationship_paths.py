@@ -88,6 +88,7 @@ def test_alternate_branches_survive_and_plain_upper_extensions_do_not():
 
 def test_view_renders_stored_paths_and_degrees_in_both_directions(window):
     w = window
+    w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     w._apply_document(alternate_document(), None, ['a', 'b'])
     w.show_kinship_path.setChecked(True)
     w.kinship_matrix_checkbox.setChecked(True)

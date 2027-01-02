@@ -6,7 +6,7 @@ from .kinship import _term
 from .pedigree_format import pedigree_percentage
 
 
-def analysis_text(doc,start,limit,kind,summary):
+def analysis_text(doc,start,limit,kind,summary,decimal_places=None):
     label=lambda pid:analysis_person_label(doc,pid)
     titles={'implex':'Ahnenimplex','partners':'Verwandtenpartnerschaften','circles':'Heiratskreise'}
     lines=[tr(titles[kind]),label(start),tr('Vorfahrentiefe:')+' '+(tr('Alle') if limit is None else str(-limit)),'']
@@ -22,14 +22,15 @@ def analysis_text(doc,start,limit,kind,summary):
             lines.extend((f'{number}. {label(pair.first)} ↔ {label(pair.second)}',
                 _term(*pair.distances,doc.people[pair.second].sex),', '.join(pair.families)))
             dna_label = tr('DNA-Gleichheit:')
-            lines.append(f'{dna_label} {pedigree_percentage(pair.relatedness)}')
+            lines.append(f'{dna_label} {pedigree_percentage(pair.relatedness, decimal_places=decimal_places)}')
             if kind=='circles':
                 details = marriage_loop_details(doc, start, limit, (pair.first, pair.second))
                 for index,circle in enumerate(details.circles,1):
                     lines.extend((f'  {index}. '+' ↔ '.join(label(p) for p in circle.ancestors),
                         '  '+_term(len(circle.paths[0])-1,len(circle.paths[1])-1,doc.people[pair.second].sex)))
                     if len(circle.ancestors) == 2:
-                        lines.append(f'  {dna_label} {pedigree_percentage(details.relatedness[circle.ancestors])}')
+                        value = pedigree_percentage(details.relatedness[circle.ancestors], decimal_places=decimal_places)
+                        lines.append(f'  {dna_label} {value}')
                     for path in circle.paths:
                         lines.extend('    '+label(p) for p in path)
                 if not details.circles:lines.append(tr('Keine weitere eigenständige Verbindung im untersuchten Ahnenbereich.'))

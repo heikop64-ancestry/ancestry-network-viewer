@@ -11,7 +11,7 @@ from clipboard_export import browser_text
 from gedcom.model import Person
 import main
 import relative_search_panel as panel_module
-from genealogy.relative_search import RelativeSearchSettings, search_relatives
+from genealogy.relative_search import RelativeSearchSettings, search_relatives, with_pedigree_relatedness
 from genealogy.layout_engine import layout_graph
 from genealogy.pedigree_relatedness import PedigreeRelatedness
 from test_relative_search import document, family
@@ -118,16 +118,18 @@ def test_result_window_displays_both_views_and_copies_spreadsheet_rows(window, m
     assert not detached.isVisible()
 
 
-def test_couple_dna_column_shows_dash_without_partner_or_reference_dna(window):
+def test_couple_dna_column_requires_dna_option_and_shows_dash_without_partner(window, monkeypatch):
     doc, panel = setup(window, view='table')
     choose(panel, 'cousin_m')
+    monkeypatch.setattr(panel_module, 'AncestryTask', FakeTask)
     panel.show_partners.setChecked(True)
-    panel._show_hits(search_relatives(doc, 's', panel.settings()), False)
-    deadline = time.monotonic() + 15
-    while panel._task and time.monotonic() < deadline:
-        QTest.qWait(20)
-    assert panel._task is None, panel.status.text()
-    assert panel.result_table.isColumnHidden(2)
+    hits = search_relatives(doc, 's', panel.settings())
+    panel._show_hits(hits, False)
+    panel._task.succeeded.emit({})
+    assert all(panel.result_table.isColumnHidden(i) for i in (2, 6, 8))
+    panel.calculate_dna.setChecked(True)
+    panel._task.succeeded.emit(with_pedigree_relatedness(doc, 's', hits))
+    panel._task.succeeded.emit({})
     assert not panel.result_table.isColumnHidden(8)
     assert panel._table_model.index(0, 8).data() == '-'
     panel.show_partners.setChecked(False)
@@ -306,6 +308,13 @@ def test_spouses_are_a_separate_column_with_relationships_and_optional_coefficie
     assert panel.stack.currentIndex() == 1, panel.status.text()
     assert {node.xref for node in panel._viewer.layout_input.nodes} == {'s', 'P', 'G', 'H', 'aunt', 'related-partner'}
     panel.back_button.click()
+    panel.calculate_dna.setChecked(False)
+    assert 'related-partner' in panel.results.toPlainText()
+    assert 'DNA-' not in panel.results.toPlainText()
+    panel.result_view.setCurrentIndex(panel.result_view.findData('table'))
+    assert all(panel.result_table.isColumnHidden(i) for i in (2, 6, 8))
+    assert not panel.result_table.isColumnHidden(4) and not panel.result_table.isColumnHidden(7)
+    panel.result_view.setCurrentIndex(panel.result_view.findData('text'))
     panel.show_partners.setChecked(False)
     assert panel._hits == hits and 'related-partner' not in panel.results.toPlainText()
 

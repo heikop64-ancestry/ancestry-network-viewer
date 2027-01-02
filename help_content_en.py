@@ -110,9 +110,10 @@ grouped, and identical connections are shown only once.</p>
 <p>Older levels show only connections not already encountered at a younger level,
 including in the combined level view. Navigation moves directly to the next new
 connection and stops when no further connection is available.</p>
-<p><b>Show spouses</b> shows recorded spouses or partners alongside each comparison
-person, their biological relationship to the highlighted starting person and the
-couple's DNA relatedness. This applies to both the text and list views.</p>
+<p><b>Show spouses</b> shows the recorded partners of comparison people and people
+along each connection path. <b>Show DNA relatedness</b> adds the estimated DNA
+relatedness to the highlighted starting person. With both options selected,
+the estimated DNA relatedness within each couple also appears. This applies in both views.</p>
 <p>The controls use two columns. <b>Comparison person</b> offers all other starting people or
 one person to keep the detailed list short. Without Show connection, the compact relationship
 overview still shows everyone.</p>
@@ -456,6 +457,12 @@ It does not establish a historical fact about marital status.</p>
 Comparison person initially offers All and contains only the other starting people.
 With Show connection, one name filters the displayed pair. Without Show connection, the
 compact relationship overview shows everyone and does not apply the retained comparison filter.</p>
+<p><b>Show spouses</b> adds recorded partners beside each comparison person and each
+person along the branches to the common ancestor. <b>Show DNA relatedness</b> shows
+pedigree estimates relative to the highlighted starting person. When partners are
+shown, the relatedness within each couple is shown alongside these estimates.</p>
+<p>In the default <b>List view</b>, common ancestors have a separate table with the same relationship,
+optional partner and optional DNA columns as the people along the paths.</p>
 <p>MRCA of all starting people intersects the complete biological ancestor sets of the entire
 selection before choosing nearest candidates by the sum and greatest distance. Nearer pairwise
 MRCAs may differ from this group MRCA. Previous/Next and the level view apply to the whole group.
@@ -828,9 +835,9 @@ searched, the generation range, the degree for collateral relationships, and the
 sexes and spouses. Copying, diagram links, column resizing and sorting work there too.
 The views share the sort order. Column widths can be set independently in each window.</p>
 <p>Turn on <b>Show spouses</b> to see recorded partners to the right of each match,
-including partnerships without a marriage event. <b>Couple DNA relatedness / %</b>
-compares the match with each partner and is available regardless of the separate
-DNA option. A dash indicates a match without a partner.</p>
+including partnerships without a marriage event. <b>Calculate DNA relatedness</b>
+shows the DNA relatedness of each match and displayed partner to the reference person.
+<b>Couple DNA relatedness / %</b> compares the match with each partner. A dash indicates a match without a partner.</p>
 <p>The right column shows the partner's closest
 biological relationship to the highlighted reference person, even outside the degrees
 selected for the search. A diagram is available when a path is found. The DNA relatedness
@@ -1015,8 +1022,10 @@ COMPLEX_EN += _COPY_HELP
 
 _INBREEDING_EASY_EN = """
 <h3 id="coefficient">Inbreeding coefficient</h3>
-<p>F and DNA relatedness are displayed to at most three decimal places.
-Zero appears as 0.0%. An unavailable F value appears as n/a.</p>
+<p>Use <b>Layout → Round F/DNA</b> to set a maximum of 0 to 4 decimal places in all
+desktop views and copied results. The default is 3.
+Zero appears as 0% at 0 decimal places and as 0.0% otherwise. An unavailable F value appears as n/a.</p>
+<p>Calculations and sorting use the original values.</p>
 <p>In Marriage loops, the <b>F / %</b> column shows inbreeding coefficients in the order
 of the names. In a couple row they refer to the two partners. In a loop row they refer
 to the common ancestors. Select a loop to see the <b>F / %</b> column for every person in

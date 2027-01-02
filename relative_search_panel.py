@@ -408,6 +408,9 @@ class RelativeSearchPanel(QWidget):
             task.cancel()
             task.process.waitForFinished(1000)
 
+    def refresh_coefficient_display(self):
+        self._refresh_inbreeding()
+
     def _refresh_inbreeding(self, *_):
         shown = self.show_inbreeding.isChecked() and self.doc is not None
         graph_people = ()
@@ -452,7 +455,8 @@ class RelativeSearchPanel(QWidget):
                 columns.append(6)
             if self.show_inbreeding.isChecked():
                 columns.append(7)
-            columns.append(8)
+            if self.calculate_dna.isChecked():
+                columns.append(8)
         return columns
 
     def _sort_order_changed(self, *_):
@@ -610,9 +614,11 @@ class RelativeSearchPanel(QWidget):
             relation = html.escape(tr('Bezugsperson selbst'))
         else:
             relation = html.escape(tr('Keine ermittelt' if compact else 'Keine biologische Verwandtschaft zur Bezugsperson ermittelt'))
-        couple_dna = pedigree_percentage(partner.couple_relatedness, include_unit=False)
-        if not compact:
-            couple_dna = f'{tr(COUPLE_DNA_HEADER)}: {couple_dna}'
+        couple_dna = ''
+        if self.calculate_dna.isChecked():
+            couple_dna = pedigree_percentage(partner.couple_relatedness, include_unit=False)
+            if not compact:
+                couple_dna = f'{tr(COUPLE_DNA_HEADER)}: {couple_dna}'
         return name, relation, dna, coefficient, html.escape(couple_dna)
 
     @staticmethod

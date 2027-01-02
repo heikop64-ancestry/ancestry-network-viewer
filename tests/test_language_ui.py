@@ -93,7 +93,7 @@ def test_exclusive_live_switch_preserves_rules_and_source_data(window):
     assert doc.people['a'].name == 'Keine'
     assert w.model.notes_for(doc.people['a']) == 'Mutter und Vater'
     assert 'Müller Groß' in w.start_person_info.toPlainText()
-    assert 'Common ancestor:' in w.start_person_info.toPlainText()
+    assert 'Common ancestor\nRelationship' in w.start_person_info.toPlainText()
     # Clicking the checked language cannot leave both choices unchecked.
     w.language_actions['en'].trigger()
     assert w.language_actions['en'].isChecked()
@@ -101,7 +101,7 @@ def test_exclusive_live_switch_preserves_rules_and_source_data(window):
     assert w.language_actions['de'].isChecked() and not w.language_actions['en'].isChecked()
     assert w.calculate_button.text() == 'Ahnen-Netzwerk Berechnen'
     assert w.model.headerData(3, Qt.Horizontal) == 'Geburt'
-    assert 'Gemeinsamer Vorfahr:' in w.start_person_info.toPlainText()
+    assert 'Gemeinsamer Vorfahr\nVerwandtschaft' in w.start_person_info.toPlainText()
 
 
 def test_help_and_new_dialogs_use_selected_language(window):

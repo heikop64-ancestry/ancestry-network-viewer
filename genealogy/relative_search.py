@@ -124,8 +124,13 @@ class RelativeSearchPartner:
     half_cousin: bool = False
 
 
-def search_relative_partners(doc, start, people, calculate_dna=False, *,
-                             index=None, calculate_couple_dna=True):
+def reference_relatedness(doc, start, people):
+    """Return pedigree coefficients relative to the reference person."""
+    pairs = pedigree_pair_relatedness(doc, ((start, pid) for pid in people if pid != start))
+    return {pid: value for (_, pid), value in pairs.items()}
+
+
+def search_relative_partners(doc, start, people, calculate_dna=False, *, index=None):
     """Find recorded partners and one nearest biological path per partner."""
     if index is None:
         index = KinshipIndex(doc)
@@ -136,11 +141,11 @@ def search_relative_partners(doc, start, people, calculate_dna=False, *,
         for pid in dict.fromkeys(people)
     }
     partners = set().union(*by_person.values())
-    coefficients = pedigree_relatedness(doc, start, sorted(partners - {start})) if calculate_dna else {}
+    coefficients = reference_relatedness(doc, start, sorted(partners)) if calculate_dna else {}
     pair_keys = {(pid, partner): tuple(sorted((pid, partner)))
                  for pid, ids in by_person.items() for partner in ids}
     couple_coefficients = (pedigree_pair_relatedness(doc, pair_keys.values())
-                           if calculate_couple_dna else {})
+                           if calculate_dna else {})
     details = {}
     for pid in sorted(partners):
         nearest = index.nearest(start, pid) if pid != start else ()

@@ -905,6 +905,7 @@
   "Textansicht": "Text view",
   "Listenansicht": "List view",
   "Wechselt die Darstellung der Beziehungen.": "Changes how relationships are displayed.",
+  "Wechselt die Darstellung der Beziehungen. In der Listenansicht kannst du die Spaltengrenzen in der Kopfzeile ziehen. Die Tabellen eines Wegs übernehmen dieselben Breiten.": "Changes how relationships are displayed. In List view, drag a column boundary in the header. The tables of a path keep matching widths.",
   "Gemeinsame Vorfahren": "Common ancestors",
   "Abschnitt": "Section",
   "Personen": "People",

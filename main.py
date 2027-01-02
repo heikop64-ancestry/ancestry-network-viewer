@@ -11,7 +11,8 @@ from PySide6.QtCore import (Qt, QSortFilterProxyModel, QAbstractTableModel, QMod
                            QTimer, QObject, Signal, QRunnable, QThreadPool, QRectF,
                            QSettings, QTranslator, QLibraryInfo, QSignalBlocker)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QBrush, QFont, QPainter, QPalette,
-                           QPen, QPainterPath, QPainterPathStroker, QTextDocument, QFontMetricsF)
+                           QPen, QPainterPath, QPainterPathStroker, QTextDocument, QFontMetricsF,
+                           QTextLength, QTextTable)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFileDialog, QMessageBox,
     QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QTableView, QComboBox,
     QSplitter, QGroupBox, QFormLayout, QGridLayout, QScrollArea, QStatusBar,
@@ -2298,6 +2299,10 @@ class _StartPersonInfo(QTextBrowser):
         super().__init__()
         self._template = ""
         self._rendered_html = None
+        self._column_widths = {}
+        self._resize_tables = {}
+        self._column_drag = None
+        self.viewport().setMouseTracking(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         self.setOpenLinks(False)
         self.setOpenExternalLinks(False)
@@ -2314,13 +2319,93 @@ class _StartPersonInfo(QTextBrowser):
         rendered = rendered.replace(self.ancestor_separator, '<hr width="100%">')
         if rendered == self._rendered_html:
             return
-        if self.verticalScrollBar().isSliderDown():
+        if self.verticalScrollBar().isSliderDown() or self._column_drag is not None:
             self._render_timer.start(100)
             return
         pos = self.verticalScrollBar().value()
         self._rendered_html = rendered
         self.setHtml(rendered)
+        self._resize_tables.clear()
+        for table in self.document().rootFrame().childFrames():
+            if not isinstance(table, QTextTable):
+                continue
+            fmt = table.format()
+            if fmt.border() != 2 or not fmt.headerRowCount() or table.columns() < 2:
+                continue
+            constraints = fmt.columnWidthConstraints()
+            shared = bool(constraints) and all(width.type() == QTextLength.PercentageLength for width in constraints)
+            schema = shared, table.columns()
+            self._resize_tables.setdefault(schema, []).append(table)
+        for schema in self._resize_tables.keys() & self._column_widths.keys():
+            self._apply_column_widths(schema)
         self.verticalScrollBar().setValue(pos)
+
+    def _apply_column_widths(self, schema):
+        widths = [QTextLength(QTextLength.PercentageLength, width)
+                  for width in self._column_widths[schema]]
+        for table in self._resize_tables[schema]:
+            fmt = table.format()
+            fmt.setColumnWidthConstraints(widths)
+            table.setFormat(fmt)
+
+    def _column_handle(self, position):
+        x = position.x() + self.horizontalScrollBar().value()
+        y = position.y() + self.verticalScrollBar().value()
+        layout = self.document().documentLayout()
+        for schema, tables in self._resize_tables.items():
+            for table in tables:
+                rect = layout.frameBoundingRect(table)
+                if not rect.contains(x, y):
+                    continue
+                fmt = table.format()
+                row = fmt.headerRowCount() - 1
+                headers = [layout.blockBoundingRect(table.cellAt(row, column).firstCursorPosition().block())
+                           for column in range(table.columns())]
+                if not headers[0].top() - fmt.cellPadding() <= y <= max(block.bottom() for block in headers):
+                    continue
+                borders = [block.left() - fmt.cellPadding() - 0.5 for block in headers]
+                borders.append(borders[0] + rect.width())
+                for column, border in enumerate(borders[1:-1]):
+                    if abs(x - border) <= 4:
+                        widths = [100 * (right - left) / rect.width()
+                                  for left, right in zip(borders, borders[1:])]
+                        return schema, column, rect.width(), widths
+        return None
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and (handle := self._column_handle(event.position())):
+            self._column_drag = event.position().x(), *handle
+            self.viewport().setCursor(Qt.SplitHCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._column_drag is not None:
+            origin, schema, column, width, original = self._column_drag
+            delta = (event.position().x() - origin) / width * 100
+            minimum = min(40 / width * 100, original[column], original[column + 1])
+            delta = max(minimum - original[column], min(delta, original[column + 1] - minimum))
+            widths = original.copy()
+            widths[column] += delta
+            widths[column + 1] -= delta
+            self._column_widths[schema] = widths
+            self._apply_column_widths(schema)
+            event.accept()
+            return
+        if self.viewport().cursor().shape() == Qt.SplitHCursor:
+            self.viewport().unsetCursor()
+        super().mouseMoveEvent(event)
+        if self._column_handle(event.position()):
+            self.viewport().setCursor(Qt.SplitHCursor)
+
+    def mouseReleaseEvent(self, event):
+        if self._column_drag is not None and event.button() == Qt.LeftButton:
+            self._column_drag = None
+            self.viewport().unsetCursor()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class _SearchPanel(QGroupBox):
@@ -3080,7 +3165,7 @@ class MainWindow(QMainWindow):
         self.kinship_result_view = QComboBox()
         self.kinship_result_view.addItem(tr('Listenansicht'), 'table')
         self.kinship_result_view.addItem(tr('Textansicht'), 'text')
-        self.kinship_result_view.setToolTip(tr('Wechselt die Darstellung der Beziehungen.'))
+        self.kinship_result_view.setToolTip(tr('Wechselt die Darstellung der Beziehungen. In der Listenansicht kannst du die Spaltengrenzen in der Kopfzeile ziehen. Die Tabellen eines Wegs übernehmen dieselben Breiten.'))
         self.kinship_result_view.currentIndexChanged.connect(self._render_start_person_info)
         result_controls = QHBoxLayout()
         result_controls.addWidget(self.kinship_result_view)

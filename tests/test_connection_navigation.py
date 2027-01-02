@@ -1,7 +1,8 @@
 from copy import deepcopy
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import QTextCursor, QTextTable
+from PySide6.QtTest import QTest
 import pytest
 
 import main
@@ -260,6 +261,35 @@ def test_common_ancestor_table_matches_branch_columns(window, pair, show_partner
             assert first_ancestor['DNA-Gleichheit der Ehe / %'] == '0,0'
     if show_dna:
         assert first_ancestor['DNA-Gleichheit'] == ('25 % (Teilwert)' if pair else '25 %')
+
+
+def test_dragging_a_branch_column_resizes_all_three_tables(window):
+    w = window
+    w._apply_document(layered_document(), None, ['a', 'b'])
+    w.show_kinship_path.setChecked(True)
+    w.kinship_older_button.click()
+    w.resize(1700, 1000)
+    w.show()
+    browser = w.start_person_info
+    QTest.qWait(20)
+    schema = (True, 2)
+    left, ancestor, right = browser._resize_tables[schema]
+    layout = browser.document().documentLayout()
+    header = left.cellAt(1, 1).firstCursorPosition().block()
+    bounds = layout.blockBoundingRect(header)
+    browser.verticalScrollBar().setValue(max(0, round(bounds.top()) - 25))
+    point = QPoint(round(bounds.left() - left.format().cellPadding() - 0.5),
+                   round(bounds.center().y()) - browser.verticalScrollBar().value())
+    QTest.mousePress(browser.viewport(), Qt.LeftButton, pos=point)
+    QTest.mouseMove(browser.viewport(), point + QPoint(40, 0))
+    QTest.mouseRelease(browser.viewport(), Qt.LeftButton, pos=point + QPoint(40, 0))
+    widths = [item.rawValue() for item in left.format().columnWidthConstraints()]
+    assert widths[0] > 50 and widths[1] < 50
+    for table in (ancestor, right):
+        assert [item.rawValue() for item in table.format().columnWidthConstraints()] == widths
+    w.kinship_older_button.click()
+    assert all([item.rawValue() for item in table.format().columnWidthConstraints()] == widths
+               for table in browser._resize_tables[schema])
 
 
 def test_overview_link_picks_exact_all_start_path_from_combined_view(window):

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
 
 from ancestry_task import AncestryTask
 from genealogy.analysis_graph import analysis_person_label, build_connection_layout
-from genealogy.kinship import _term
+from genealogy.kinship import _term, german_ur
 from clipboard_export import copy_browser, copy_table
 from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
     MAX_GENERATION, RELATIVE_SORT_ORDERS, RelativeSearchSettings, relative_name_key,
@@ -42,16 +42,10 @@ def generation_caption(kind, level):
         return tr('Gleiche Generation')
     if language() == 'de' and kind in {'grandfather','grandmother'}:
         base = 'Opa' if kind == 'grandfather' else 'Oma'
-        if level == 0: return base
-        if level == 1: return 'Ur'+base.lower()
-        if level == 2: return 'Urur-'+base
-        return f'{level}×Ur-{base}'
+        return german_ur(base, level)
     up,down = relationship_steps(kind,1,level)
     text = _term(up,down,sex)
-    if language() == 'de':
-        match = re.match(r'^((?:ur){3,})(groß.*)$',text,re.I)
-        if match: return f'{len(match[1])//2}×Ur-{match[2].capitalize()}'
-    else:
+    if language() == 'en':
         match = re.match(r'^((?:great-){3,})(.*)$',text,re.I)
         if match: return f'{match[1].lower().count("great-")}×great-{match[2]}'
     return text

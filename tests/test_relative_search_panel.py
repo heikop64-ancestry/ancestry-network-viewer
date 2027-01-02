@@ -40,7 +40,8 @@ def test_controls_keep_generation_separate_from_inclusive_degree_range(window):
     assert p.generation.itemText(0)=='Opa'
     assert p.generation.itemText(1)=='Uropa'
     assert p.generation.itemText(2)=='Urur-Opa'
-    assert p.generation.itemText(3)=='3×Ur-Opa'
+    assert p.generation.itemText(3)=='3x ur-Opa'
+    assert p.generation.itemText(4)=='4x ur-Opa'
     p.generation_range.setChecked(True)
     p.generation_until.setCurrentIndex(2)
     assert p.generation_label.text() == 'von Stufe:' and p.generation_until.isEnabled()

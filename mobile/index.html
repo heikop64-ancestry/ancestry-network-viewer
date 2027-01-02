@@ -86,6 +86,16 @@
       <div id="results"></div>
     </div>
   </main>
+  <dialog id="path-graph" aria-labelledby="path-graph-title">
+    <h2 id="path-graph-title"></h2>
+    <div class="path-graph-tools">
+      <button type="button" data-graph-close data-label="graphBack">Zur Liste</button>
+      <button type="button" data-zoom="out" data-label="graphOut">Verkleinern</button>
+      <button type="button" data-zoom="in" data-label="graphIn">Vergrößern</button>
+      <button type="button" data-zoom="fit" data-label="graphFit">Einpassen</button>
+    </div>
+    <div class="path-graph-canvas" tabindex="0" role="region"></div>
+  </dialog>
   <footer>
     <button id="install" type="button" data-label="install" aria-describedby="install-status" hidden>App installieren</button>
     <p id="install-status" role="status"></p>

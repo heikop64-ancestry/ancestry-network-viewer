@@ -10,6 +10,7 @@ GEDCOM-Datei wird wieder geladen.
 
 1. Öffne **GEDCOM öffnen** und wähle eine lokale GEDCOM-Datei.
 2. Wähle im Reiter **Beziehungen** zwei Personen. Tippe auf einen Verbindungsweg, um die beteiligten Personen zu sehen.
+   **Grafik anzeigen** zeichnet nur diesen Weg. Du kannst vergrößern, verkleinern und die Grafik mit dem Finger verschieben.
    **Ehepartner anzeigen** ergänzt die Partner der zweiten Person und der Personen auf dem Pfad.
    **DNA-Gleichheit anzeigen** ergänzt ihre DNA-Verwandtschaft zur ersten Person und bei eingeblendeten Partnern auch die DNA-Gleichheit der Ehe.
 3. Für **Verwandtensuche** wähle eine Bezugsperson, die Verwandtschaftsart und den passenden Bereich.

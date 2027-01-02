@@ -1,4 +1,5 @@
 import { readLastFile, rememberFile } from "./local-gedcom.mjs";
+import { createPathGraph } from "./path-graph.mjs";
 
 const $ = id => document.getElementById(id);
 const english = {
@@ -14,6 +15,8 @@ const english = {
     remembered: "Last opened GEDCOM is stored on this device.",
     storageError: "The browser could not store this GEDCOM for the next start.",
     install: "Install app",
+    showGraph: "Show diagram", graphBack: "Back to list", graphOut: "Zoom out",
+    graphIn: "Zoom in", graphFit: "Fit", graphCanvas: "Connection diagram, scroll to pan",
     update: "Update and restart",
     updating: "Checking for an update…",
     upToDate: "The app is already up to date.",
@@ -37,6 +40,8 @@ const german = {
     remembered: "Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.",
     storageError: "Der Browser konnte dieses GEDCOM nicht für den nächsten Start speichern.",
     install: "App installieren",
+    showGraph: "Grafik anzeigen", graphBack: "Zur Liste", graphOut: "Verkleinern",
+    graphIn: "Vergrößern", graphFit: "Einpassen", graphCanvas: "Verbindungsgrafik, zum Verschieben scrollen",
     update: "Aktualisieren und neu starten",
     updating: "Suche nach einer neuen Version…",
     upToDate: "Die App ist bereits aktuell.",
@@ -50,6 +55,7 @@ const german = {
 
 let language = "de";
 const label = key => (language === "en" ? english : german)[key];
+const openPathGraph = createPathGraph($("path-graph"), label);
 let worker = null;
 let sequence = 0;
 const pending = new Map();
@@ -283,7 +289,10 @@ function connectionDetails(path, people = {}) {
         list.append(node("li", personText(person), "ancestor"));
     }
     for (const person of path.right) list.append(pathPerson(person, people));
-    details.append(list);
+    const graph = node("button", label("showGraph"));
+    graph.type = "button";
+    graph.addEventListener("click", () => openPathGraph(path));
+    details.append(graph, list);
     return details;
 }
 

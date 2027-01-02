@@ -108,6 +108,17 @@ def _limit_connection_levels(catalog, maximum):
     return tuple(selected)
 
 
+def german_ur(base, count):
+    """Format the German generation prefix for a kinship term."""
+    if count == 0:
+        return base
+    if count == 1:
+        return 'Ur' + base[0].lower() + base[1:]
+    if count == 2:
+        return 'Urur-' + base
+    return f'{count}x ur-{base}'
+
+
 def _term(up, down, sex, *, half_sibling=False, half_cousin=False):
     def word(male, female, neutral):
         return {"M": male, "F": female}.get(sex, neutral)
@@ -141,19 +152,22 @@ def _term(up, down, sex, *, half_sibling=False, half_cousin=False):
         if depth == 1:
             return (word("Vater", "Mutter", "Elternteil") if up
                     else word("Sohn", "Tochter", "Kind"))
-        prefix = "Ur" * (depth - 2)
         base = (word("Großvater", "Großmutter", "Großelternteil") if up
                 else word("Enkel", "Enkelin", "Enkelkind"))
-        return prefix + base.lower() if prefix else base
+        return german_ur(base, depth - 2)
     if up == down == 1:
         return word("Bruder", "Schwester", "Geschwister")
     if up != down:
         difference = abs(up - down)
         def prefix(base):
-            if difference > 1:
-                stem = 'Groß' if difference == 2 else 'Ur' + 'ur' * (difference - 3) + 'groß'
-                base = stem + base.lower()
-            return 'Halb' + base.lower() if half_cousin else base
+            if difference == 1:
+                return 'Halb' + base.lower() if half_cousin else base
+            base = 'Groß' + base.lower()
+            count = difference - 2
+            if half_cousin and count >= 3:
+                return german_ur('Halb' + base.lower(), count)
+            term = german_ur(base, count)
+            return 'Halb' + term[0].lower() + term[1:] if half_cousin else term
         male, female = ('Onkel', 'Tante') if up > down else ('Neffe', 'Nichte')
         term = word(prefix(male), prefix(female), prefix(male) + '/' + prefix(female))
         # German avuncular ordinals are one greater than the corresponding

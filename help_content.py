@@ -1081,7 +1081,7 @@ männliche und weibliche Gegenstück. Unbekanntes Geschlecht wird keiner Kategor
 zugeordnet. Angeheiratete, Adoptiv- und Pflegeverbindungen erzeugen keine biologischen
 Treffer. Halbverwandte können über einen gemeinsamen biologischen Elternteil passen.</p>
 <p><b>Generationsstufe</b> verändert den Generationenabstand, nicht den Cousin-Grad:
-Opa → Uropa → Urur-Opa → 3×Ur-Opa; Onkel → Großonkel → Urgroßonkel usw.
+Opa → Uropa → Urur-Opa → 3x ur-Opa; Onkel → Großonkel → Urgroßonkel usw.
 Bei Sohn/Tochter folgen Enkel und Urenkel. Bis zu 15 zusätzliche Stufen sind
 auswählbar. Bei Cousin/Cousine ist das Feld deaktiviert: Diese Auswahl meint hier
 dieselbe Generation. Verbindungen mit Generationenversatz werden über Onkel/Tante

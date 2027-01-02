@@ -29,7 +29,8 @@ if __name__ == "__main__":
     assert set(cousins["people"]) == {"@B@", "@C@"}
     assert set(ancestors["people"]) == {"@P1@", "@G1@", "@G2@"}
     partners = {partner["person"]["id"]: partner for partner in with_partners["comparison"]["partners"]}
-    assert "details" not in full
+    assert full["details"]["@P1@"]["term"] == "Vater"
+    assert "partners" not in full["details"]["@P1@"]
     assert "coupleDna" not in partners["@C@"] and "dna" not in partners["@C@"]
     assert partners["@C@"]["term"] == "Halb-Cousine 1. Grades"
     assert partners["@C@"]["path"] == half["paths"][0]
@@ -49,7 +50,7 @@ if __name__ == "__main__":
     assert path_metrics["comparison"]["dna"] == "12,5 %"
     assert not {"@G1@", "@G2@"} & path_metrics["details"].keys()
     daniel = path_metrics["details"]["@P1@"]
-    assert daniel["dna"] == "50 %"
+    assert daniel["term"] == "Vater" and daniel["dna"] == "50 %"
     assert daniel["partners"][0]["person"]["name"] == "Selma Weg"
     assert daniel["partners"][0]["dna"] == "0,0 %" and daniel["partners"][0]["coupleDna"] == "0,0 %"
     hanno = without_dna["people"]["@B@"]

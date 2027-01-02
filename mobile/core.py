@@ -92,10 +92,13 @@ class Session:
             "summary": self.index.describe(first, second, sex, connection=entries[0] if entries else None),
             "paths": [self._connection(first, second, entry) for entry in entries],
         }
-        if show_partners or calculate_dna:
-            people = dict.fromkeys([second, *(person["id"] for path in answer["paths"]
-                                             for side in ("left", "right") for person in path[side])])
-            details = {pid: {} for pid in people}
+        people = dict.fromkeys([second, *(person["id"] for path in answer["paths"]
+                                         for side in ("left", "right") for person in path[side])])
+        details = {
+            pid: {"term": tr("Bezugsperson selbst") if pid == first else
+                  self.index.describe(first, pid, self.document.people[pid].sex)}
+            for pid in people
+        }
         if show_partners:
             partners = search_relative_partners(
                 self.document, first, people, calculate_dna=calculate_dna, index=self.index,
@@ -106,9 +109,8 @@ class Session:
             dna = reference_relatedness(self.document, first, people)
             for pid in people:
                 details[pid]["dna"] = "–" if pid == first else pedigree_percentage(dna.get(pid))
-        if show_partners or calculate_dna:
-            answer["comparison"] = details[second]
-            answer["details"] = details
+        answer["comparison"] = details[second]
+        answer["details"] = details
         return answer
 
     def relatives(self, start, options, show_partners=False, show_inbreeding=False):

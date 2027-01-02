@@ -14,6 +14,10 @@ const english = {
     remembered: "Last opened GEDCOM is stored on this device.",
     storageError: "The browser could not store this GEDCOM for the next start.",
     install: "Install app",
+    update: "Update and restart",
+    updating: "Checking for an update…",
+    upToDate: "The app is already up to date.",
+    updateError: "Update unavailable. Check your internet connection and try again.",
     installHelp: "iPhone: In Safari, tap Share → Add to Home Screen. Android or desktop: Open the browser menu and look for Install app or Add to Home screen.",
     showPartners: "Show spouses or partners", partners: "Spouses or partners",
     sortBy: "Sort by", calculateDna: "Calculate DNA relatedness", showInbreeding: "Show inbreeding coefficient",
@@ -33,6 +37,10 @@ const german = {
     remembered: "Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.",
     storageError: "Der Browser konnte dieses GEDCOM nicht für den nächsten Start speichern.",
     install: "App installieren",
+    update: "Aktualisieren und neu starten",
+    updating: "Suche nach einer neuen Version…",
+    upToDate: "Die App ist bereits aktuell.",
+    updateError: "Das Update ist nicht verfügbar. Prüfe deine Internetverbindung und versuche es erneut.",
     installHelp: "iPhone: In Safari auf Teilen → Zu Home-Bildschirm hinzufügen tippen. Android oder PC: Im Browser-Menü App installieren oder Zum Startbildschirm hinzufügen wählen.",
     showPartners: "Ehepartner anzeigen", partners: "Ehepartner",
     sortBy: "Sortierung nach", calculateDna: "DNA-Gleichheit berechnen", showInbreeding: "Inzest-Coeff. anzeigen",
@@ -53,6 +61,7 @@ let busy = false;
 let offline = false;
 let initialized = false;
 let storageNotice = "";
+let updateNotice = "";
 let relativeResults = null;
 const relationshipFields = ["show-partners", "relationship-dna"];
 const relativeFields = ["calculate-dna", "show-inbreeding", "search-partners"];
@@ -287,6 +296,7 @@ function pathPerson(person, people) {
     }
     const content = node("div");
     content.append(node("strong", personText(person)));
+    if (data.term) content.append(node("div", data.term));
     addMetrics(content, data);
     row.append(pairResult(content, data.partners));
     return row;
@@ -431,6 +441,7 @@ function comparePeople() {
         if (comparison) {
             const overview = node("div");
             overview.append(node("h2", personText(pickers.second.person)));
+            if (comparison.term) overview.append(node("div", comparison.term));
             addMetrics(overview, comparison);
             $("results").append(pairResult(overview, comparison.partners));
         }
@@ -506,6 +517,7 @@ function translate() {
     }
     if (offline) $("offline-status").textContent = label("offline");
     if ($("install-status").textContent) $("install-status").textContent = label("installHelp");
+    $("update-status").textContent = updateNotice ? label(updateNotice) : "";
     showImportSummary();
     showStorageNotice(storageNotice);
 }
@@ -555,9 +567,58 @@ readLastFile().then(file => {
 fetch("version.json").then(response => response.json()).then(({ revision }) => {
     $("version").textContent = `Build ${revision.slice(0, 12)}`;
 }).catch(() => {});
+function waitForUpdate(target, event, check) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(new Error("Update timed out")), 60000);
+        function finish(error) {
+            clearTimeout(timer);
+            target.removeEventListener(event, changed);
+            if (error) reject(error);
+            else resolve();
+        }
+        function changed() {
+            if (check()) finish();
+        }
+        target.addEventListener(event, changed);
+        changed();
+    });
+}
+
+async function updateApp(registration) {
+    const report = key => {
+        updateNotice = key;
+        $("update-status").textContent = label(key);
+    };
+    $("update").disabled = true;
+    report("updating");
+    try {
+        if (!registration.waiting && !registration.installing) await registration.update();
+        const candidate = registration.waiting || registration.installing;
+        if (!candidate) {
+            report("upToDate");
+            return;
+        }
+        await waitForUpdate(candidate, "statechange", () =>
+            ["installed", "activating", "activated", "redundant"].includes(candidate.state));
+        if (candidate.state === "redundant") throw new Error("Installation failed");
+        const activated = waitForUpdate(navigator.serviceWorker, "controllerchange", () =>
+            navigator.serviceWorker.controller === candidate);
+        candidate.postMessage("activate-update");
+        await activated;
+        location.reload();
+    } catch {
+        report("updateError");
+    } finally {
+        $("update").disabled = false;
+    }
+}
+
 if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").then(() => navigator.serviceWorker.ready).then(() => {
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+        .then(() => navigator.serviceWorker.ready).then(registration => {
         offline = true;
         $("offline-status").textContent = label("offline");
+        $("update").hidden = false;
+        $("update").addEventListener("click", () => void updateApp(registration));
     }).catch(() => {});
 }

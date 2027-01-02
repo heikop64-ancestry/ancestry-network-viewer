@@ -6,6 +6,10 @@ self.addEventListener("install", event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(freshAssets)));
 });
 
+self.addEventListener("message", event => {
+    if (event.data === "activate-update") event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener("activate", event => {
     const prefix = "ahnen-netz-mobile:" + self.registration.scope;
     event.waitUntil((async () => {

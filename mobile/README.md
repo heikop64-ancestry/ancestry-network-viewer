@@ -4,6 +4,9 @@ Die mobile Web-App zeigt Beziehungen und Ergebnisse der Verwandtensuche als List
 Über **App installieren** öffnet sich je nach Browser der Installationsdialog oder eine
 kurze Anleitung zum Hinzufügen über das Browser-Menü. Sobald **App offline verfügbar**
 angezeigt wird, lassen sich beide Ansichten auch ohne Internet öffnen und benutzen.
+Mit **Aktualisieren und neu starten** prüft die App bei bestehender Internetverbindung
+auf eine neue Version und startet diese nach dem Download. Die zuletzt geöffnete
+GEDCOM-Datei wird wieder geladen.
 
 1. Öffne **GEDCOM öffnen** und wähle eine lokale GEDCOM-Datei.
 2. Wähle im Reiter **Beziehungen** zwei Personen. Tippe auf einen Verbindungsweg, um die beteiligten Personen zu sehen.

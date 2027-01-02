@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const [site, driver, executablePath] = process.argv.slice(2);
+const [site, driver, executablePath, updatedSite] = process.argv.slice(2);
 const { chromium } = driver ? await import(pathToFileURL(resolve(driver))) : await import("playwright");
-const root = resolve(site);
+let root = resolve(site);
 const mime = {
     ".html": "text/html", ".wasm": "application/wasm", ".js": "text/javascript",
     ".mjs": "text/javascript", ".json": "application/json", ".css": "text/css",
@@ -77,6 +77,7 @@ try {
     const paths = page.locator("#results > details");
     await paths.first().locator("summary").first().click();
     const daniel = paths.locator("li").filter({ has: page.getByText("Daniel Muster", { exact: true }) });
+    await daniel.getByText("Vater", { exact: true }).waitFor();
     await daniel.getByText(/Selma Weg/).waitFor();
     await daniel.getByText("50 %", { exact: true }).waitFor();
     await page.getByRole("checkbox", { name: "DNA-Gleichheit anzeigen" }).uncheck();
@@ -134,6 +135,18 @@ try {
     await reopened.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
     await reopened.locator("#first").getByRole("searchbox").fill("Gerda");
     await reopened.getByRole("button", { name: /Gerda Muster/ }).waitFor();
+    if (updatedSite) {
+        await context.setOffline(false);
+        const update = reopened.getByRole("button", { name: "Aktualisieren und neu starten" });
+        await update.click();
+        await reopened.getByText("Die App ist bereits aktuell.").waitFor();
+        root = resolve(updatedSite);
+        const { revision } = JSON.parse(await readFile(resolve(root, "version.json"), "utf8"));
+        await update.click();
+        await reopened.getByText(`Build ${revision.slice(0, 12)}`).waitFor();
+        await reopened.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
+        console.log("Update button activates a waiting build, reloads and restores the local GEDCOM.");
+    }
     assert.ok(requests.every(([method, path]) => method === "GET" && path.startsWith(url)));
     console.log("Mobile browser, offline: both lists, remembered GEDCOM across restarts and local-only requests passed.");
 } finally {

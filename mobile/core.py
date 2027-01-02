@@ -15,7 +15,7 @@ from genealogy.relative_search import (
     sort_relative_people,
 )
 from i18n import set_language, tr
-from search_filters import birth_year, name_parts
+from search_filters import birth_year, name_parts, name_search_key
 
 
 def _search_key(text):
@@ -47,12 +47,14 @@ class Session:
         self.directory = dict(sorted(directory.items(), key=lambda item: (
             _search_key(item[1]["surname"]), _search_key(item[1]["name"]), item[0],
         )))
-        self.lookup = {pid: _search_key(f'{person["name"]} {person["birth"]} {pid}')
+        self.lookup = {pid: _search_key(f'{name_search_key(person["name"])} {person["birth"]} {pid}')
                        for pid, person in self.directory.items()}
         return {"people": len(directory), "families": len(doc.families), "version": doc.version}
 
     def people(self, query):
-        words = _search_key(query).split()
+        words = _search_key(name_search_key(query)).split()
+        if not words:
+            return []
         return [self.directory[pid] for pid, searchable in self.lookup.items()
                 if all(word in searchable for word in words)][:25]
 

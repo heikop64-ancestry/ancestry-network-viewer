@@ -4,17 +4,24 @@ import re
 
 
 _OR = re.compile(r'(?<!\S)OR(?!\S)', re.IGNORECASE)
+_NAME_SEPARATORS = re.compile(r'[\s\-‐‑]+')
 
 
 def _clean(value):
     return (value or "").casefold().strip()
 
 
+def name_search_key(value):
+    """Treat whitespace and ordinary or Unicode hyphens as name separators."""
+    return _NAME_SEPARATORS.sub(" ", _clean(value)).strip()
+
+
 @lru_cache(maxsize=256)
-def _search_terms(query, year):
-    alternatives = tuple(part for term in _OR.split(query) if (part := _clean(term)))
+def _search_terms(query, year, name):
+    clean = name_search_key if name else _clean
+    alternatives = tuple(part for term in _OR.split(query) if (part := clean(term)))
     if not alternatives:
-        alternatives = (_clean(query),)
+        alternatives = (_clean(query),) if not name else tuple(filter(None, (clean(query),)))
     if year:
         alternatives = tuple(term for term in alternatives
                              if term and len(term.replace('%', '')) <= 4
@@ -36,12 +43,13 @@ def _wildcard_matches(value, parts):
     return start <= end
 
 
-def _matches_field(value, query, *, year=False, wildcard_values=()):
-    value = _clean(value)
+def _matches_field(value, query, *, year=False, name=False, wildcard_values=()):
+    clean = name_search_key if name else _clean
+    value = clean(value)
     if year and not value:
         return False
-    candidates = tuple(map(_clean, wildcard_values)) or (value,)
-    for term in _search_terms(query, year):
+    candidates = tuple(map(clean, wildcard_values)) or (value,)
+    for term in _search_terms(query, year, name):
         if isinstance(term, tuple):
             matches = any(_wildcard_matches(candidate, term) for candidate in candidates)
         else:
@@ -89,9 +97,9 @@ def person_places(person):
 def matches_person(person, given="", surname="", year="", xref="", notes="", place="",
                    note_text=None, place_text=None):
     actual_given, actual_surname = name_parts(person)
-    if given and not _matches_field(actual_given, given):
+    if given and not _matches_field(actual_given, given, name=True):
         return False
-    if surname and not _matches_field(actual_surname, surname):
+    if surname and not _matches_field(actual_surname, surname, name=True):
         return False
     if xref and not _matches_field(person.xref, xref,
                                    wildcard_values=(person.xref, person.xref.strip('@'))):

@@ -50,6 +50,14 @@ try {
     });
     await context.setOffline(true);
     await page.reload();
+    await page.getByText("Impressum", { exact: true }).click();
+    const notice = page.locator(".legal-notice");
+    await notice.getByRole("link", { name: /@/ }).waitFor();
+    assert.match(await notice.getByRole("link", { name: /@/ }).getAttribute("href"), /^mailto:/);
+    await notice.getByRole("link", { name: "MIT-Lizenz" }).waitFor();
+    await page.locator("#language").selectOption("en");
+    await notice.getByText("Legal notice", { exact: true }).waitFor();
+    await page.locator("#language").selectOption("de");
     await page.locator("#gedcom").setInputFiles(fileURLToPath(new URL("./synthetic.ged", import.meta.url)));
     await page.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
     await page.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
@@ -59,7 +67,7 @@ try {
         await area.getByRole("searchbox").fill(search);
         await area.getByRole("button", { name: person }).click();
     }
-    await select("first", "Gesa", /Gesa Muster/);
+    await select("first", "Gesa-Muster", /Gesa Muster/);
     await select("second", "Irma", /Irma Wald/);
     await page.getByRole("button", { name: "Verbindung suchen" }).click();
     await page.locator("#results summary").filter({ hasText: "Halb-Cousine 1. Grades" }).click();
@@ -146,13 +154,14 @@ try {
     await reopened.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
     const original = await readFile(new URL("./synthetic.ged", import.meta.url), "utf8");
     await reopened.locator("#gedcom").setInputFiles({
-        name: "replacement.ged", mimeType: "text/plain", buffer: Buffer.from(original.replace("Gesa", "Gerda")),
+        name: "replacement.ged", mimeType: "text/plain",
+        buffer: Buffer.from(original.replace("Gesa /Muster/", "Gerda /Muster-Wald/")),
     });
     await reopened.getByText("Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.").waitFor();
     await reopened.reload();
     await reopened.getByText("11 Personen · 8 Familien · GEDCOM 5.5.1").waitFor();
-    await reopened.locator("#first").getByRole("searchbox").fill("Gerda");
-    await reopened.getByRole("button", { name: /Gerda Muster/ }).waitFor();
+    await reopened.locator("#first").getByRole("searchbox").fill("Gerda Muster Wald");
+    await reopened.getByRole("button", { name: /Gerda Muster-Wald/ }).waitFor();
     if (updatedSite) {
         await context.setOffline(false);
         const update = reopened.getByRole("button", { name: "Aktualisieren und neu starten" });

@@ -15,6 +15,9 @@ const english = {
     remembered: "Last opened GEDCOM is stored on this device.",
     storageError: "The browser could not store this GEDCOM for the next start.",
     install: "Install app",
+    legalNotice: "Legal notice", legalProvider: "Provider", legalLicense: "MIT License",
+    legalIncomplete: "Provider details are incomplete. Address or country is missing.",
+    legalUnavailable: "Provider details could not be loaded.",
     showGraph: "Show diagram", graphBack: "Back to list", graphOut: "Zoom out",
     graphIn: "Zoom in", graphFit: "Fit", graphCanvas: "Connection diagram, scroll to pan",
     update: "Update and restart",
@@ -40,6 +43,9 @@ const german = {
     remembered: "Das zuletzt geöffnete GEDCOM ist auf diesem Gerät gespeichert.",
     storageError: "Der Browser konnte dieses GEDCOM nicht für den nächsten Start speichern.",
     install: "App installieren",
+    legalNotice: "Impressum", legalProvider: "Anbieter", legalLicense: "MIT-Lizenz",
+    legalIncomplete: "Anbieterangaben unvollständig. Anschrift oder Land fehlt.",
+    legalUnavailable: "Anbieterangaben konnten nicht geladen werden.",
     showGraph: "Grafik anzeigen", graphBack: "Zur Liste", graphOut: "Verkleinern",
     graphIn: "Vergrößern", graphFit: "Einpassen", graphCanvas: "Verbindungsgrafik, zum Verschieben scrollen",
     update: "Aktualisieren und neu starten",
@@ -576,6 +582,24 @@ readLastFile().then(file => {
 fetch("version.json").then(response => response.json()).then(({ revision }) => {
     $("version").textContent = `Build ${revision.slice(0, 12)}`;
 }).catch(() => {});
+fetch("legal_metadata.json").then(response => response.json()).then(({ provider }) => {
+    const address = $("legal-address");
+    const lines = (provider.address_lines || []).filter(Boolean);
+    for (const value of [provider.name, ...lines, provider.country].filter(Boolean)) {
+        address.append(node("div", value));
+    }
+    if (provider.email) {
+        const contact = node("a", provider.email);
+        contact.href = `mailto:${provider.email}`;
+        address.append(contact);
+    }
+    $("legal-incomplete").hidden = Boolean(lines.length && provider.country);
+}).catch(() => {
+    const incomplete = $("legal-incomplete");
+    incomplete.dataset.label = "legalUnavailable";
+    incomplete.textContent = label("legalUnavailable");
+    incomplete.hidden = false;
+});
 function waitForUpdate(target, event, check) {
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => finish(new Error("Update timed out")), 60000);

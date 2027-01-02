@@ -46,6 +46,14 @@ def test_wildcards_cover_spelling_and_optional_separators():
     assert not matches_person(p("Johann /Haumannsen/"), surname="%mann")
 
 
+def test_name_filters_treat_hyphens_and_spaces_as_equivalent():
+    assert matches_person(p("Anna Maria /Große Oetringhaus/"), given="Anna-Maria", surname="Grosse-Oetringhaus")
+    assert matches_person(p("Anna-Maria /Große‑Oetringhaus/"), given="Anna Maria", surname="Grosse Oetringhaus")
+    assert matches_person(p("Johann /Große - Oetringhaus/"), surname="Plas OR Grosse-Oetring%")
+    assert not matches_person(p("Johann /GroßeOetringhaus/"), surname="Grosse-Oetringhaus")
+    assert not matches_person(p(), place="Grosse-Oetringhaus", place_text="Grosse Oetringhaus")
+
+
 def test_patterns_apply_to_years_ids_notes_and_individual_places():
     assert matches_person(p(), given="Jo%n", year="18% OR 19%3", xref="I12%",
                           notes="%Pfarrer%", note_text="Notiz\nDer Pfarrer bestätigte alles.",

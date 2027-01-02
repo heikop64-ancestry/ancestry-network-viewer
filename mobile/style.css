@@ -76,6 +76,9 @@ summary { padding: .35rem 0; min-height: 44px; overflow-wrap: anywhere; }
 .result-metrics dd { margin: 0; font-weight: 600; }
 .more { width: 100%; }
 footer { flex-wrap: wrap; justify-content: space-between; }
+.legal-notice { flex-basis: 100%; }
+.legal-notice summary { min-height: 0; }
+.legal-notice address { font-style: normal; overflow-wrap: anywhere; }
 #path-graph { width: min(94vw, 58rem); max-width: none; padding: .8rem; border: 1px solid var(--border); border-radius: .75rem; }
 #path-graph::backdrop { background: rgb(17 33 29 / 55%); }
 #path-graph h2 { font-size: 1.05rem; margin: 0 0 .6rem; }

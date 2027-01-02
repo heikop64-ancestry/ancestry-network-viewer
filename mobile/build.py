@@ -53,6 +53,7 @@ def build(output, runtime_archive, revision):
     assets["core.zip"] = bundle.getvalue()
     assets["version.json"] = json.dumps({"revision": revision}).encode()
     assets["LICENSE"] = (ROOT / "LICENSE").read_bytes()
+    assets["legal_metadata.json"] = (ROOT / "legal_metadata.json").read_bytes()
     assets["PYODIDE_NOTICE.txt"] = (
         "Pyodide 0.27.7 (MPL-2.0) includes CPython and its standard library (PSF license).\n"
         "Source and full notices: https://github.com/pyodide/pyodide/tree/0.27.7\n"

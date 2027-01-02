@@ -7,8 +7,24 @@ angezeigt wird, lassen sich beide Ansichten auch ohne Internet öffnen und benut
 
 1. Öffne **GEDCOM öffnen** und wähle eine lokale GEDCOM-Datei.
 2. Wähle im Reiter **Beziehungen** zwei Personen. Tippe auf einen Verbindungsweg, um die beteiligten Personen zu sehen.
-   **Ehepartner anzeigen** ergänzt die eingetragenen Partner der zweiten Person und ihre Verwandtschaft zur ersten Person.
+   **Ehepartner anzeigen** stellt die eingetragenen Partner neben die zweite Person und zeigt ihre Verwandtschaft zur ersten Person.
 3. Für **Verwandtensuche** wähle eine Bezugsperson, die Verwandtschaftsart und den passenden Bereich.
+   Mit **Sortierung nach** lassen sich die Treffer nach jüngstem Grad, Vorname, Nachname oder Geburtsjahr ordnen.
+   **DNA-Gleichheit berechnen** und **Inzest-Coeff. anzeigen** ergänzen die Werte und erlauben bei vorhandenen
+   Zahlen auch danach zu sortieren. Mit **Ehepartner anzeigen** stehen eingetragene Partner neben dem Treffer.
+   Die DNA-Verwandtschaft der gefundenen Person und ihrer Partner bezieht sich auf die Bezugsperson.
+   Die **DNA-Gleichheit der Ehe** ist ein eigener, aus dem Stammbaum berechneter Wert für das Paar.
+
+## English quick start
+
+Open a local GEDCOM file. In **Relationships**, select two people and tap a connection
+to see its path. **Show spouses or partners** places the second person's recorded partners
+alongside them and shows each partner's relationship to the first person.
+In **Find relatives**, choose a starting person and the relationship to look for.
+Sort by nearest degree, surname, given name or birth year. Calculate DNA relatedness or
+show inbreeding coefficients to sort by available estimates. Recorded partners appear
+alongside each match. DNA relatedness to the starting person and DNA relatedness of
+the couple are shown separately. Import, storage and calculations stay on your device.
 
 Die App speichert die zuletzt erfolgreich geöffnete GEDCOM-Datei lokal im Browser (IndexedDB)
 und öffnet sie beim nächsten Start automatisch. **Datei schließen** beendet die Sitzung.

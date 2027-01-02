@@ -7,12 +7,15 @@ from unicodedata import combining, normalize
 from gedcom.importer import import_gedcom
 from genealogy.exclusions import excluded_person_xrefs
 from genealogy.kinship import KinshipIndex, select_connection_catalog
+from genealogy.pedigree_format import pedigree_coefficient, pedigree_percentage
+from genealogy.pedigree_relatedness import pedigree_inbreeding
 from genealogy.relative_search import (
-    MAX_DEGREE, MAX_GENERATION, RELATIONS, RelativeSearchSettings,
-    describe_relative_partner, search_relative_partners, search_relatives,
+    MAX_DEGREE, MAX_GENERATION, RELATIONS, RELATIVE_SORT_ORDERS, RelativeSearchSettings,
+    describe_relative_partner, relative_name_key, search_relative_partners, search_relatives,
+    sort_relative_people,
 )
 from i18n import set_language, tr
-from search_filters import name_parts
+from search_filters import birth_year, name_parts
 
 
 def _search_key(text):
@@ -65,6 +68,20 @@ class Session:
             "right": [people[pid] for pid in right],
         }
 
+    def _partner(self, start, partner, *, dna=False, inbreeding=None):
+        pid = partner.person_xref
+        result = {
+            "person": self.directory[pid],
+            "term": describe_relative_partner(self.index, start, partner, self.document.people[pid].sex),
+            "path": self._connection(start, pid, partner.connection) if partner.connection else None,
+            "coupleDna": pedigree_percentage(partner.couple_relatedness),
+        }
+        if dna:
+            result["dna"] = pedigree_percentage(partner.dna_relatedness)
+        if inbreeding is not None:
+            result["inbreeding"] = pedigree_percentage(inbreeding[pid])
+        return result
+
     def relationships(self, first, second, show_partners=False):
         if first not in self.directory or second not in self.directory or first == second:
             raise ValueError(tr("Bitte zwei verschiedene Personen auswählen."))
@@ -77,33 +94,62 @@ class Session:
         }
         if show_partners:
             partners = search_relative_partners(
-                self.document, first, (second,), index=self.index, calculate_couple_dna=False,
+                self.document, first, (second,), index=self.index,
             )[second]
-            answer["partners"] = [
-                {
-                    "person": self.directory[partner.person_xref],
-                    "term": describe_relative_partner(
-                        self.index, first, partner, self.document.people[partner.person_xref].sex),
-                    "path": self._connection(first, partner.person_xref, partner.connection)
-                            if partner.connection else None,
-                }
-                for partner in partners
-            ]
+            answer["partners"] = [self._partner(first, partner) for partner in partners]
         return answer
 
-    def relatives(self, start, options):
+    def relatives(self, start, options, show_partners=False, show_inbreeding=False):
         if start not in self.directory:
             raise ValueError(tr("Bitte eine Bezugsperson auswählen."))
-        hits = search_relatives(self.document, start, RelativeSearchSettings(**options))
+        settings = RelativeSearchSettings(**options)
         groups = {}
-        for hit in hits:
-            person = self.directory[hit.person_xref]
-            group = groups.setdefault(hit.person_xref, {"person": person, "paths": []})
-            group["paths"].append(self._connection(start, hit.person_xref, hit.connection))
-        return sorted(groups.values(), key=lambda group: (
-            _search_key(group["person"]["surname"]), _search_key(group["person"]["name"]),
-            group["person"]["id"],
-        ))
+        for hit in search_relatives(self.document, start, settings):
+            if hit.person_xref in self.directory:
+                groups.setdefault(hit.person_xref, []).append(hit)
+        partners = (search_relative_partners(
+            self.document, start, groups, calculate_dna=settings.calculate_dna, index=self.index,
+        ) if show_partners else {})
+        inbreeding = None
+        if show_inbreeding:
+            displayed = (partner.person_xref for group in partners.values() for partner in group)
+            inbreeding = pedigree_inbreeding(self.document, (*groups, *displayed))
+
+        people = {}
+        sort_values = {}
+        names = {pid: relative_name_key(self.document.people[pid], pid) for pid in groups}
+        for pid, hits in groups.items():
+            result = {
+                "person": self.directory[pid],
+                "paths": [self._connection(start, pid, hit.connection) for hit in hits],
+            }
+            if show_partners:
+                result["partners"] = [self._partner(start, partner, dna=settings.calculate_dna,
+                                                     inbreeding=inbreeding) for partner in partners[pid]]
+            if settings.calculate_dna:
+                result["dna"] = pedigree_percentage(hits[0].dna_relatedness)
+            if inbreeding is not None:
+                result["inbreeding"] = pedigree_percentage(inbreeding[pid])
+            people[pid] = result
+            no_surname, surname, given, _ = names[pid]
+            year = birth_year(self.directory[pid]["birth"])
+            sort_values[pid] = {
+                "degree": min(hit.degree for hit in hits),
+                "surname": None if no_surname else (surname, given),
+                "given": given or None,
+                "birth": int(year) if year else None,
+                "dna": pedigree_coefficient(hits[0].dna_relatedness),
+                "inbreeding": pedigree_coefficient(inbreeding[pid]) if inbreeding is not None else None,
+            }
+        orders = {}
+        for key, _ in RELATIVE_SORT_ORDERS:
+            descending = key in ("dna", "inbreeding")
+            if descending and not any(values[key] is not None for values in sort_values.values()):
+                continue
+            orders[key] = sort_relative_people(
+                groups, names.__getitem__, lambda pid: sort_values[pid][key], descending=descending,
+            )
+        return {"people": people, "orders": orders}
 
 
 _session = Session()
@@ -115,6 +161,7 @@ def dispatch(operation, payload):
         set_language(data.pop("language"))
     if operation == "settings":
         answer = {"relations": [(key, tr(label)) for key, label, _ in RELATIONS],
+                  "sortOrders": [(key, tr(label)) for key, label in RELATIVE_SORT_ORDERS],
                   "maxDegree": MAX_DEGREE, "maxGeneration": MAX_GENERATION}
     elif operation == "load":
         answer = _session.load(**data)

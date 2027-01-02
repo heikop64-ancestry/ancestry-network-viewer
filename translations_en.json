@@ -858,6 +858,7 @@
   "Inzest-Coeff. anzeigen": "Show inbreeding coefficient",
   "Ehepartner anzeigen": "Show spouses",
   "Ehepartner von {0}": "Spouses or partners of {0}",
+  "Zeigt neben jeder Vergleichsperson ihre eingetragenen Partner, deren biologische Verwandtschaft zur markierten Startperson und die DNA-Gleichheit des Paares.": "Shows each comparison person's recorded partners alongside them, with the partners' biological relationship to the highlighted starting person and the couple's DNA relatedness.",
   "Zeigt die eingetragenen Partner der Vergleichspersonen und ihre biologische Verwandtschaft zur markierten Startperson.": "Shows recorded spouses or partners of the comparison people and their biological relationship to the highlighted starting person.",
   "Gefundene Person": "Matched person",
   "Ehepartner": "Spouses / partners",

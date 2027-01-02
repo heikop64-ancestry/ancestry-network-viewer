@@ -7,8 +7,10 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
+from unicodedata import combining, normalize
 
 from i18n import tr
+from search_filters import name_parts
 from .exclusions import excluded_person_xrefs
 from .kinship import KinshipConnection, KinshipIndex, is_half_cousin_path
 from .pedigree_relatedness import PedigreeRelatedness, pedigree_pair_relatedness, pedigree_relatedness
@@ -27,6 +29,32 @@ RELATIONS = (
 )
 DIRECT = frozenset(('grandfather','grandmother','father','mother','son','daughter'))
 COUSINS = frozenset(('cousin_m','cousin_f'))
+RELATIVE_SORT_ORDERS = (
+    ('degree', 'Jüngster Grad'), ('surname', 'Nachname'),
+    ('given', 'Vorname'), ('birth', 'Geburtsjahr'), ('dna', 'DNA-Gleichheit'),
+    ('inbreeding', 'F-Coeff.'),
+)
+
+
+def relative_name_key(person, pid):
+    given, surname = (
+        ''.join(char for char in normalize('NFKD', name.casefold()) if not combining(char))
+        for name in name_parts(person)
+    )
+    return not surname, surname, given, pid
+
+
+def sort_relative_people(people, name_key, value_key, *, descending=False):
+    """Keep missing values last and break ties by surname and given name."""
+    known, missing = [], []
+    for pid in sorted(people, key=name_key):
+        value = value_key(pid)
+        if value is None:
+            missing.append(pid)
+        else:
+            known.append((value, pid))
+    known.sort(key=lambda result: result[0], reverse=descending)
+    return [pid for _, pid in known] + missing
 
 
 def relationship_steps(kind, degree, generation):

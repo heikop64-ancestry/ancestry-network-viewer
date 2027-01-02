@@ -12,8 +12,14 @@ def pedigree_percentage_digits(coefficient):
     return digits.replace('.', ',') if language() == 'de' else digits
 
 
-def pedigree_percentage(result, *, include_unit=True):
+def pedigree_coefficient(result):
     if result is None or result.partial and result.coefficient == 0:
+        return None
+    return result.coefficient
+
+
+def pedigree_percentage(result, *, include_unit=True):
+    if pedigree_coefficient(result) is None:
         return UNAVAILABLE
     digits = pedigree_percentage_digits(result.coefficient)
     if include_unit:

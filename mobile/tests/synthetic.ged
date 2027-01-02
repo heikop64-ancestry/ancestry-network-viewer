@@ -31,6 +31,8 @@
 0 @C@ INDI
 1 NAME Irma /Wald/
 1 SEX F
+1 BIRT
+2 DATE 1986
 0 @D@ INDI
 1 NAME Jan /Feld/
 1 SEX M

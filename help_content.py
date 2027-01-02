@@ -129,8 +129,9 @@ Ein gemeinsames Elternpaar bleibt zusammen; identische Verbindungen erscheinen n
 <p>Auf älteren Ebenen erscheinen nur Verbindungen, die nicht schon auf einer jüngeren
 Ebene vorkamen. Das gilt auch bei gemeinsamer Ebenenansicht. Die Navigation führt
 direkt zur nächsten neuen Verbindung und endet, sobald keine weitere vorhanden ist.</p>
-<p><b>Ehepartner anzeigen</b> ergänzt die eingetragenen Partner der Vergleichspersonen
-und deren biologische Verwandtschaft zur markierten Startperson.</p>
+<p><b>Ehepartner anzeigen</b> zeigt rechts neben jeder Vergleichsperson ihre eingetragenen
+Partner, deren biologische Verwandtschaft zur markierten Startperson und die
+DNA-Gleichheit des Paares. Das gilt für die Text- und die Listenansicht.</p>
 <p>Die Bedienelemente stehen platzsparend in zwei Spalten. <b>Vergleichsperson</b>
 zeigt entweder alle anderen Startpersonen oder nur die gewählte Verbindung.
 Ohne Verbindung anzeigen bleibt die kompakte Übersicht aller Verwandtschaftsgrade erhalten.</p>
@@ -567,6 +568,10 @@ Vergleichsperson steht standardmäßig auf Alle und enthält nur die anderen Sta
 Bei aktivierter Verbindungsanzeige filtert ein Name die angezeigte Paarbeziehung.
 Ohne Verbindungsanzeige erscheinen weiterhin die kurzen Beziehungen zu allen anderen
 Startpersonen; der gespeicherte Vergleichsfilter wird dann nicht angewendet.</p>
+<p><b>Ehepartner anzeigen</b> ergänzt in Text- und Listenansicht zu jeder Vergleichsperson
+die eingetragenen Partner. Der angezeigte Verwandtschaftsgrad bezieht sich auf die
+markierte Startperson. Die DNA-Gleichheit der Ehe bezieht sich auf das jeweilige Paar
+und wird aus dem dokumentierten Stammbaum geschätzt.</p>
 <p>MRCA aller Startpersonen verwendet den Schnitt der vollständigen biologischen
 Vorfahrenmengen aller Startpersonen. Erst danach wird der jüngste gemeinsame Kandidat
 nach Summe und größtem Abstand gewählt. Jüngere paarweise MRCA dürfen daher vom

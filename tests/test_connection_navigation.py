@@ -154,8 +154,8 @@ def test_selectable_relationship_list_keeps_overview_links_and_text_spacing(wind
     w.kinship_result_view.setCurrentIndex(w.kinship_result_view.findData('text'))
     text = w.start_person_info.toPlainText()
     assert 'Grafik dieser Verbindung anzeigen\n\n' in text
-    assert '\n---\nGemeinsames Elternpaar:\n' in text
-    assert text.splitlines().count('---') == 2
+    assert '\nGemeinsames Elternpaar:\n' in text
+    assert w.start_person_info._rendered_html.count('<hr width="100%">') == 2
     assert w.kinship_connection_counter.text() == 'Verbindung 1 von 4'
 
 

@@ -78,9 +78,11 @@ def test_show_comparison_partners_in_relationships(window, view):
     assert 'Partnerin E' not in window.start_person_info.toPlainText()
     window.kinship_show_partners.setChecked(True)
     text = window.start_person_info.toPlainText()
-    assert 'Ehepartner von Vergleich B' in text
+    assert 'Ehepartner' in text and 'DNA-Gleichheit der Ehe / %' in text
     assert 'Partnerin E' in text and 'Schwester' in text
     assert 'Partner C' in text
+    assert text.index('Vergleich B') < text.index('Partnerin E') < text.index('Partner C')
+    assert 'href="kinship-graph:' in window.start_person_info.toHtml()
     window.show_kinship_path.setChecked(True)
     window.kinship_compare_combo.setCurrentIndex(window.kinship_compare_combo.findData('b'))
     text = window.start_person_info.toPlainText()
@@ -193,10 +195,13 @@ def test_controls_use_two_columns_and_search_width_can_be_dragged(window):
     grid = w.kinship_controls
     assert grid.getItemPosition(grid.indexOf(w.show_kinship_path))[:2] == (0, 0)
     assert grid.getItemPosition(grid.indexOf(w.kinship_equivalent_checkbox))[:2] == (1, 0)
-    all_controls = grid.itemAtPosition(1, 1).layout()
-    assert all_controls.indexOf(w.kinship_all_checkbox) == 0
-    assert all_controls.itemAt(1).layout().indexOf(w.kinship_level_limit_combo) == 1
-    assert grid.getItemPosition(grid.indexOf(w.kinship_compare_combo))[:2] == (2, 1)
+    assert grid.itemAtPosition(1, 1).layout().indexOf(w.kinship_connection_counter) >= 0
+    assert grid.itemAtPosition(2, 0).widget() is w.kinship_matrix_checkbox
+    assert grid.itemAtPosition(2, 1).layout().indexOf(w.kinship_level_limit_combo) >= 0
+    assert grid.itemAtPosition(3, 1).widget() is w.kinship_compare_combo
+    assert grid.itemAtPosition(4, 0).widget() is w.kinship_show_inbreeding
+    assert grid.itemAtPosition(5, 0).widget() is w.kinship_show_partners
+    assert grid.itemAtPosition(6, 1).widget() is w.kinship_all_checkbox
     w.resize(1600, 950)
     w.show()
     QTest.qWait(50)

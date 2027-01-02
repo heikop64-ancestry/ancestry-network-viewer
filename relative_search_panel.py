@@ -2,7 +2,6 @@
 from collections import defaultdict
 import html
 import re
-import unicodedata
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -13,26 +12,19 @@ from genealogy.analysis_graph import analysis_person_label, build_connection_lay
 from genealogy.kinship import _term
 from clipboard_export import copy_browser, copy_table
 from genealogy.relative_search import (RELATIONS, DIRECT, COUSINS, MAX_DEGREE,
-    MAX_GENERATION, RelativeSearchSettings, relationship_steps)
+    MAX_GENERATION, RELATIVE_SORT_ORDERS, RelativeSearchSettings, relative_name_key,
+    relationship_steps, sort_relative_people)
 from i18n import tr, language
-from genealogy.pedigree_format import pedigree_percentage, pedigree_percentage_digits
+from genealogy.pedigree_format import (
+    pedigree_coefficient as _sortable_dna_value, pedigree_percentage, pedigree_percentage_digits,
+)
 from inbreeding_display import CHECKBOX, TOOLTIP, InbreedingDisplay
 from layout_process import LayoutCalculationDialog
 from relative_results_table import COLUMNS, COUPLE_DNA_HEADER, RelativeResultsModel, RelativeResultsTable
-from search_filters import birth_year, name_parts
+from search_filters import birth_year
 
 
-_SORT_ORDERS = (
-    ('degree', 'Jüngster Grad'), ('surname', 'Nachname'),
-    ('given', 'Vorname'), ('birth', 'Geburtsjahr'), ('dna', 'DNA-Gleichheit'),
-    ('inbreeding', 'F-Coeff.'),
-)
 _RESULT_VIEWS = (('table', 'Listenansicht'), ('text', 'Textansicht'))
-
-
-def _name_sort_key(name):
-    letters = unicodedata.normalize('NFKD', name.casefold())
-    return ''.join(letter for letter in letters if not unicodedata.combining(letter))
 
 
 def _dna_caption(relatedness, *, compact=False):
@@ -42,12 +34,6 @@ def _dna_caption(relatedness, *, compact=False):
     if relatedness.partial:
         return tr('DNA-Verwandtschaft (Teilwert aus eindeutigen Linien): {0} %', digits)
     return tr('{0} %' if compact else 'DNA-Verwandtschaft (Stammbaum): {0} %', digits)
-
-
-def _sortable_dna_value(relatedness):
-    if relatedness is None or relatedness.partial and relatedness.coefficient == 0:
-        return None
-    return relatedness.coefficient
 
 
 def generation_caption(kind, level):
@@ -144,7 +130,7 @@ class RelativeSearchPanel(QWidget):
         grid.addWidget(end,2,3)
         self.sort_label = QLabel()
         self.sort_order = QComboBox()
-        for value, caption in _SORT_ORDERS:
+        for value, caption in RELATIVE_SORT_ORDERS:
             self.sort_order.addItem(tr(caption), value)
         self.calculate_dna = QCheckBox()
         self.calculate_dna.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -502,8 +488,7 @@ class RelativeSearchPanel(QWidget):
             copy_browser(browser)
 
     def _name_key(self, pid):
-        given, surname = map(_name_sort_key, name_parts(self.doc.people[pid]))
-        return not surname, surname, given, pid
+        return relative_name_key(self.doc.people[pid], pid)
 
     def _sorted_people(self, grouped, order, direction):
         def sort_value(pid):
@@ -542,16 +527,8 @@ class RelativeSearchPanel(QWidget):
                 return (surname or given, given) if surname or given else None
             return (surname, given) if not no_surname else None
 
-        names = sorted(grouped, key=self._name_key)
-        known, missing = [], []
-        for pid in names:
-            value = sort_value(pid)
-            if value is None:
-                missing.append(pid)
-            else:
-                known.append((value, pid))
-        known.sort(key=lambda result: result[0], reverse=direction == Qt.DescendingOrder)
-        return [pid for _, pid in known] + missing
+        return sort_relative_people(grouped, self._name_key, sort_value,
+                                    descending=direction == Qt.DescendingOrder)
 
     def _render_results(self, *_):
         table_view = self.result_view.currentData() == 'table'
@@ -813,7 +790,7 @@ class RelativeSearchPanel(QWidget):
             self.kind.setItemText(index,tr(caption))
             del blocker
         with QSignalBlocker(self.sort_order):
-            for index, (_, caption) in enumerate(_SORT_ORDERS):
+            for index, (_, caption) in enumerate(RELATIVE_SORT_ORDERS):
                 self.sort_order.setItemText(index, tr(caption))
         with QSignalBlocker(self.result_view):
             for index, (_, caption) in enumerate(_RESULT_VIEWS):

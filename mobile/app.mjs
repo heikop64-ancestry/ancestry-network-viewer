@@ -16,6 +16,8 @@ const english = {
     install: "Install app",
     installHelp: "iPhone: In Safari, tap Share → Add to Home Screen. Android or desktop: Open the browser menu and look for Install app or Add to Home screen.",
     showPartners: "Show spouses or partners", partners: "Spouses or partners",
+    sortBy: "Sort by", calculateDna: "Calculate DNA relatedness", showInbreeding: "Show inbreeding coefficient",
+    dna: "DNA relatedness (pedigree)", inbreeding: "Inbreeding coefficient", coupleDna: "DNA relatedness of the couple",
 };
 const german = {
     open: "GEDCOM öffnen", clear: "Datei schließen", private: "Import und Berechnung bleiben auf deinem Gerät.",
@@ -32,6 +34,8 @@ const german = {
     install: "App installieren",
     installHelp: "iPhone: In Safari auf Teilen → Zu Home-Bildschirm hinzufügen tippen. Android oder PC: Im Browser-Menü App installieren oder Zum Startbildschirm hinzufügen wählen.",
     showPartners: "Ehepartner anzeigen", partners: "Ehepartner",
+    sortBy: "Sortierung nach", calculateDna: "DNA-Gleichheit berechnen", showInbreeding: "Inzest-Coeff. anzeigen",
+    dna: "DNA-Verwandtschaft (Stammbaum)", inbreeding: "Inzuchtkoeffizient", coupleDna: "DNA-Gleichheit der Ehe",
 };
 
 let language = "de";
@@ -47,6 +51,8 @@ let busy = false;
 let offline = false;
 let initialized = false;
 let storageNotice = "";
+let relativeResults = null;
+const relativeFields = ["calculate-dna", "show-inbreeding", "search-partners"];
 
 function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -160,10 +166,23 @@ function updateButtons() {
     $("compare").disabled = busy || !first.person || !second.person || first.person.id === second.person.id;
     $("find").disabled = busy || !reference.person || !$("kind").value;
     $("show-partners").disabled = busy;
+    $("sort-order").disabled = busy;
+    for (const id of relativeFields) $(id).disabled = busy;
+}
+
+function updateSortOptions() {
+    const select = $("sort-order");
+    for (const option of select.options) {
+        option.disabled = ["dna", "inbreeding"].includes(option.value)
+            && !relativeResults?.orders[option.value];
+    }
+    if (select.selectedOptions[0]?.disabled) select.value = "degree";
 }
 
 function clearResults() {
     resultVersion++;
+    relativeResults = null;
+    updateSortOptions();
     $("results").replaceChildren();
     $("result-status").textContent = "";
 }
@@ -230,6 +249,8 @@ async function loadOptions() {
     const config = await call("settings");
     if (current !== session || requestedLanguage !== language) return;
     setOptions("kind", config.relations, "cousin_m");
+    setOptions("sort-order", config.sortOrders, "degree");
+    updateSortOptions();
     for (const [range, minimum, maximum] of [
         ["degree", 1, config.maxDegree], ["generation", 0, config.maxGeneration],
     ]) {
@@ -266,6 +287,45 @@ function renderPages(items, render, container = $("results")) {
     };
     more.addEventListener("click", append);
     append();
+}
+
+function addMetrics(container, data) {
+    const list = node("dl", "", "result-metrics");
+    for (const key of ["dna", "inbreeding", "coupleDna"]) {
+        if (data[key] === undefined) continue;
+        const row = node("div");
+        row.append(node("dt", label(key)), node("dd", data[key]));
+        list.append(row);
+    }
+    if (list.childElementCount) container.append(list);
+}
+
+function partnerDetails(partner) {
+    const item = node("div", "", "partner");
+    const title = `${personText(partner.person)} · ${partner.term}`;
+    if (partner.path) {
+        const details = connectionDetails(partner.path);
+        details.querySelector("summary").textContent = title;
+        item.append(details);
+    } else {
+        item.append(node("p", title));
+    }
+    addMetrics(item, partner);
+    return item;
+}
+
+function pairResult(content, partners) {
+    if (!partners) return content;
+    const result = node("article", "", "view result-pair");
+    const left = node("div", "", "result-side");
+    left.append(content);
+    const right = node("section", "", "result-side");
+    right.setAttribute("aria-label", label("partners"));
+    right.append(node("h2", label("partners")));
+    if (partners.length) renderPages(partners, partnerDetails, right);
+    else right.append(node("p", "–"));
+    result.append(left, right);
+    return result;
 }
 
 async function calculate(operation, payload, render) {
@@ -352,24 +412,9 @@ function comparePeople() {
     }, ({ summary, paths, partners }) => {
             $("result-status").textContent = paths.length ? `${summary} · ${paths.length} ${label("graph")}` : summary;
             const connections = node("div");
-            $("results").append(connections);
+            if (partners) connections.append(node("h2", personText(pickers.second.person)));
             renderPages(paths, connectionDetails, connections);
-            if (partners?.length) {
-                const panel = node("section");
-                const title = node("h2", label("partners"));
-                title.id = "relationship-partners";
-                panel.setAttribute("aria-labelledby", title.id);
-                panel.append(title);
-                $("results").append(panel);
-                renderPages(partners, ({ person, term, path }) => {
-                    if (path) {
-                        const details = connectionDetails(path);
-                        details.querySelector("summary").textContent = `${personText(person)} · ${term}`;
-                        return details;
-                    }
-                    return node("p", `${personText(person)} · ${term}`);
-                }, panel);
-            }
+            $("results").append(pairResult(connections, partners));
         });
 }
 $("compare").addEventListener("click", comparePeople);
@@ -377,7 +422,24 @@ $("show-partners").addEventListener("change", () => {
     if (!$("compare").disabled && $("result-status").textContent) comparePeople();
 });
 
-$("find").addEventListener("click", () => {
+function renderRelatives() {
+    const { people, orders } = relativeResults;
+    const ids = orders[$("sort-order").value];
+    $("results").replaceChildren();
+    $("result-status").textContent = ids.length ? `${ids.length} ${label("hits")}` : label("empty");
+    renderPages(ids, pid => {
+        const group = people[pid];
+        const details = node("details");
+        const terms = [...new Set(group.paths.map(path => path.term))].join(", ");
+        details.append(node("summary", `${personText(group.person)} · ${terms}`), ...group.paths.map(connectionDetails));
+        const content = node("div");
+        content.append(details);
+        addMetrics(content, group);
+        return pairResult(content, group.partners);
+    });
+}
+
+function findRelatives() {
     const kind = $("kind").value;
     const value = id => Number($(id).value);
     const options = {
@@ -386,17 +448,29 @@ $("find").addEventListener("click", () => {
         last_degree: direct.has(kind) ? 1 : value("degree-to"),
         generation: kind.startsWith("cousin_") ? 0 : value("generation-from"),
         last_generation: kind.startsWith("cousin_") ? 0 : value("generation-to"),
+        calculate_dna: $("calculate-dna").checked,
     };
-    calculate("relatives", { start: pickers.reference.person.id, options }, groups => {
-        $("result-status").textContent = groups.length ? `${groups.length} ${label("hits")}` : label("empty");
-        renderPages(groups, ({ person, paths }) => {
-            const details = node("details");
-            const terms = [...new Set(paths.map(path => path.term))].join(", ");
-            details.append(node("summary", `${personText(person)} · ${terms}`), ...paths.map(connectionDetails));
-            return details;
-        });
+    const order = $("sort-order").value;
+    calculate("relatives", {
+        start: pickers.reference.person.id, options,
+        show_partners: $("search-partners").checked,
+        show_inbreeding: $("show-inbreeding").checked,
+    }, result => {
+        relativeResults = result;
+        if ($("sort-order").value === "degree" && result.orders[order]) $("sort-order").value = order;
+        updateSortOptions();
+        renderRelatives();
     });
+}
+$("find").addEventListener("click", findRelatives);
+$("sort-order").addEventListener("change", () => {
+    if (relativeResults) renderRelatives();
 });
+for (const id of relativeFields) {
+    $(id).addEventListener("change", () => {
+        if (relativeResults && !$("find").disabled) findRelatives();
+    });
+}
 
 function translate() {
     document.documentElement.lang = language;

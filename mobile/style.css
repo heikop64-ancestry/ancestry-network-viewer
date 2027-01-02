@@ -62,5 +62,15 @@ details details { margin: .45rem 0 0; }
 summary { padding: .35rem 0; min-height: 44px; overflow-wrap: anywhere; }
 .path li { padding: .45rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .path .ancestor { background: #deeee5; font-weight: 650; }
+.result-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; gap: 0; }
+.result-pair > :first-child { border-right: 1px solid var(--border); }
+.result-side { padding: .65rem; min-width: 0; overflow-wrap: anywhere; }
+.result-side h2, .result-side h3 { font-size: 1rem; margin: 0 0 .45rem; }
+.result-side details:last-child { margin-bottom: 0; }
+.result-side .partner + .partner { border-top: 1px solid var(--border); padding-top: .5rem; }
+.result-metrics { margin: .35rem 0 .55rem; }
+.result-metrics div + div { margin-top: .25rem; }
+.result-metrics dt { color: #455e57; font-size: .88rem; }
+.result-metrics dd { margin: 0; font-weight: 600; }
 .more { width: 100%; }
 footer { flex-wrap: wrap; justify-content: space-between; }
